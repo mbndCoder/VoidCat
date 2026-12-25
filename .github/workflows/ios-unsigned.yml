@@ -1,0 +1,75 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      attach_release:
+        description: Optional GitHub Release tag to attach the IPA to (e.g. v1.0.0-rc.1)
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  ios-unsigned:
+    name: iOS Unsigned IPA (Sideload)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Generate iOS project, add icons & voice permissions
+        run: |
+          CAP_VER=$(node -p "require('./node_modules/@capacitor/core/package.json').version")
+          npm install --no-save "@capacitor/ios@${CAP_VER}"
+          npx cap add ios
+          if [ -f src-tauri/icons/ios/AppIcon-512@2x.png ]; then
+            cp src-tauri/icons/ios/AppIcon-512@2x.png ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          fi
+          python3 - <<'PY'
+          import plistlib
+          p = "ios/App/App/Info.plist"
+          with open(p, "rb") as f:
+              data = plistlib.load(f)
+          data["CFBundleDisplayName"] = "VoidCat"
+          data["NSMicrophoneUsageDescription"] = "VoidCat uses the microphone only when you tap voice input (offline tinyasr or browser speech)."
+          data["NSSpeechRecognitionUsageDescription"] = "VoidCat transcribes your voice input into text when you dictate tasks or messages."
+          with open(p, "wb") as f:
+              plistlib.dump(data, f)
+          PY
+          npx cap sync ios
+      - name: Build unsigned iOS IPA (AltStore / Sideloadly / TrollStore)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/ios-unsigned \
+            MARKETING_VERSION="${VERSION}" \
+            CURRENT_PROJECT_VERSION=1 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p build/ipa/Payload release-ios
+          cp -r build/ios-unsigned/Build/Products/Release-iphoneos/App.app build/ipa/Payload/
+          (cd build/ipa && zip -r ../../release-ios/VoidCat-ios-unsigned.ipa Payload)
+          ls -lh release-ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoidCat-ios-unsigned
+          path: release-ios/VoidCat-ios-unsigned.ipa
+      - name: Attach IPA to GitHub Release tag (optional)
+        if: inputs.attach_release != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.attach_release }}" release-ios/VoidCat-ios-unsigned.ipa --clobber

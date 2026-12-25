@@ -125,12 +125,12 @@ jobs:
             artifacts: |
               src-tauri/target/aarch64-pc-windows-msvc/release/bundle/msi/*.msi
               src-tauri/target/aarch64-pc-windows-msvc/release/bundle/nsis/*.exe
-          - os: macos-latest
+          - os: macos-15
             label: macos-arm64
             target: aarch64-apple-darwin
             artifacts: |
               src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-          - os: macos-latest
+          - os: macos-15-intel
             label: macos-x64
             target: x86_64-apple-darwin
             artifacts: |
@@ -160,7 +160,7 @@ jobs:
 
   ios-unsigned:
     name: iOS Unsigned IPA (Sideload)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
