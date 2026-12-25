@@ -67,12 +67,14 @@ if (!gradle.includes('splits {')) {
         }
     }
 
-    splits {
-        abi {
-            enable true
-            reset()
-            include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
-            universalApk true
+    if (!project.hasProperty('disableAbiSplits')) {
+        splits {
+            abi {
+                enable = true
+                reset()
+                include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+                universalApk = true
+            }
         }
     }
 `;
@@ -116,5 +118,23 @@ if (fs.existsSync(androidIconsSrc)) {
     }
   }
 }
+
+// 4. Add monochrome status-bar notification icon (referenced by capacitor.config.ts smallIcon)
+const drawableDir = path.join(resDir, 'drawable');
+fs.mkdirSync(drawableDir, { recursive: true });
+const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimal monochrome cat-head silhouette for Android status bar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,4 L8.8,7.6 A8.2,7.2 0 0 1 15.2,7.6 L20,4 L19.4,12.2 A8.2,7.4 0 0 1 12,19.8 A8.2,7.4 0 0 1 4.6,12.2 Z M9,11.8 A1.3,1.3 0 1 0 9,14.4 A1.3,1.3 0 1 0 9,11.8 Z M15,11.8 A1.3,1.3 0 1 0 15,14.4 A1.3,1.3 0 1 0 15,11.8 Z"
+        android:fillType="evenOdd" />
+</vector>
+`;
+fs.writeFileSync(path.join(drawableDir, 'ic_stat_voidcat.xml'), notifIconXml, 'utf8');
 
 console.log(`Patched Android project: versionName=${versionName}, versionCode=${versionCode}, ABIs=arm64-v8a,armeabi-v7a,x86_64,universal`);
