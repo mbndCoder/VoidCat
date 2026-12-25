@@ -1,0 +1,109 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('assets/fonts/jakarta.woff2') format('woff2');
+      font-weight: 100 900;
+      font-display: block;
+    }
+    @font-face {
+      font-family: 'JetBrains Mono';
+      src: url('assets/fonts/jbmono.woff2') format('woff2');
+      font-weight: 100 800;
+      font-display: block;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0D0C0B;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .end-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .end-lockup-wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+    }
+    .end-row {
+      display: flex;
+      align-items: center;
+      gap: 34px;
+    }
+    .end-icon {
+      width: 164px;
+      height: 164px;
+      object-fit: contain;
+      filter: drop-shadow(0 26px 46px rgba(0, 0, 0, 0.68));
+    }
+    .end-wordmark {
+      font-size: 118px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      color: #F2ECE1;
+      line-height: 1;
+    }
+    .end-tagline {
+      font-size: 38px;
+      font-weight: 400;
+      color: #E59A46;
+      letter-spacing: -0.01em;
+    }
+    .end-repo {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 28px;
+      color: #A99F92;
+      margin-top: 8px;
+    }
+  </style>
+  <div id="root" data-composition-id="end" data-width="1920" data-height="1080">
+    <img class="end-bg" src="assets/bg_obsidian.jpg" alt="" />
+    <div id="end-lockup-clip" class="clip end-lockup-wrap" data-start="0" data-duration="4" data-track-index="1">
+      <div class="end-row">
+        <img id="end-icon-img" class="end-icon" src="assets/voidcat_icon_transparent.png" alt="VoidCat" />
+        <div id="end-word" class="end-wordmark" data-var-text="brandName">VoidCat</div>
+      </div>
+      <p id="end-tag" class="end-tagline" data-var-text="tagline">One card. Quiet focus.</p>
+      <p id="end-url" class="end-repo" data-var-text="repoLine">github.com/mbndCoder/VoidCat  ·  AGPL-3.0</p>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#end-icon-img",
+      { scale: 0.88, y: 18, opacity: 0 },
+      { scale: 1, y: 0, opacity: 1, duration: 0.48, ease: "power4.out" },
+      0.08
+    );
+    tl.fromTo(
+      "#end-word",
+      { clipPath: "inset(0 100% 0 0)", opacity: 0 },
+      { clipPath: "inset(0 0% 0 0)", opacity: 1, duration: 0.5, ease: "power4.out" },
+      0.28
+    );
+    tl.fromTo(
+      "#end-tag",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.38, ease: "power4.out" },
+      0.58
+    );
+    tl.fromTo(
+      "#end-url",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.36, ease: "power2.out" },
+      0.8
+    );
+    // Hold dead still for the remaining ~2.8s!
+    window.__timelines["end"] = tl;
+  </script>
+</template>

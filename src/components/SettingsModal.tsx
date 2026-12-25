@@ -1,0 +1,1706 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  Coffee,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Monitor,
+  Moon,
+  Pencil,
+  Play,
+  RotateCcw,
+  Shield,
+  Sun,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { useVoidCatStore } from '../store/useVoidCatStore';
+import { AVAILABLE_LANGUAGES, translate } from '../locales';
+import type { AIErrorKind } from '../services/aiAdapter';
+import { classifyAiHttpError, pingAIProvider } from '../services/aiAdapter';
+import {
+  VOIDCAT_COFFEE_URL,
+  VOIDCAT_GITHUB_URL,
+  formatMemoryLineForDisplay,
+  resolveDumbModeRecoveryStation,
+  resolveErrorSettingsTarget,
+} from '../core/logic';
+import { exportFullBackup, importFullBackup } from '../db/dexieDb';
+import {
+  getCurrentNotificationPermission,
+  hashPasscode,
+  isTauriDesktop,
+  requestNotificationPermissionSafe,
+  sendTestSilentNotification,
+  type VoidNotificationPermissionState,
+} from '../services/platformBridge';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { NumericStepper } from './NumericStepper';
+import { ErrorActionBanner } from './ErrorActionBanner';
+import { TinyAsrSettingsCard } from './TinyAsrSettingsCard';
+import { playVoidSoundCue } from '../services/soundEffects';
+import type {
+  AIAdapterProtocol,
+  SettingsFocusTarget,
+  SettingsTab,
+  ThemeMode,
+  TimerMode,
+} from '../types/voidcat';
+
+const GEMINI_OFFICIAL_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+
+const PROVIDER_MODES: Array<{
+  adapter: AIAdapterProtocol;
+  labelKey: string;
+  defaultBaseUrl: string;
+  defaultModel: string;
+}> = [
+  {
+    adapter: 'custom_http',
+    labelKey: 'settings.providerCustom',
+    defaultBaseUrl: '',
+    defaultModel: '',
+  },
+  {
+    adapter: 'gemini_rest',
+    labelKey: 'settings.providerGemini',
+    defaultBaseUrl: GEMINI_OFFICIAL_BASE_URL,
+    defaultModel: '',
+  },
+  {
+    adapter: 'openai_compatible',
+    labelKey: 'settings.providerOpenAI',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+  },
+  {
+    adapter: 'anthropic_messages',
+    labelKey: 'settings.providerAnthropic',
+    defaultBaseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-3-5-haiku-latest',
+  },
+  {
+    adapter: 'local_llm',
+    labelKey: 'settings.providerLocal',
+    defaultBaseUrl: 'http://localhost:11434/v1',
+    defaultModel: 'llama3.2',
+  },
+];
+
+const GEMINI_MODEL_CHIPS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+  'gemini-4-hydrogen',
+];
+
+const SUPPORT_LINK = (import.meta.env.VITE_SUPPORT_LINK as string | undefined)?.trim() || '';
+const SUPPORT_USDT_TRC20 =
+  (import.meta.env.VITE_SUPPORT_USDT_TRC20 as string | undefined)?.trim() || '';
+const SUPPORT_TON = (import.meta.env.VITE_SUPPORT_TON as string | undefined)?.trim() || '';
+
+export const SettingsModal: React.FC = () => {
+  const open = useVoidCatStore((s) => s.settingsOpen);
+  const setOpen = useVoidCatStore((s) => s.setSettingsOpen);
+  const settingsInitialTab = useVoidCatStore((s) => s.settingsInitialTab);
+  const settingsFocusTarget = useVoidCatStore((s) => s.settingsFocusTarget);
+  const clearSettingsFocusTarget = useVoidCatStore((s) => s.clearSettingsFocusTarget);
+  const setPrivacyModalOpen = useVoidCatStore((s) => s.setPrivacyModalOpen);
+  const settings = useVoidCatStore((s) => s.settings);
+  const memory = useVoidCatStore((s) => s.memory);
+  const updateSettings = useVoidCatStore((s) => s.updateSettings);
+  const updateCoreMemoryText = useVoidCatStore((s) => s.updateCoreMemoryText);
+  const performFactoryReset = useVoidCatStore((s) => s.performFactoryReset);
+  const openTutorialFromSettings = useVoidCatStore((s) => s.openTutorialFromSettings);
+  const resetRuntimeBeforeImport = useVoidCatStore((s) => s.resetRuntimeBeforeImport);
+  const hydrate = useVoidCatStore((s) => s.hydrate);
+
+  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const lang = settings.uiLanguage;
+
+  const [tab, setTab] = useState<SettingsTab>('ai');
+  const [highlightedTarget, setHighlightedTarget] = useState<SettingsFocusTarget>(null);
+  const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [pingResult, setPingResult] = useState<{
+    ok: boolean;
+    detail: string;
+    errorKind?: AIErrorKind;
+    latencyMs?: number;
+  } | null>(null);
+  const [pinging, setPinging] = useState(false);
+  const [pingElapsedSec, setPingElapsedSec] = useState(0);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const pingAbortRef = useRef<AbortController | null>(null);
+  const pingReqIdRef = useRef(0);
+
+  // Permanent Living Void Memory (read-only by default, pencil edit + 2-step delete)
+  const [editingCoreMemory, setEditingCoreMemory] = useState(false);
+  const [coreMemoryDraft, setCoreMemoryDraft] = useState(memory.coreMemoryText ?? '');
+  const [memorySavedFeedback, setMemorySavedFeedback] = useState(false);
+  const [memoryDeleteConfirmOpen, setMemoryDeleteConfirmOpen] = useState(false);
+
+  // Backup & Reset states
+  const [includeSecrets, setIncludeSecrets] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+
+  // Appearance, Notifications & Privacy Lock states
+  const [passInput, setPassInput] = useState('');
+  const [biometricStatus, setBiometricStatus] = useState<string | null>(null);
+  const [notifStatus, setNotifStatus] = useState<string | null>(null);
+  const [notifPermState, setNotifPermState] = useState<VoidNotificationPermissionState | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!editingCoreMemory) {
+      setCoreMemoryDraft(memory.coreMemoryText ?? '');
+    }
+  }, [memory.coreMemoryText, editingCoreMemory]);
+
+  const focusSettingsField = (target: SettingsFocusTarget) => {
+    if (!target) return;
+    setHighlightedTarget(target);
+    const idMap: Record<Exclude<SettingsFocusTarget, null>, string> = {
+      apiKey: 'vc-ai-apikey',
+      baseUrl: 'vc-ai-baseurl',
+      model: 'vc-ai-model',
+      notifications: 'vc-notif-section',
+      stt: 'vc-tinyasr-section',
+    };
+    const elId = idMap[target];
+    window.setTimeout(() => {
+      const el = document.getElementById(elId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+          el.focus();
+        }
+      }
+    }, 60);
+    window.setTimeout(() => {
+      setHighlightedTarget((curr) => (curr === target ? null : curr));
+    }, 2400);
+  };
+
+  const cancelActivePing = () => {
+    pingReqIdRef.current += 1;
+    if (pingAbortRef.current) {
+      try {
+        pingAbortRef.current.abort();
+      } catch {
+        // ignore abort error
+      }
+      pingAbortRef.current = null;
+    }
+    setPinging(false);
+    setPingElapsedSec(0);
+  };
+
+  useEffect(() => {
+    if (!pinging) return;
+    setPingElapsedSec(0);
+    const id = window.setInterval(() => {
+      setPingElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [pinging]);
+
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  // Initialize tab & focus target only when opening modal or explicit navigation changes
+  useEffect(() => {
+    if (!open) {
+      if (previousFocusRef.current) {
+        previousFocusRef.current.focus();
+        previousFocusRef.current = null;
+      }
+      cancelActivePing();
+      setProviderMenuOpen(false);
+      setLangMenuOpen(false);
+      setEditingCoreMemory(false);
+      setMemoryDeleteConfirmOpen(false);
+      setResetConfirmOpen(false);
+      setPingResult(null);
+      setImportStatus(null);
+      setNotifStatus(null);
+      setNotifPermState(null);
+      setShowApiKey(false);
+      setHighlightedTarget(null);
+      return;
+    }
+
+    if (!previousFocusRef.current && document.activeElement instanceof HTMLElement) {
+      previousFocusRef.current = document.activeElement;
+    }
+    setTab(settingsInitialTab);
+    if (settingsFocusTarget) {
+      focusSettingsField(settingsFocusTarget);
+      clearSettingsFocusTarget();
+    }
+  }, [open, settingsInitialTab, settingsFocusTarget, clearSettingsFocusTarget]);
+
+  // Keep Escape handling separate so toggling dropdown menus never resets the active tab
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (providerMenuOpen) {
+          setProviderMenuOpen(false);
+          return;
+        }
+        if (langMenuOpen) {
+          setLangMenuOpen(false);
+          return;
+        }
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, setOpen, providerMenuOpen, langMenuOpen]);
+
+  if (!open) return null;
+
+  const activeProviderMode =
+    PROVIDER_MODES.find((p) => p.adapter === settings.aiAdapter) ?? PROVIDER_MODES[0];
+
+  const handleSelectProvider = (adapter: AIAdapterProtocol) => {
+    const mode = PROVIDER_MODES.find((p) => p.adapter === adapter) ?? PROVIDER_MODES[0];
+    cancelActivePing();
+    setProviderMenuOpen(false);
+    setPingResult(null);
+    void updateSettings({
+      aiAdapter: adapter,
+      baseUrl: mode.defaultBaseUrl,
+      customModelId: mode.defaultModel,
+    });
+  };
+
+  const handlePing = async () => {
+    cancelActivePing();
+    const reqId = pingReqIdRef.current + 1;
+    pingReqIdRef.current = reqId;
+    const controller = new AbortController();
+    pingAbortRef.current = controller;
+    setPinging(true);
+    setPingResult(null);
+    try {
+      const res = await pingAIProvider(settings, { signal: controller.signal });
+      if (pingReqIdRef.current !== reqId || controller.signal.aborted) return;
+      if (res.ok) {
+        const store = useVoidCatStore.getState();
+        const currentStation = store.currentStation;
+        const hasActiveTask = store.tasks.some(
+          (t) =>
+            t.status === 'active' &&
+            (!store.activeSessionId || t.sessionId === store.activeSessionId)
+        );
+        const recoveredStation = resolveDumbModeRecoveryStation({
+          currentStation,
+          hasActiveTask,
+          bootDumpDraft: store.bootDumpDraft,
+          viaSettingsPing: true,
+        });
+        useVoidCatStore.setState({
+          isOfflineDumbMode: false,
+          lastAiErrorKind: null,
+          lastAiErrorMessage: null,
+          currentStation: recoveredStation,
+          catEyeState: recoveredStation === 'hibernation' ? 'hibernation' : 'ready',
+        });
+      }
+      setPingResult(res);
+    } catch (err) {
+      if (pingReqIdRef.current !== reqId || controller.signal.aborted) return;
+      const msg = err instanceof Error ? err.message : 'Network error';
+      setPingResult({ ok: false, detail: msg, errorKind: 'network_timeout' });
+    } finally {
+      if (pingReqIdRef.current === reqId) {
+        pingAbortRef.current = null;
+        setPinging(false);
+      }
+    }
+  };
+
+  const handleSaveCoreMemory = async () => {
+    await updateCoreMemoryText(coreMemoryDraft);
+    setEditingCoreMemory(false);
+    setMemorySavedFeedback(true);
+    setTimeout(() => setMemorySavedFeedback(false), 1800);
+  };
+
+  const handleConfirmDeleteCoreMemory = async () => {
+    setCoreMemoryDraft('');
+    setEditingCoreMemory(false);
+    setMemoryDeleteConfirmOpen(false);
+    await updateCoreMemoryText('');
+  };
+
+  const updatePomodoroField = (
+    field: 'workMinutes' | 'shortBreakMinutes' | 'longBreakMinutes' | 'cyclesBeforeLongBreak',
+    val: number
+  ) => {
+    const nextCfg = {
+      workMinutes: settings.pomodoroConfig?.workMinutes ?? 25,
+      shortBreakMinutes: settings.pomodoroConfig?.shortBreakMinutes ?? 5,
+      longBreakMinutes: settings.pomodoroConfig?.longBreakMinutes ?? 15,
+      cyclesBeforeLongBreak: settings.pomodoroConfig?.cyclesBeforeLongBreak ?? 4,
+      [field]: val,
+    };
+    void updateSettings({ pomodoroConfig: nextCfg });
+  };
+
+  const handleExport = async () => {
+    const payload = await exportFullBackup(includeSecrets);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'voidcat_backup.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      resetRuntimeBeforeImport();
+      const res = await importFullBackup(parsed);
+      if (res.ok) {
+        await hydrate();
+        setImportStatus(translate(lang, 'settings.importSuccess'));
+      } else {
+        setImportStatus(res.error ?? translate(lang, 'settings.importInvalid'));
+      }
+    } catch {
+      setImportStatus(translate(lang, 'settings.importInvalid'));
+    }
+    e.target.value = '';
+  };
+
+  const handleSetPasscode = async () => {
+    if (!passInput.trim()) return;
+    const hashed = await hashPasscode(passInput);
+    await updateSettings({ privacyLockEnabled: true, passcodeHash: hashed });
+    setPassInput('');
+  };
+
+  const handleSetupBiometrics = async () => {
+    setBiometricStatus(null);
+    if (typeof window === 'undefined' || !navigator.credentials?.create) {
+      setBiometricStatus(translate(lang, 'lock.biometricUnavailable'));
+      return;
+    }
+    try {
+      const challenge = new Uint8Array(32);
+      const userId = new Uint8Array(16);
+      crypto.getRandomValues(challenge);
+      crypto.getRandomValues(userId);
+      const cred = (await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: 'VoidCat' },
+          user: { id: userId, name: 'voidcat-local', displayName: 'VoidCat' },
+          pubKeyCredParams: [{ alg: -7, type: 'public-key' }],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'preferred',
+          },
+          timeout: 45_000,
+        },
+      })) as PublicKeyCredential | null;
+      if (cred?.rawId) {
+        const bytes = new Uint8Array(cred.rawId);
+        let binary = '';
+        bytes.forEach((b) => {
+          binary += String.fromCharCode(b);
+        });
+        await updateSettings({ webAuthnCredentialId: btoa(binary) });
+        setBiometricStatus(translate(lang, 'settings.biometricReady'));
+      } else {
+        setBiometricStatus(translate(lang, 'lock.biometricFailed'));
+      }
+    } catch {
+      setBiometricStatus(translate(lang, 'lock.biometricFailed'));
+    }
+  };
+
+  const applyNotifPermFeedback = (perm: VoidNotificationPermissionState) => {
+    setNotifPermState(perm);
+    if (perm === 'denied') {
+      setNotifStatus(translate(lang, 'settings.notifDenied'));
+    } else if (perm === 'unsupported') {
+      setNotifStatus(translate(lang, 'settings.notifUnsupported'));
+    } else if (perm === 'iframe_blocked') {
+      setNotifStatus(translate(lang, 'settings.notifIframeBlocked'));
+    } else {
+      setNotifStatus(translate(lang, 'settings.notifWebNote'));
+    }
+  };
+
+  const handleNotificationToggle = async (
+    field: 'silentStandbyPingEnabled' | 'breakEndNudgeEnabled',
+    enabled: boolean
+  ) => {
+    setNotifStatus(null);
+    setNotifPermState(null);
+    // CRITICAL: Request OS/browser notification permission FIRST while transient user activation is live!
+    const permPromise = enabled ? requestNotificationPermissionSafe() : null;
+    await updateSettings({ [field]: enabled });
+    if (permPromise) {
+      const perm = await permPromise;
+      applyNotifPermFeedback(perm);
+    }
+  };
+
+  const handleRetryNotificationPermission = async () => {
+    const perm = await requestNotificationPermissionSafe();
+    applyNotifPermFeedback(perm);
+  };
+
+  const handleSendTestNotification = async () => {
+    const current = getCurrentNotificationPermission();
+    const perm = current === 'granted' ? 'granted' : await requestNotificationPermissionSafe();
+    applyNotifPermFeedback(perm);
+    await sendTestSilentNotification('VoidCat', translate(lang, 'notifications.standbyPing'));
+    if (perm === 'granted') {
+      setNotifStatus(translate(lang, 'settings.notifTestSent'));
+    }
+  };
+
+  const copyText = async (label: string, val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedAddr(label);
+      setTimeout(() => setCopiedAddr(null), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const tabs: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'ai', label: translate(lang, 'settings.tab.ai') },
+    { id: 'timer', label: translate(lang, 'settings.tab.timer') },
+    { id: 'memory', label: translate(lang, 'settings.tab.data') },
+    { id: 'appearance', label: translate(lang, 'settings.tab.appearance') },
+  ];
+
+  const visibleBaseUrl =
+    settings.baseUrl === '/api/ai/dispatch'
+      ? settings.aiAdapter === 'gemini_rest'
+        ? GEMINI_OFFICIAL_BASE_URL
+        : ''
+      : settings.aiAdapter === 'gemini_rest' && !settings.baseUrl.trim()
+        ? GEMINI_OFFICIAL_BASE_URL
+        : settings.baseUrl;
+  const visibleModelId = settings.customModelId;
+  const savedCoreMemory = (memory.coreMemoryText ?? '').trim();
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+      data-testid="settings-modal"
+      className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[4px] p-2 sm:p-6 vc-backdrop-enter"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] text-[var(--vc-text)] shadow-2xl overflow-hidden vc-sheet-enter"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--vc-border)] shrink-0">
+          <h2 id="settings-modal-title" className="text-base font-semibold">
+            {translate(lang, 'settings.title')}
+          </h2>
+          <button
+            type="button"
+            data-testid="settings-close-btn"
+            onClick={() => setOpen(false)}
+            aria-label={translate(lang, 'hud.close')}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Clean 4-Tab Bar */}
+        <div
+          role="tablist"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-4 py-2.5 border-b border-[var(--vc-border)] shrink-0"
+        >
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              data-testid={`settings-tab-${item.id}`}
+              onClick={() => setTab(item.id)}
+              className={`min-h-[40px] px-2.5 rounded-lg text-xs text-center truncate transition-colors ${
+                tab === item.id
+                  ? 'bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium border border-[var(--vc-amber)]'
+                  : 'text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] border border-transparent'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-6 text-sm min-w-0">
+          {/* TAB 1: AI Provider & Connection */}
+          {tab === 'ai' && (
+            <section className="space-y-4">
+              {/* Concise 4-Mode Provider Dropdown */}
+              <div className="relative">
+                <span className="block text-xs text-[var(--vc-text-muted)] mb-1.5">
+                  {translate(lang, 'settings.adapter')}
+                </span>
+                <button
+                  type="button"
+                  data-testid="provider-dropdown-trigger"
+                  aria-haspopup="listbox"
+                  aria-expanded={providerMenuOpen}
+                  onClick={() => setProviderMenuOpen((v) => !v)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-sm text-[var(--vc-text)] flex items-center justify-between gap-2 hover:border-[var(--vc-border-strong)]"
+                >
+                  <span className="truncate">{translate(lang, activeProviderMode.labelKey)}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-[var(--vc-text-muted)] transition-transform ${
+                      providerMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {providerMenuOpen && (
+                  <div
+                    role="listbox"
+                    data-testid="provider-dropdown-menu"
+                    className="mt-1.5 w-full rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] p-1 space-y-1 z-20"
+                  >
+                    {PROVIDER_MODES.map((mode) => {
+                      const selected = settings.aiAdapter === mode.adapter;
+                      return (
+                        <button
+                          key={mode.adapter}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          data-testid={`provider-option-${mode.adapter}`}
+                          onClick={() => handleSelectProvider(mode.adapter)}
+                          className={`w-full min-h-[40px] px-3 rounded-lg text-start text-xs flex items-center justify-between gap-2 transition-colors ${
+                            selected
+                              ? 'bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium'
+                              : 'text-[var(--vc-text-muted)] hover:bg-[var(--vc-surface)] hover:text-[var(--vc-text)]'
+                          }`}
+                        >
+                          <span>{translate(lang, mode.labelKey)}</span>
+                          {selected && <Check className="w-3.5 h-3.5 text-[var(--vc-amber)]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Inline Gemini Model Pills */}
+              {settings.aiAdapter === 'gemini_rest' && (
+                <div className="space-y-1.5">
+                  <span className="block text-xs text-[var(--vc-text-muted)]">
+                    {translate(lang, 'settings.geminiModelsLabel')}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {GEMINI_MODEL_CHIPS.map((modelId) => {
+                      const active = visibleModelId === modelId;
+                      return (
+                        <button
+                          key={modelId}
+                          type="button"
+                          data-testid={`gemini-model-card-${modelId}`}
+                          onClick={() => {
+                            cancelActivePing();
+                            setPingResult(null);
+                            void updateSettings({ customModelId: modelId });
+                          }}
+                          className={`min-h-[34px] rounded-lg border px-2.5 py-1 inline-flex items-center gap-1.5 transition-colors ${
+                            active
+                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium'
+                              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
+                          }`}
+                        >
+                          <span dir="ltr" className="font-timer text-[11px]">
+                            {modelId}
+                          </span>
+                          {active && <Check className="w-3 h-3 text-[var(--vc-amber)] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Base URL */}
+              <div>
+                <label htmlFor="vc-ai-baseurl" className="block text-xs text-[var(--vc-text-muted)] mb-1.5">
+                  {translate(lang, 'settings.baseUrl')}
+                </label>
+                <input
+                  id="vc-ai-baseurl"
+                  type="url"
+                  dir="ltr"
+                  data-testid="settings-baseurl-input"
+                  value={visibleBaseUrl}
+                  onChange={(e) => {
+                    if (pinging) cancelActivePing();
+                    setPingResult(null);
+                    void updateSettings({ baseUrl: e.target.value });
+                  }}
+                  placeholder={
+                    settings.aiAdapter === 'gemini_rest'
+                      ? GEMINI_OFFICIAL_BASE_URL
+                      : settings.aiAdapter === 'openai_compatible'
+                        ? 'https://api.openai.com/v1'
+                        : settings.aiAdapter === 'anthropic_messages'
+                          ? 'https://api.anthropic.com/v1'
+                          : settings.aiAdapter === 'local_llm'
+                            ? 'http://localhost:11434/v1'
+                            : 'https://endpoint.example.com/v1'
+                  }
+                  className={`w-full min-h-[44px] px-3 rounded-xl border bg-[var(--vc-bg)] font-timer text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] transition-shadow ${
+                    highlightedTarget === 'baseUrl'
+                      ? 'border-[var(--vc-amber)] ring-2 ring-[var(--vc-amber)]/40'
+                      : 'border-[var(--vc-border)]'
+                  }`}
+                />
+              </div>
+
+              {/* API Key */}
+              <div>
+                <label htmlFor="vc-ai-apikey" className="block text-xs text-[var(--vc-text-muted)] mb-1.5">
+                  {translate(lang, 'settings.apiKey')}
+                </label>
+                <div
+                  className={`flex items-center rounded-xl border bg-[var(--vc-bg)] focus-within:border-[var(--vc-amber)] transition-all ${
+                    highlightedTarget === 'apiKey'
+                      ? 'border-[var(--vc-amber)] ring-2 ring-[var(--vc-amber)]/40'
+                      : 'border-[var(--vc-border)]'
+                  }`}
+                >
+                  <input
+                    id="vc-ai-apikey"
+                    type={showApiKey ? 'text' : 'password'}
+                    dir="ltr"
+                    value={settings.apiKey}
+                    onChange={(e) => {
+                      if (pinging) cancelActivePing();
+                      setPingResult(null);
+                      void updateSettings({ apiKey: e.target.value });
+                    }}
+                    placeholder={
+                      settings.aiAdapter === 'gemini_rest'
+                        ? 'AIza...'
+                        : settings.aiAdapter === 'anthropic_messages'
+                          ? 'sk-ant-...'
+                          : 'sk-...'
+                    }
+                    className="flex-1 min-w-0 min-h-[44px] px-3 bg-transparent font-timer text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey((v) => !v)}
+                    aria-label={translate(lang, showApiKey ? 'settings.hideApiKey' : 'settings.showApiKey')}
+                    className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--vc-text-faint)] hover:text-[var(--vc-text)]"
+                  >
+                    {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <a
+                  href={`${VOIDCAT_GITHUB_URL}/blob/main/${
+                    lang.toLowerCase().startsWith('fa') ? 'GUIDE.fa.md' : 'GUIDE.md'
+                  }#free-api-key`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="settings-free-apikey-link"
+                  className="inline-flex items-center gap-1 mt-1.5 text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] transition-colors underline underline-offset-4 decoration-[var(--vc-border)] hover:decoration-[var(--vc-amber)]"
+                >
+                  <span>{translate(lang, 'settings.freeApiKeyHelp')}</span>
+                </a>
+              </div>
+
+              {/* Model ID */}
+              <div>
+                <label htmlFor="vc-ai-model" className="block text-xs text-[var(--vc-text-muted)] mb-1.5">
+                  {translate(lang, 'settings.modelId')}
+                </label>
+                <input
+                  id="vc-ai-model"
+                  type="text"
+                  dir="ltr"
+                  data-testid="settings-model-input"
+                  value={visibleModelId}
+                  onChange={(e) => {
+                    if (pinging) cancelActivePing();
+                    setPingResult(null);
+                    void updateSettings({ customModelId: e.target.value });
+                  }}
+                  placeholder={activeProviderMode.defaultModel || (settings.aiAdapter === 'gemini_rest' ? 'gemini-flash-latest' : 'model-id')}
+                  className={`w-full min-h-[44px] px-3 rounded-xl border bg-[var(--vc-bg)] font-timer text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] transition-shadow ${
+                    highlightedTarget === 'model'
+                      ? 'border-[var(--vc-amber)] ring-2 ring-[var(--vc-amber)]/40'
+                      : 'border-[var(--vc-border)]'
+                  }`}
+                />
+              </div>
+
+              {/* Ping + Reset */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    data-testid="settings-ping-btn"
+                    aria-busy={pinging}
+                    onClick={() => void handlePing()}
+                    className="vc-btn min-h-[44px] px-5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <span>
+                      {pinging
+                        ? pingElapsedSec > 0
+                          ? `... ${pingElapsedSec}s`
+                          : '...'
+                        : translate(lang, 'settings.ping')}
+                    </span>
+                  </button>
+                  {pinging && (
+                    <button
+                      type="button"
+                      data-testid="settings-ping-cancel-btn"
+                      onClick={cancelActivePing}
+                      className="min-h-[44px] px-3.5 rounded-xl border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] inline-flex items-center gap-1.5"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>{translate(lang, 'hud.cancel')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cancelActivePing();
+                      setPingResult(null);
+                      void updateSettings({
+                        aiAdapter: 'custom_http',
+                        baseUrl: '',
+                        apiKey: '',
+                        customModelId: '',
+                      });
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-xl border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{translate(lang, 'settings.resetDefault')}</span>
+                  </button>
+                  {pingResult && pingResult.ok && (
+                    <span
+                      data-testid="settings-ping-result"
+                      className="text-xs break-words [overflow-wrap:anywhere] text-[var(--vc-done)]"
+                    >
+                      {`${translate(lang, 'settings.pingOk')} (${pingResult.detail})`}
+                    </span>
+                  )}
+                </div>
+
+                {pingResult && !pingResult.ok && (() => {
+                  const errKind = pingResult.errorKind ?? classifyAiHttpError(undefined, pingResult.detail);
+                  const target = resolveErrorSettingsTarget(errKind);
+                  return (
+                    <div
+                      data-testid="settings-ping-result"
+                      role="alert"
+                      className="rounded-xl border border-[var(--vc-redline)]/45 bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
+                    >
+                      <p className="w-full sm:w-auto sm:flex-1 min-w-0 text-[var(--vc-redline)] break-words leading-5">
+                        {errKind === 'model'
+                          ? `${translate(lang, 'settings.pingFail')} ${translate(lang, 'settings.modelRequired')}`
+                          : `${translate(lang, 'settings.pingFail')} ${pingResult.detail}`}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="settings-ping-fix-btn"
+                          onClick={() => focusSettingsField(target.focusTarget)}
+                          className="min-h-[36px] rounded-lg bg-[var(--vc-amber)] text-[var(--vc-on-amber)] px-3 py-1.5 text-[11px] font-medium hover:opacity-90"
+                        >
+                          {translate(lang, target.labelKey)}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePing()}
+                          className="vc-btn min-h-[36px] rounded-lg px-3 py-1.5 text-[11px]"
+                        >
+                          {translate(lang, 'errors.retry')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            </section>
+          )}
+
+          {/* TAB 2: Timer, Focus Behavior & Reminders */}
+          {tab === 'timer' && (
+            <>
+              <section className="space-y-4">
+                <div>
+                  <span className="block text-xs text-[var(--vc-text-muted)] mb-2">
+                    {translate(lang, 'settings.timerModeLabel')}
+                  </span>
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    {(['ascending', 'pomodoro'] as TimerMode[]).map((mode) => {
+                      const active = (settings.timerMode ?? 'ascending') === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-testid={`timer-mode-${mode}`}
+                          onClick={() => void updateSettings({ timerMode: mode })}
+                          className={`rounded-xl border p-3.5 text-start transition-colors ${
+                            active
+                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/12'
+                              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] hover:border-[var(--vc-border-strong)]'
+                          }`}
+                        >
+                          <div className="text-xs font-medium text-[var(--vc-text)]">
+                            {translate(
+                              lang,
+                              mode === 'ascending'
+                                ? 'settings.timerModeAscending'
+                                : 'settings.timerModePomodoro'
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[var(--vc-text-faint)] mt-1 leading-5">
+                            {translate(
+                              lang,
+                              mode === 'ascending'
+                                ? 'settings.timerModeAscendingDesc'
+                                : 'settings.timerModePomodoroDesc'
+                            )}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {settings.timerMode === 'pomodoro' && (
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 text-xs">
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                        {translate(lang, 'settings.pomoWork')}
+                      </span>
+                      <NumericStepper
+                        value={settings.pomodoroConfig?.workMinutes ?? 25}
+                        onChange={(v) => updatePomodoroField('workMinutes', v)}
+                        min={5}
+                        max={120}
+                        maxDigits={3}
+                        unit={translate(lang, 'restPrompt.minutesLabel')}
+                        ariaLabel={translate(lang, 'settings.pomoWork')}
+                        testId="pomo-work-stepper"
+                        compact
+                        className="w-full justify-between"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                        {translate(lang, 'settings.pomoShortBreak')}
+                      </span>
+                      <NumericStepper
+                        value={settings.pomodoroConfig?.shortBreakMinutes ?? 5}
+                        onChange={(v) => updatePomodoroField('shortBreakMinutes', v)}
+                        min={1}
+                        max={30}
+                        maxDigits={2}
+                        unit={translate(lang, 'restPrompt.minutesLabel')}
+                        ariaLabel={translate(lang, 'settings.pomoShortBreak')}
+                        testId="pomo-short-stepper"
+                        compact
+                        className="w-full justify-between"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                        {translate(lang, 'settings.pomoLongBreak')}
+                      </span>
+                      <NumericStepper
+                        value={settings.pomodoroConfig?.longBreakMinutes ?? 15}
+                        onChange={(v) => updatePomodoroField('longBreakMinutes', v)}
+                        min={5}
+                        max={60}
+                        maxDigits={2}
+                        unit={translate(lang, 'restPrompt.minutesLabel')}
+                        ariaLabel={translate(lang, 'settings.pomoLongBreak')}
+                        testId="pomo-long-stepper"
+                        compact
+                        className="w-full justify-between"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                        {translate(lang, 'settings.pomoCycles')}
+                      </span>
+                      <NumericStepper
+                        value={settings.pomodoroConfig?.cyclesBeforeLongBreak ?? 4}
+                        onChange={(v) => updatePomodoroField('cyclesBeforeLongBreak', v)}
+                        min={2}
+                        max={8}
+                        maxDigits={1}
+                        unit={translate(lang, 'settings.pomoCyclesUnit')}
+                        ariaLabel={translate(lang, 'settings.pomoCycles')}
+                        testId="pomo-cycles-stepper"
+                        compact
+                        className="w-full justify-between"
+                      />
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              {/* Focus Behavior & Quiet Reminders */}
+              <section
+                id="vc-notif-section"
+                className={`space-y-4 pt-4 border-t border-[var(--vc-border)] text-xs rounded-xl transition-shadow ${
+                  highlightedTarget === 'notifications'
+                    ? 'ring-2 ring-[var(--vc-amber)]/45 p-3 bg-[var(--vc-bg)]/40'
+                    : ''
+                }`}
+              >
+                <label className="flex items-start justify-between gap-3 py-1 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <span className="block text-[var(--vc-text)] font-medium">
+                      {translate(lang, 'settings.stealthMode')}
+                    </span>
+                    <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      {translate(lang, 'settings.stealthModeDesc')}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="settings-stealth-toggle"
+                    className="vc-check mt-0.5"
+                    checked={settings.stealthModeEnabled}
+                    onChange={(e) => void updateSettings({ stealthModeEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <div className="space-y-2.5 pt-2 border-t border-[var(--vc-border)]/60">
+                  <label className="flex items-start justify-between gap-3 py-1 cursor-pointer">
+                    <div className="space-y-0.5">
+                      <span className="block text-[var(--vc-text)] font-medium">
+                        {translate(lang, 'settings.standbyPing')}
+                      </span>
+                      <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                        {translate(lang, 'settings.standbyPingDesc')}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      data-testid="settings-standby-toggle"
+                      className="vc-check mt-0.5"
+                      checked={settings.silentStandbyPingEnabled}
+                      onChange={(e) =>
+                        void handleNotificationToggle('silentStandbyPingEnabled', e.target.checked)
+                      }
+                    />
+                  </label>
+
+                  {settings.silentStandbyPingEnabled && (
+                    <div className="flex flex-wrap items-center gap-2.5 ps-1">
+                      <label htmlFor="vc-standby-hours" className="text-[11px] text-[var(--vc-text-muted)]">
+                        {translate(lang, 'settings.standbyDelayLabel')}
+                      </label>
+                      <NumericStepper
+                        id="vc-standby-hours"
+                        testId="standby-hours-input"
+                        value={settings.standbyPingHours ?? 12}
+                        onChange={(v) => void updateSettings({ standbyPingHours: v })}
+                        min={1}
+                        max={72}
+                        maxDigits={2}
+                        unit={translate(lang, 'catPopup.deferHoursUnit')}
+                        ariaLabel={translate(lang, 'settings.standbyDelayLabel')}
+                        compact
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <label className="flex items-start justify-between gap-3 py-1 pt-2 border-t border-[var(--vc-border)]/60 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <span className="block text-[var(--vc-text)] font-medium">
+                      {translate(lang, 'settings.breakEndNudge')}
+                    </span>
+                    <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      {translate(lang, 'settings.breakEndNudgeDesc')}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="settings-break-nudge-toggle"
+                    className="vc-check mt-0.5"
+                    checked={Boolean(settings.breakEndNudgeEnabled)}
+                    onChange={(e) =>
+                      void handleNotificationToggle('breakEndNudgeEnabled', e.target.checked)
+                    }
+                  />
+                </label>
+
+                <label className="flex items-start justify-between gap-3 py-1 pt-2 border-t border-[var(--vc-border)]/60 cursor-pointer">
+                  <div className="space-y-0.5">
+                    <span className="block text-[var(--vc-text)] font-medium">
+                      {translate(lang, 'settings.soundEffects')}
+                    </span>
+                    <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      {translate(lang, 'settings.soundEffectsDesc')}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="settings-sound-toggle"
+                    className="vc-check mt-0.5"
+                    checked={Boolean(settings.soundEffectsEnabled)}
+                    onChange={(e) => {
+                      const nextEnabled = e.target.checked;
+                      void updateSettings({ soundEffectsEnabled: nextEnabled });
+                      if (nextEnabled) {
+                        playVoidSoundCue(true, 'preview');
+                      }
+                    }}
+                  />
+                </label>
+
+                <TinyAsrSettingsCard highlighted={highlightedTarget === 'stt'} />
+
+                {(notifStatus || settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) && (
+                  <div
+                    data-testid="settings-notif-status"
+                    className="rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-[11px] text-[var(--vc-text-muted)] leading-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
+                  >
+                    <p className="w-full sm:w-auto sm:flex-1 min-w-0 break-words">
+                      {notifStatus ||
+                        (getCurrentNotificationPermission() === 'denied'
+                          ? translate(lang, 'settings.notifDenied')
+                          : translate(lang, 'settings.notifWebNote'))}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {(notifPermState === 'default' ||
+                        notifPermState === 'iframe_blocked' ||
+                        getCurrentNotificationPermission() === 'default') && (
+                        <button
+                          type="button"
+                          data-testid="settings-notif-retry-btn"
+                          onClick={() => void handleRetryNotificationPermission()}
+                          className="vc-btn min-h-[34px] px-3 rounded-lg text-[11px] shrink-0"
+                        >
+                          {translate(lang, 'settings.notifRetryBtn')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="settings-notif-test-btn"
+                        onClick={() => void handleSendTestNotification()}
+                        className="vc-btn min-h-[34px] px-3 rounded-lg text-[11px] shrink-0"
+                      >
+                        {translate(lang, 'settings.notifTestBtn')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isTauriDesktop() && (
+                  <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+                    <span className="text-[var(--vc-text)]">{translate(lang, 'settings.miniPill')}</span>
+                    <input
+                      type="checkbox"
+                      className="vc-check"
+                      checked={settings.desktopMiniPillEnabled}
+                      onChange={(e) =>
+                        void updateSettings({ desktopMiniPillEnabled: e.target.checked })
+                      }
+                    />
+                  </label>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* TAB 3: Living Void Memory (Read-Only + Pencil Edit + 2-Step Delete) & Backup */}
+          {tab === 'memory' && (
+            <>
+              {/* Permanent Living Core Memory ONLY (7-day buffer stays internal in backend) */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-medium text-[var(--vc-text)]">
+                    {translate(lang, 'settings.livingMemoryTitle')}
+                  </h3>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {memorySavedFeedback && (
+                      <span className="text-[11px] text-[var(--vc-done)] flex items-center gap-1 me-1">
+                        <Check className="w-3 h-3" />
+                        <span>{translate(lang, 'hud.save')}</span>
+                      </span>
+                    )}
+                    {!editingCoreMemory && (
+                      <button
+                        type="button"
+                        data-testid="living-memory-edit-btn"
+                        onClick={() => {
+                          setCoreMemoryDraft(memory.coreMemoryText ?? '');
+                          setMemoryDeleteConfirmOpen(false);
+                          setEditingCoreMemory(true);
+                        }}
+                        aria-label={translate(lang, 'settings.livingMemoryEdit')}
+                        title={translate(lang, 'settings.livingMemoryEdit')}
+                        className="vc-btn min-h-[38px] px-3 rounded-xl text-xs flex items-center gap-1.5"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[var(--vc-amber)]" />
+                        <span>{translate(lang, 'settings.livingMemoryEdit')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {editingCoreMemory ? (
+                  <div className="space-y-2.5">
+                    <textarea
+                      rows={6}
+                      data-testid="living-memory-textarea"
+                      value={coreMemoryDraft}
+                      onChange={(e) => setCoreMemoryDraft(e.target.value)}
+                      placeholder={translate(lang, 'settings.livingMemoryPlaceholder')}
+                      className="w-full rounded-xl border border-[var(--vc-amber)] bg-[var(--vc-bg)] p-3.5 text-xs leading-6 text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none resize-y"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid="living-memory-save-btn"
+                        onClick={() => void handleSaveCoreMemory()}
+                        className="vc-btn vc-btn-primary min-h-[40px] px-4 rounded-xl text-xs font-medium"
+                      >
+                        {translate(lang, 'hud.save')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="living-memory-cancel-btn"
+                        onClick={() => {
+                          setCoreMemoryDraft(memory.coreMemoryText ?? '');
+                          setEditingCoreMemory(false);
+                        }}
+                        className="min-h-[40px] px-3.5 rounded-xl border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
+                      >
+                        {translate(lang, 'hud.cancel')}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div
+                      data-testid="living-memory-readonly"
+                      className="w-full min-w-0 min-h-[108px] max-h-64 overflow-y-auto overflow-x-hidden rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 text-xs leading-6 text-[var(--vc-text)] break-words [overflow-wrap:anywhere]"
+                    >
+                      {savedCoreMemory ? (
+                        <ul className="space-y-2 min-w-0">
+                          {savedCoreMemory
+                            .split('\n')
+                            .map((raw) => raw.trim())
+                            .filter(Boolean)
+                            .map((rawLine, idx) => {
+                              const formatted = formatMemoryLineForDisplay(rawLine, lang);
+                              return (
+                                <li
+                                  key={idx}
+                                  className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-6"
+                                >
+                                  {formatted.isReminder && formatted.formattedDate && (
+                                    <span className="inline-flex items-center rounded-md border border-[var(--vc-amber)]/35 bg-[var(--vc-amber)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--vc-amber)] shrink-0 max-w-full truncate">
+                                      {formatted.formattedDate}
+                                    </span>
+                                  )}
+                                  <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                                    {formatted.text}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                        </ul>
+                      ) : (
+                        <span className="text-[var(--vc-text-faint)]">
+                          {translate(lang, 'settings.livingMemoryEmpty')}
+                        </span>
+                      )}
+                    </div>
+
+                    {savedCoreMemory && !memoryDeleteConfirmOpen && (
+                      <button
+                        type="button"
+                        data-testid="living-memory-clear-btn"
+                        onClick={() => setMemoryDeleteConfirmOpen(true)}
+                        className="min-h-[38px] px-3 rounded-xl border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:border-[var(--vc-redline)]/50 inline-flex items-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{translate(lang, 'settings.clearLivingMemory')}</span>
+                      </button>
+                    )}
+
+                    {memoryDeleteConfirmOpen && (
+                      <div
+                        data-testid="living-memory-delete-confirm-box"
+                        className="rounded-xl border border-[var(--vc-redline)]/70 bg-[var(--vc-bg)] p-3.5 space-y-2.5 text-xs"
+                      >
+                        <p className="text-[var(--vc-text)] leading-5">
+                          {translate(lang, 'settings.clearLivingMemoryConfirm')}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-testid="living-memory-clear-confirm"
+                            onClick={() => void handleConfirmDeleteCoreMemory()}
+                            className="min-h-[38px] px-4 rounded-lg bg-[var(--vc-redline)] text-[var(--vc-on-amber)] text-xs font-medium"
+                          >
+                            {translate(lang, 'hud.confirm')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMemoryDeleteConfirmOpen(false)}
+                            className="vc-btn min-h-[38px] px-4 rounded-lg text-xs"
+                          >
+                            {translate(lang, 'hud.cancel')}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Safe JSON Export / Import + Factory Reset */}
+              <section className="pt-4 border-t border-[var(--vc-border)] space-y-3">
+                <label className="flex items-center gap-2.5 text-xs text-[var(--vc-text-muted)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="vc-check"
+                    checked={includeSecrets}
+                    onChange={(e) => setIncludeSecrets(e.target.checked)}
+                  />
+                  <span>{translate(lang, 'settings.includeSecrets')}</span>
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleExport()}
+                    className="vc-btn min-h-[44px] px-4 rounded-xl text-xs flex items-center gap-2"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{translate(lang, 'settings.exportJson')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="vc-btn min-h-[44px] px-4 rounded-xl text-xs flex items-center gap-2"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>{translate(lang, 'settings.importJson')}</span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    onChange={(e) => void handleImportFile(e)}
+                    className="hidden"
+                  />
+                </div>
+                {importStatus &&
+                  (importStatus === translate(lang, 'settings.importSuccess') ? (
+                    <p className="text-xs text-[var(--vc-done)] break-words [overflow-wrap:anywhere]">
+                      {importStatus}
+                    </p>
+                  ) : (
+                    <ErrorActionBanner
+                      message={importStatus}
+                      hideSettingsButton
+                      compact
+                      onRetry={() => fileInputRef.current?.click()}
+                      onDismiss={() => setImportStatus(null)}
+                      testId="settings-import-error"
+                    />
+                  ))}
+
+                <div className="pt-2">
+                  {!resetConfirmOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => setResetConfirmOpen(true)}
+                      className="min-h-[44px] px-4 rounded-xl border border-[var(--vc-redline)]/50 text-xs text-[var(--vc-redline)] hover:bg-[var(--vc-redline)]/10"
+                    >
+                      {translate(lang, 'settings.factoryReset')}
+                    </button>
+                  ) : (
+                    <div className="rounded-xl border border-[var(--vc-redline)] bg-[var(--vc-bg)] p-4 space-y-3 text-xs">
+                      <p className="text-[var(--vc-text)]">
+                        {translate(lang, 'settings.factoryResetConfirm')}
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          data-testid="settings-factory-reset-confirm-btn"
+                          onClick={() => {
+                            setResetConfirmOpen(false);
+                            setTab('ai');
+                            void performFactoryReset();
+                          }}
+                          className="min-h-[40px] px-4 rounded-lg bg-[var(--vc-redline)] text-[var(--vc-on-amber)] font-medium"
+                        >
+                          {translate(lang, 'hud.confirm')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setResetConfirmOpen(false)}
+                          className="vc-btn min-h-[40px] px-4 rounded-lg"
+                        >
+                          {translate(lang, 'hud.cancel')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </>
+          )}
+
+          {/* TAB 4: Appearance, Privacy Lock, App Usage Guide & Support */}
+          {tab === 'appearance' && (
+            <>
+              <section className="space-y-4">
+                {/* Theme Selector Cards with Icons */}
+                <div>
+                  <span className="block text-xs text-[var(--vc-text-muted)] mb-2">
+                    {translate(lang, 'settings.theme')}
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-label={translate(lang, 'settings.theme')}
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {(
+                      [
+                        { id: 'auto' as ThemeMode, key: 'settings.themeAuto', Icon: Monitor },
+                        { id: 'void' as ThemeMode, key: 'settings.themeVoid', Icon: Moon },
+                        { id: 'clay' as ThemeMode, key: 'settings.themeClay', Icon: Sun },
+                      ]
+                    ).map(({ id, key, Icon }) => {
+                      const active = settings.theme === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-testid={`settings-theme-${id}`}
+                          onClick={() => void updateSettings({ theme: id })}
+                          className={`min-h-[48px] px-3 py-2.5 rounded-xl border text-xs flex flex-col sm:flex-row items-center justify-center gap-2 transition-colors ${
+                            active
+                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium'
+                              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
+                          }`}
+                        >
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              active ? 'text-[var(--vc-amber)]' : 'text-[var(--vc-text-faint)]'
+                            }`}
+                          />
+                          <span className="truncate">{translate(lang, key)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Custom Matte Language Dropdown with Country Flags */}
+                <div className="relative">
+                  <span className="block text-xs text-[var(--vc-text-muted)] mb-1.5">
+                    {translate(lang, 'settings.language')}
+                  </span>
+                  {(() => {
+                    const activeLang =
+                      AVAILABLE_LANGUAGES.find((l) => l.code === settings.uiLanguage) ??
+                      AVAILABLE_LANGUAGES[0];
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="settings-language-trigger"
+                          aria-haspopup="listbox"
+                          aria-expanded={langMenuOpen}
+                          onClick={() => setLangMenuOpen((v) => !v)}
+                          className="w-full min-h-[46px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-sm text-[var(--vc-text)] flex items-center justify-between gap-2 hover:border-[var(--vc-border-strong)] transition-colors"
+                        >
+                          <span className="flex items-center gap-2.5 truncate">
+                            <span className="text-base leading-none shrink-0" aria-hidden="true">
+                              {activeLang.flag}
+                            </span>
+                            <span className="truncate">{activeLang.label}</span>
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 shrink-0 text-[var(--vc-text-muted)] transition-transform ${
+                              langMenuOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {langMenuOpen && (
+                          <div
+                            role="listbox"
+                            data-testid="settings-language-menu"
+                            className="mt-1.5 w-full max-h-60 overflow-y-auto rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1 z-20"
+                          >
+                            {AVAILABLE_LANGUAGES.map((l) => {
+                              const selected = settings.uiLanguage === l.code;
+                              return (
+                                <button
+                                  key={l.code}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={selected}
+                                  data-testid={`settings-language-option-${l.code}`}
+                                  onClick={() => {
+                                    setLangMenuOpen(false);
+                                    void updateSettings({ uiLanguage: l.code });
+                                  }}
+                                  className={`w-full min-h-[40px] px-3 rounded-lg text-start text-xs flex items-center justify-between gap-2 transition-colors ${
+                                    selected
+                                      ? 'bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium'
+                                      : 'text-[var(--vc-text-muted)] hover:bg-[var(--vc-surface)] hover:text-[var(--vc-text)]'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span className="text-sm leading-none shrink-0" aria-hidden="true">
+                                      {l.flag}
+                                    </span>
+                                    <span className="truncate">{l.label}</span>
+                                  </span>
+                                  {selected && (
+                                    <Check className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </section>
+
+              {/* Privacy Lock */}
+              <section className="space-y-3 pt-4 border-t border-[var(--vc-border)]">
+                <h3 className="text-xs font-medium text-[var(--vc-text-muted)]">
+                  {translate(lang, 'settings.privacyLock')}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="password"
+                    value={passInput}
+                    aria-label={translate(lang, 'settings.privacyLock')}
+                    onChange={(e) => setPassInput(e.target.value)}
+                    placeholder={translate(lang, 'settings.setPassPlaceholder')}
+                    className="flex-1 min-w-[180px] min-h-[44px] px-3 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSetPasscode()}
+                    className="vc-btn min-h-[44px] px-4 rounded-xl text-xs"
+                  >
+                    {translate(lang, 'settings.enableLock')}
+                  </button>
+                  {settings.privacyLockEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBiometricStatus(null);
+                        void updateSettings({
+                          privacyLockEnabled: false,
+                          passcodeHash: null,
+                          webAuthnCredentialId: null,
+                        });
+                      }}
+                      className="min-h-[44px] px-3 text-xs text-[var(--vc-redline)]"
+                    >
+                      {translate(lang, 'settings.disableLock')}
+                    </button>
+                  )}
+                </div>
+
+                {settings.privacyLockEnabled &&
+                  typeof window !== 'undefined' &&
+                  'PublicKeyCredential' in window && (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleSetupBiometrics()}
+                        className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs text-[var(--vc-text-muted)]"
+                      >
+                        {settings.webAuthnCredentialId
+                          ? translate(lang, 'settings.biometricReady')
+                          : translate(lang, 'settings.setupBiometric')}
+                      </button>
+                      {biometricStatus &&
+                        (biometricStatus === translate(lang, 'settings.biometricReady') ? (
+                          <p className="text-[11px] text-[var(--vc-done)] leading-5">
+                            {biometricStatus}
+                          </p>
+                        ) : (
+                          <ErrorActionBanner
+                            message={biometricStatus}
+                            hideSettingsButton
+                            compact
+                            onRetry={() => void handleSetupBiometrics()}
+                            onDismiss={() => setBiometricStatus(null)}
+                            testId="settings-biometric-error"
+                          />
+                        ))}
+                    </div>
+                  )}
+              </section>
+
+              {/* App Usage Guide, Privacy, GitHub, Coffee & PWA Install */}
+              <section className="pt-4 border-t border-[var(--vc-border)] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="settings-replay-tutorial-btn"
+                  onClick={openTutorialFromSettings}
+                  className="vc-btn vc-btn-primary min-h-[46px] px-5 rounded-xl text-xs font-medium flex items-center justify-center gap-2"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>{translate(lang, 'settings.replayTutorialBtn')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="settings-privacy-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    setPrivacyModalOpen(true);
+                  }}
+                  className="vc-btn min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>{translate(lang, 'screenZero.privacyLink')}</span>
+                </button>
+
+                <a
+                  href={VOIDCAT_GITHUB_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="settings-github-link"
+                  className="vc-btn min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"
+                >
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0 fill-current text-[var(--vc-text)]" aria-hidden="true">
+                    <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55v-2.13c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+                  </svg>
+                  <span>{translate(lang, 'privacy.githubBtn')}</span>
+                </a>
+
+                <a
+                  href={VOIDCAT_COFFEE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="settings-coffee-link"
+                  className="vc-btn min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"
+                >
+                  <Coffee className="w-3.5 h-3.5 shrink-0 text-[var(--vc-amber)]" aria-hidden="true" />
+                  <span>{translate(lang, 'settings.coffeeBtn')}</span>
+                </a>
+
+                {!isInstalled && isInstallable && (
+                  <button
+                    type="button"
+                    onClick={() => void install()}
+                    className="vc-btn sm:col-span-2 min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{translate(lang, 'screenZero.installPwa')}</span>
+                  </button>
+                )}
+              </section>
+
+              {(SUPPORT_LINK || SUPPORT_USDT_TRC20 || SUPPORT_TON) && (
+                <section className="pt-4 border-t border-[var(--vc-border)] space-y-3 text-xs">
+                  <h3 className="font-medium text-[var(--vc-text)]">
+                    {translate(lang, 'settings.supportTitle')}
+                  </h3>
+                  {SUPPORT_LINK && (
+                    <a
+                      href={SUPPORT_LINK}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="vc-btn inline-flex items-center min-h-[42px] px-4 rounded-xl text-xs font-medium"
+                    >
+                      {translate(lang, 'settings.supportLinkBtn')}
+                    </a>
+                  )}
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {[
+                      { label: 'USDT (TRC20)', addr: SUPPORT_USDT_TRC20 },
+                      { label: 'TON', addr: SUPPORT_TON },
+                    ]
+                      .filter((c) => Boolean(c.addr))
+                      .map((c) => (
+                        <div
+                          key={c.label}
+                          className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 flex flex-col items-center gap-2.5"
+                        >
+                          <span className="font-medium text-[var(--vc-text)]">{c.label}</span>
+                          <div className="bg-white p-2 rounded-lg">
+                            <QRCodeSVG value={c.addr} size={112} />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void copyText(c.label, c.addr)}
+                            className="vc-btn min-h-[36px] px-3 rounded-lg text-[11px] flex items-center gap-1.5"
+                          >
+                            {copiedAddr === c.label ? (
+                              <Check className="w-3.5 h-3.5 text-[var(--vc-done)]" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{translate(lang, copiedAddr === c.label ? 'hud.copied' : 'hud.copy')}</span>
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

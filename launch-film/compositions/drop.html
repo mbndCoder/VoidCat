@@ -1,0 +1,146 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('assets/fonts/jakarta.woff2') format('woff2');
+      font-weight: 100 900;
+      font-display: block;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0D0C0B;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .drop-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .drop-phone-wrap {
+      position: absolute;
+      left: 220px;
+      top: 90px;
+      width: 422px;
+      height: 900px;
+    }
+    .drop-phone {
+      width: 100%;
+      height: 100%;
+      border-radius: 52px;
+      padding: 13px;
+      background: linear-gradient(145deg, #2F2B26 0%, #151311 100%);
+      box-shadow: 0 42px 92px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 245, 230, 0.10);
+      overflow: hidden;
+    }
+    .drop-phone img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 40px;
+      display: block;
+    }
+    .drop-copy-wrap {
+      position: absolute;
+      left: 790px;
+      top: 300px;
+      width: 820px;
+    }
+    .drop-line {
+      font-size: 92px;
+      font-weight: 700;
+      line-height: 1.04;
+      letter-spacing: -0.035em;
+      color: #F2ECE1;
+    }
+    .drop-sub {
+      margin-top: 28px;
+      font-size: 32px;
+      color: #A99F92;
+      font-weight: 400;
+      line-height: 1.4;
+    }
+    .drop-cat-wrap {
+      position: absolute;
+      right: 170px;
+      bottom: 84px;
+      width: 260px;
+      height: 260px;
+    }
+    .drop-cat {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter: drop-shadow(0 28px 46px rgba(0, 0, 0, 0.65));
+    }
+  </style>
+  <div id="root" data-composition-id="drop" data-width="1920" data-height="1080">
+    <img id="drop-bg-img" class="drop-bg" src="assets/bg_obsidian.jpg" alt="" />
+    <div id="drop-phone-clip" class="clip drop-phone-wrap" data-start="0" data-duration="4.5" data-track-index="1">
+      <div id="drop-phone-inner" class="drop-phone">
+        <img src="assets/en_store_dark_clutter.png" alt="Clutter task card" />
+      </div>
+    </div>
+    <div id="drop-copy-clip" class="clip drop-copy-wrap" data-start="0.35" data-duration="4.05" data-track-index="2">
+      <h1 id="drop-title" class="drop-line">Not everything stays.</h1>
+      <p id="drop-caption" class="drop-sub">Swipe noise straight into the Black Hole.</p>
+    </div>
+    <div id="drop-cat-clip" class="clip drop-cat-wrap" data-start="0" data-duration="4.5" data-track-index="3">
+      <img id="drop-cat-img" class="drop-cat" src="assets/voidcat_idle.png" alt="VoidCat" />
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // Frame 0 is already composed (never blank black thumbnail)
+    tl.fromTo(
+      "#drop-phone-inner",
+      { x: 0, y: 0, opacity: 1 },
+      { x: 0, y: 0, opacity: 1, duration: 0.2 },
+      0
+    );
+    // Title lands crisp and holds dead still
+    tl.fromTo(
+      "#drop-title",
+      { opacity: 0, filter: "blur(8px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.36, ease: "power4.out" },
+      0.35
+    );
+    tl.fromTo(
+      "#drop-caption",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.34, ease: "power4.out" },
+      0.62
+    );
+    // Character anticipation tilt before nudging clutter card out
+    tl.fromTo(
+      "#drop-cat-img",
+      { rotation: 0, y: 0 },
+      { rotation: -5, y: -12, duration: 0.38, ease: "power2.out" },
+      2.1
+    );
+    tl.fromTo(
+      "#drop-cat-img",
+      { rotation: -5, y: -12 },
+      { rotation: 2, y: 0, duration: 0.32, ease: "power3.inOut" },
+      2.52
+    );
+    // Clutter card slides cleanly left into the Black Hole
+    tl.fromTo(
+      "#drop-phone-inner",
+      { x: 0, opacity: 1, rotation: 0, scale: 1 },
+      { x: -720, opacity: 0, rotation: -8, scale: 0.86, duration: 0.52, ease: "power3.in" },
+      2.55
+    );
+    // Exit copy cleanly before seam
+    tl.fromTo(
+      "#drop-title, #drop-caption",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.32, ease: "power3.in" },
+      4.05
+    );
+    window.__timelines["drop"] = tl;
+  </script>
+</template>

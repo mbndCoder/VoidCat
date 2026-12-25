@@ -1,0 +1,188 @@
+# VoidCat: Complete Usage Guide
+
+English | [🇮🇷 راهنمای فارسی](GUIDE.fa.md) | [← Back to README](README.md)
+
+This guide covers every screen, control, gesture, timer mode, AI connection option, offline tool, voice pack, memory rule, and backup setting inside VoidCat.
+
+---
+
+## 1. First Launch (Screen Zero)
+
+When VoidCat opens for the first time, you see a short intro, language selector (13 languages with automatic RTL/LTR layout), theme toggle (`Void` dark / `Clay` light / `Auto`), Privacy link, and two entry paths:
+
+- **Start with AI:** Core VoidCat experience. Connect your own API key in Settings so Void can organize your thoughts, break down hard tasks, schedule future items, evaluate focus blocks honestly, and run nightly reflections.
+- **Offline (Manual Mode):** Straight to a manual single-card queue without waiting for network checks or failing requests. You can reconnect AI later anytime from Settings or the offline bar.
+
+Inside the app, you can replay the live **Spotlight Walkthrough** anytime (separate guided tours exist for AI mode and Offline mode, highlighting one real UI control per step).
+
+---
+
+## 2. Setting Up Your AI Connection (BYOK)
+
+Open **Settings (gear icon, top-left) > AI**.
+
+VoidCat ships with zero built-in API keys and zero locked models. You choose one of three adapter types:
+
+| Adapter | Typical Use | Notes |
+|---|---|---|
+| **OpenAI-Compatible** | OpenRouter, Groq, DeepSeek, Ollama, LM Studio, custom proxies | Enter your `Base URL` (e.g., `http://localhost:11434/v1` for local Ollama), `Model ID`, and `API Key` (optional for local). |
+| **Google Gemini** | Google AI Studio keys (`gemini-flash-lite-latest`, etc.) | Default model field can be typed freely or picked from optional suggestions. |
+| **Anthropic (Claude)** | Direct Anthropic API or compatible proxy | Enter your Anthropic endpoint, model ID, and API key. |
+
+Tap **Test Connection** to verify reachability. VoidCat shows elapsed seconds, allows cancelling immediately, and catches missing model IDs instead of spinning indefinitely.
+
+<a id="free-api-key"></a>
+
+### Where to Get a Free AI API Key
+
+You do not need a paid subscription to try VoidCat with online AI. Several official developer platforms offer legitimate free tiers (with rate limits that may change over time):
+
+#### Quick Setup: Google Gemini (Google AI Studio)
+1. **Network check (Iran users):** Google AI Studio and Gemini API are geo-restricted in Iran. Connect a reliable VPN first and use the global build of your browser rather than restricted local store copies.
+2. Open [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and sign in with a Google account.
+3. Click **Create API key**, choose a project (or create one), and copy the generated key (`AIza...`). Keep this key private; never paste it into public screenshots or Git repos.
+4. In VoidCat, open **Settings > AI**, select **Google Gemini**, paste your key into **API Key**, enter a model such as `gemini-flash-lite-latest` (or another available free-tier model), and tap **Test Connection**.
+
+#### Curated Directories of Other Free Official APIs
+For actively maintained, live-verified lists of permanent free tiers across **OpenRouter (free models), Groq, NVIDIA NIM, Mistral AI, GitHub Models, Cloudflare Workers AI, Cerebras, Cohere**, and more:
+
+- **[mnfst/awesome-free-llm-apis](https://github.com/mnfst/awesome-free-llm-apis)** (~15.8k GitHub stars, actively updated): permanent free tiers for text inference with OpenAI-compatible endpoints and direct links to each provider's API key page.
+- **[open-free-llm-api/awesome-freellm-apis](https://github.com/open-free-llm-api/awesome-freellm-apis)** (~7k GitHub stars, synced daily): `296+` free LLM APIs across `21` providers with rate-limit tables and credit-card requirements.
+
+*(Both links were verified live HTTP 200 on 2026-12-25.)*
+
+> Want zero network dependency and zero API keys? Install **Ollama** or **LM Studio** locally and connect VoidCat via **OpenAI-Compatible** (`http://localhost:11434/v1`), or use **Offline (Manual Mode)**.
+
+---
+
+<a id="desktop-demo"></a>
+
+## Live Desktop Demo (Online AI Session)
+
+The recording below walks through VoidCat running live on desktop with a real AI key: Brain Dump, Battery calibration, Critical Shield bounce, quick-swipe honesty check, task Shredder, Black Hole drop, Queue Clear, and asking Void for a new card (`brush teeth`) with automatic popup close.
+
+<div align="center">
+  <img src="docs/assets/voidcat_demo_en.gif" alt="VoidCat live desktop demo with online AI" width="100%" />
+  <br />
+  <sub>Real-time capture · 1280×720 scaled to 960×540 · Zero API key exposed</sub>
+</div>
+
+---
+
+## 3. Starting Your Day: Brain Dump & Battery Bar
+
+1. **Brain Dump:** Type or speak whatever is on your mind: tasks, deadlines, errands, worries, or things you already finished today. Commas or separate lines work fine.
+   - If you type something vague (like "I want to be more disciplined"), Void asks one grounding question to narrow it down to a concrete area instead of inventing fake tasks.
+   - If you state a name, goal, constraint, or recurring schedule, Void saves it into your Living Memory.
+2. **Battery Bar:** Set your current real physical and mental energy level (default `50%`). Void uses this together with your task list to order and size your first active card.
+3. **Return Gate (if a previous session stayed open):** Void lets you close the unfinished session cleanly or continue an incomplete task deliberately, without punishing red "Overdue" badges.
+
+---
+
+## 4. The Zen Tunnel (One Active Card)
+
+Only **one task card** sits on screen at a time. The rest stay hidden in your queue so your working memory stays clear.
+
+### Top Bar (Always Available)
+- **Settings (top-left):** AI setup, timers, sound, notifications, voice pack, memory, theme, language, privacy, GitHub source, and optional coffee link.
+- **Shutdown / Sleep (top-right):** Choose between a **Temporary Nap** (pauses your queue without wiping today) or **Full End of Day** (nightly reflection + clean slate for tomorrow).
+
+### Active Card Actions
+- **Done:** Marks the current task finished and advances to the next step.
+  - *Quick-Swipe Check:* If you mark a substantial task Done unrealistically fast (seconds after it appeared or with almost zero timer time), Void asks calmly whether it was genuinely finished.
+  - *Earned Rest:* Void only offers a recovery break after real sustained effort (e.g., `25+` minutes verified focus, a heavy `40+` minute root task, or stacked legitimate completions). Tiny errands like brushing teeth or drinking water advance cleanly with zero fake cheerleading and zero unsolicited break offers.
+- **Shred (Break It Down):** Splits an intimidating task into 3 tiny sequential physical micro-steps (recursively if needed). Parent task status stays protected until its pieces finish.
+- **Black Hole (Drop / Void):** Drops a `NORMAL` task cleanly with an immediate **Undo** toast.
+- **Critical Shield (`CRITICAL` tasks):** Tasks tied to real urgency, exams, bills, medical stakes, or hard deadlines bounce off the Black Hole. To drop or defer a Critical item, provide a brief concrete reason (or negotiate inside Void's popup).
+- **Inline Edit (pencil icon):** Adjust title, estimated minutes, or priority right on the card.
+
+### Focus Timer Modes (Settings > Timer)
+- **Ascending Honest Stopwatch:** Counts upward from `00:00` using pause-aware timestamp math (`Date.now() - startedAt` minus paused intervals) so mobile sleep or tab switches never reset your elapsed time. When you stop, pick `Pure Work`, `Mixed`, or `Distraction` and add a short honest note if helpful.
+- **Zombie Timer Guard (`>180m`):** If a timer stays running past 3 hours (for example, forgotten overnight), Void asks for your real worked minutes instead of crediting fake focus.
+- **Post-Leisure Recalibration (`35m+`):** Returning after an extended break triggers a calm energy recalibration check and a tiny 2-minute bridge step back in.
+- **Custom Pomodoro:** Configure your own focus length, short break, long break length, and how many blocks trigger a long break. All numeric inputs normalize Persian (`۰-۹`), Arabic (`٠-٩`), and Latin (`0-9`) digits seamlessly.
+- **Stealth Timer:** Optionally hides ticking digits while still tracking real elapsed time.
+- **Break Overtime Grace:** Rest timers include a quiet `2`-minute grace window before counting upward in muted red overtime.
+
+---
+
+## 5. Talking to Void (Cat Popup)
+
+Tap the VoidCat button at the bottom of the Zen Tunnel (or on Queue Clear) to open Void's popup.
+
+What you can do in plain language (any of the 13 languages, dialects, or transliterations like Finglish):
+
+- **Add or replace tasks immediately:** "Add brush teeth", "Delete this and put eat an apple instead" (atomic swap; destructive ops run before constructive ops).
+- **Defer or schedule future tasks:** "Push this to Thursday 5pm", "Remind me in 3 days at 17:00" (calculated from your live device clock across Gregorian, Shamsi, and Qamari calendars where relevant).
+- **Ask for the next step:** When the queue empties, ask Void what comes next. If nothing concrete remains, Void asks honestly instead of inventing busywork.
+- **Push back or clarify:** If Void misreads you, say so. Void updates course instead of repeating slogans.
+- **Request a Nap or End Day:** Ask for a nap or sleep card and Void attaches the real `Temporary Nap` or `End Day` button chip.
+- **Safety confirmations:** If you only report pain, illness, or a blocker without asking to delete or reschedule, your card stays untouched (or shows a one-tap confirmation card with the proposed date).
+
+Whenever a direct mutation succeeds (adding, replacing, editing, or deleting a card), Void's popup **closes automatically** so your focus lands straight back on the active card.
+
+---
+
+## 6. Urge Surfing (10-Minute Wave Pause)
+
+When you face a strong impulse or distraction craving, open Void's popup and start an **Urge Pause**. It runs a calm timer (default `10` minutes, customizable) with a practical replacement action so you ride out the urge spike without shaming yourself.
+
+---
+
+## 7. Offline Mode (Manual Queue)
+
+If your connection drops or you deliberately choose Offline Mode:
+
+- Your in-progress tasks are **never wiped**.
+- Inside Void's popup, manual tools replace AI chat:
+  - **Manual Shred** (split into 3 sub-steps yourself)
+  - **Add Card** (direct capture to queue or active slot)
+  - **Critical Defer / Removal** (manual reason form, zero lockouts)
+  - **Urge Pause** (local wave timer)
+- When AI reconnects later, **Ghost Sync** quietly hands Void a summary of completed, dropped, or timed offline events so it stays in sync without nagging.
+
+---
+
+## 8. Voice Input & Optional Offline `tinyasr` Pack
+
+- **Default (Web Speech API):** Uses your browser's built-in speech service. Note that some desktop/mobile browsers block Web Speech without internet or fail behind restrictive proxies.
+- **Optional Offline Voice Pack (`Settings > Timer > Offline Voice Pack`):** Download a quantized `dkaraush/tinyasr` model (`~30–38 MiB` per pack) **once** for your language (all 13 UI languages supported). After download, speech transcription runs completely locally on-device with WebAssembly and zero audio uploads.
+- When you send a message via voice, the mic stops cleanly and clears the draft text automatically.
+
+---
+
+## 9. Living Memory & Dated Reminders
+
+Open **Settings > Memory & Data**:
+
+- View everything Void knows about you (`living_core_memory`).
+- **Manual lines you add or edit are locked** (`user_manual_protected_lines`): Void adapts to them on every turn (for example, preferred name, chronic pain, autism/short-sentence preference, or communication style) and cannot overwrite or delete them.
+- **Joke guard:** Absurd humor or roleplay is ignored and never stored.
+- **Dated reminders:** When you schedule future reminders, Void stores `[REMIND:YYYY-MM-DDTHH:mm]` internally and hides raw tags from dialogue.
+- **Wipe memory:** Clear AI memory anytime with one confirmation; Void immediately stops referencing deleted names or facts.
+
+---
+
+## 10. Notifications & Sound
+
+- **In-app sound:** Off by default. Turn it on in **Settings > Timer** if you want quiet audio cues.
+- **Break-end & Standby notifications:** Toggle independently in Settings. When you schedule a timed reminder while OS notifications are off, Void surfaces an **Enable Notifications** chip and tells you where to mute them anytime in browser/phone settings.
+- **My Sky:** Every completed day adds a calm star to your scrolling star sky (no numeric scores, no streaks, no red gaps). Supports `1,200+` stars smoothly with viewport culling.
+
+---
+
+## 11. Backup, Restore & Privacy Lock
+
+- **Export JSON:** Downloads `voidcat_backup.json`. By default, **`apiKey` and `passcodeHash` are stripped**.
+- **Import JSON:** Restores your tasks, sky stars, goals, and memory on a new browser or device.
+- **Privacy Lock:** Optional local passcode to block casual glances on shared devices.
+- **Tip for iOS Safari:** Install VoidCat to your Home Screen (Share > Add to Home Screen) so Safari does not evict local `IndexedDB` storage after inactivity.
+
+---
+
+## 12. Troubleshooting
+
+- **"Test Connection" stops or errors:** Confirm your `Base URL`, exact `Model ID`, API key validity, and (for Gemini inside Iran) an active VPN. Local Ollama users must enable CORS or run through VoidCat's local Express server.
+- **Mic stops early or prints garbled text:** Switch from Browser Web Speech to the optional offline `tinyasr` pack in **Settings > Timer**, and verify microphone permissions.
+- **No sound / no notifications:** Check browser site permissions and OS Do Not Disturb settings; in-app sound defaults to off.
+- **Want to report a bug?** Open an issue at [github.com/mbndCoder/VoidCat](https://github.com/mbndCoder/VoidCat).

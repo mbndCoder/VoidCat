@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>VoidCat</title>
+    <meta
+      name="description"
+      content="Ultra-minimal action facilitator and energy budget meter with single-card focus, local-first memory, and a candid Void mirror."
+    />
+    <meta property="og:title" content="VoidCat" />
+    <meta
+      property="og:description"
+      content="Ultra-minimal action facilitator and energy budget meter with single-card focus, local-first memory, and a candid Void mirror."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0D0C0B" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="VoidCat" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/cat/voidcat_icon_192.png?v=10" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=10" />
+    <script>
+      (function () {
+        try {
+          var lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+          var rtl = lang === 'fa' || lang === 'ar' || lang === 'he' || lang === 'ur' || lang === 'ps' || lang === 'ku';
+          document.documentElement.lang = lang;
+          document.documentElement.dir = rtl ? 'rtl' : 'ltr';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.classList.toggle('dark', prefersDark);
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', prefersDark ? '#0D0C0B' : '#DFD5C0');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[var(--vc-bg)] text-[var(--vc-text)] antialiased selection:bg-[#D97706]/30">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

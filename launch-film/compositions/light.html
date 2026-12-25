@@ -1,0 +1,236 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('assets/fonts/jakarta.woff2') format('woff2');
+      font-weight: 100 900;
+      font-display: block;
+    }
+    @font-face {
+      font-family: 'JetBrains Mono';
+      src: url('assets/fonts/jbmono.woff2') format('woff2');
+      font-weight: 100 800;
+      font-display: block;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0D0C0B;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .light-bg-dark {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .light-bg-clay-wrap {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .light-bg-clay {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .light-phone-wrap {
+      position: absolute;
+      left: 749px;
+      top: 90px;
+      width: 422px;
+      height: 900px;
+    }
+    .light-phone {
+      width: 100%;
+      height: 100%;
+      border-radius: 52px;
+      padding: 13px;
+      background: linear-gradient(145deg, #2F2B26 0%, #151311 100%);
+      box-shadow: 0 42px 92px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 245, 230, 0.10);
+      overflow: hidden;
+      position: relative;
+    }
+    .light-phone img {
+      position: absolute;
+      inset: 13px;
+      width: calc(100% - 26px);
+      height: calc(100% - 26px);
+      object-fit: cover;
+      border-radius: 40px;
+      display: block;
+    }
+    .light-left-label {
+      position: absolute;
+      left: 110px;
+      top: 400px;
+      width: 540px;
+    }
+    .light-title-dark {
+      font-size: 72px;
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      color: #F2ECE1;
+    }
+    .light-title-clay {
+      font-size: 72px;
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      color: #241F19;
+    }
+    .light-right-wrap {
+      position: absolute;
+      right: 120px;
+      top: 400px;
+      width: 500px;
+      text-align: left;
+    }
+    .light-timer-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 56px;
+      font-weight: 500;
+      color: #E59A46;
+      margin-bottom: 18px;
+      font-variant-numeric: tabular-nums;
+    }
+    .light-sub-dark {
+      font-size: 32px;
+      color: #A99F92;
+      line-height: 1.4;
+    }
+    .light-sub-clay {
+      font-size: 32px;
+      color: #564D40;
+      line-height: 1.4;
+    }
+    .light-cat-wrap {
+      position: absolute;
+      right: 160px;
+      bottom: 84px;
+      width: 240px;
+      height: 240px;
+    }
+    .light-cat {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter: drop-shadow(0 22px 38px rgba(0, 0, 0, 0.35));
+    }
+  </style>
+  <div id="root" data-composition-id="light" data-width="1920" data-height="1080">
+    <img class="light-bg-dark" src="assets/bg_obsidian.jpg" alt="" />
+    <div id="light-clay-clip" class="clip light-bg-clay-wrap" data-start="0" data-duration="5.5" data-track-index="1">
+      <img id="light-clay-bg" class="light-bg-clay" src="assets/bg_clay.jpg" alt="" />
+    </div>
+    <div id="light-phone-clip" class="clip light-phone-wrap" data-start="0" data-duration="5.5" data-track-index="2">
+      <div id="light-phone-inner" class="light-phone">
+        <img id="light-screen-dark" src="assets/en_store_dark_tunnel.png" alt="Void Dark Theme" />
+        <img id="light-screen-clay" src="assets/en_store_light_tunnel.png" alt="Clay Light Theme" />
+      </div>
+    </div>
+    <div id="light-left-clip" class="clip light-left-label" data-start="0.2" data-duration="5.1" data-track-index="3">
+      <h2 id="light-heading-dark" class="light-title-dark">Obsidian night.</h2>
+      <h2 id="light-heading-clay" class="light-title-clay" style="position:absolute;top:0;left:0;">Warm paper.</h2>
+    </div>
+    <div id="light-right-clip" class="clip light-right-wrap" data-start="0.3" data-duration="5.0" data-track-index="4">
+      <div id="light-clock-wrap">
+        <div id="light-clock-0" class="light-timer-badge">Void</div>
+      </div>
+      <p id="light-note-dark" class="light-sub-dark">Void dark mode, zero glare.</p>
+      <p id="light-note-clay" class="light-sub-clay" style="position:absolute;top:86px;left:0;">Clay parchment for daylight.</p>
+    </div>
+    <div id="light-cat-clip" class="clip light-cat-wrap" data-start="0" data-duration="5.5" data-track-index="5">
+      <img id="light-cat-img" class="light-cat" src="assets/voidcat_idle.png" alt="VoidCat" />
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // Start in dark obsidian with real Void screen
+    tl.fromTo("#light-clay-bg", { opacity: 0 }, { opacity: 0, duration: 0.1 }, 0);
+    tl.fromTo("#light-screen-clay", { opacity: 0 }, { opacity: 0, duration: 0.1 }, 0);
+    tl.fromTo("#light-heading-clay", { opacity: 0 }, { opacity: 0, duration: 0.1 }, 0);
+    tl.fromTo("#light-note-clay", { opacity: 0 }, { opacity: 0, duration: 0.1 }, 0);
+    tl.fromTo(
+      "#light-phone-inner",
+      { scale: 0.96, opacity: 0 },
+      { scale: 1, opacity: 1, duration: 0.45, ease: "power4.out" },
+      0
+    );
+    tl.fromTo(
+      "#light-heading-dark, #light-note-dark, #light-clock-wrap",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "power4.out" },
+      0.22
+    );
+    // Swap theme label cleanly in sync with daylight color flood
+    const labelEl = document.getElementById("light-clock-0");
+    const themeState = { p: 0 };
+    tl.to(
+      themeState,
+      {
+        p: 1,
+        duration: 0.4,
+        ease: "none",
+        onUpdate: () => {
+          if (labelEl) labelEl.textContent = themeState.p >= 0.5 ? "Clay" : "Void";
+        },
+      },
+      2.65
+    );
+    // Color flood to warm daylight Clay paper at 2.6s
+    tl.fromTo(
+      "#light-clay-bg",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.65, ease: "power2.inOut" },
+      2.6
+    );
+    tl.fromTo(
+      "#light-screen-clay",
+      { opacity: 0 },
+      { opacity: 1, duration: 0.6, ease: "power2.inOut" },
+      2.65
+    );
+    tl.fromTo(
+      "#light-phone-inner",
+      { backgroundColor: "#151311" },
+      { backgroundColor: "#C8BA9F", duration: 0.6, ease: "power2.inOut" },
+      2.65
+    );
+    tl.fromTo(
+      "#light-heading-dark, #light-note-dark",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.32, ease: "power2.in" },
+      2.55
+    );
+    tl.fromTo(
+      "#light-heading-clay, #light-note-clay",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.38, ease: "power4.out" },
+      2.85
+    );
+    tl.fromTo(
+      "#light-clock-wrap",
+      { color: "#E59A46" },
+      { color: "#8B460B", duration: 0.5, ease: "power2.inOut" },
+      2.65
+    );
+    tl.fromTo(
+      "#light-clock-0",
+      { color: "#E59A46" },
+      { color: "#8B460B", duration: 0.5, ease: "power2.inOut" },
+      2.65
+    );
+    // Hold Clay clearly, then fade softly toward night sky
+    tl.fromTo(
+      "#light-phone-inner, #light-heading-clay, #light-note-clay, #light-clock-wrap",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.36, ease: "power3.in" },
+      5.05
+    );
+    window.__timelines["light"] = tl;
+  </script>
+</template>

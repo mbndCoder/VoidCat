@@ -1,0 +1,198 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url('assets/fonts/jakarta.woff2') format('woff2');
+      font-weight: 100 900;
+      font-display: block;
+    }
+    @font-face {
+      font-family: 'JetBrains Mono';
+      src: url('assets/fonts/jbmono.woff2') format('woff2');
+      font-weight: 100 800;
+      font-display: block;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0D0C0B;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .shred-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .shred-card-wrap {
+      position: absolute;
+      left: 170px;
+      top: 330px;
+      width: 680px;
+    }
+    .shred-card {
+      border-radius: 30px;
+      border: 1px solid #2B2722;
+      background: #171513;
+      padding: 46px 48px;
+      box-shadow: 0 36px 84px rgba(0, 0, 0, 0.62);
+    }
+    .shred-meta {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 28px;
+      color: #A99F92;
+      margin-bottom: 18px;
+    }
+    .shred-task {
+      font-size: 48px;
+      line-height: 1.2;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: #F2ECE1;
+    }
+    .shred-phone-wrap {
+      position: absolute;
+      left: 220px;
+      top: 90px;
+      width: 422px;
+      height: 900px;
+    }
+    .shred-phone {
+      width: 100%;
+      height: 100%;
+      border-radius: 52px;
+      padding: 13px;
+      background: linear-gradient(145deg, #2F2B26 0%, #151311 100%);
+      box-shadow: 0 42px 92px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 245, 230, 0.10);
+      overflow: hidden;
+    }
+    .shred-phone img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 40px;
+      display: block;
+    }
+    .shred-copy-wrap {
+      position: absolute;
+      left: 960px;
+      top: 300px;
+      width: 780px;
+    }
+    .shred-title {
+      font-size: 86px;
+      font-weight: 700;
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      color: #F2ECE1;
+    }
+    .shred-sub {
+      margin-top: 26px;
+      font-size: 32px;
+      color: #A99F92;
+      line-height: 1.4;
+    }
+    .shred-cat-wrap {
+      position: absolute;
+      right: 170px;
+      bottom: 84px;
+      width: 280px;
+      height: 280px;
+    }
+    .shred-cat {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter: drop-shadow(0 28px 46px rgba(0, 0, 0, 0.65));
+    }
+  </style>
+  <div id="root" data-composition-id="shred" data-width="1920" data-height="1080">
+    <img id="shred-bg-img" class="shred-bg" src="assets/bg_obsidian.jpg" alt="" />
+    <div id="shred-heavy-clip" class="clip shred-card-wrap" data-start="0" data-duration="2.6" data-track-index="1">
+      <div id="shred-heavy-card" class="shred-card">
+        <div class="shred-meta">25 min</div>
+        <div class="shred-task">Finish chapter 2 notes</div>
+      </div>
+    </div>
+    <div id="shred-phone-clip" class="clip shred-phone-wrap" data-start="2.1" data-duration="3.9" data-track-index="2">
+      <div id="shred-phone-inner" class="shred-phone">
+        <img src="assets/en_store_dark_shredded.png" alt="Shredded 5-minute step" />
+      </div>
+    </div>
+    <div id="shred-copy-clip" class="clip shred-copy-wrap" data-start="0.2" data-duration="5.6" data-track-index="3">
+      <h1 id="shred-title" class="shred-title">Cut it smaller.</h1>
+      <p id="shred-sub" class="shred-sub">Shred breaks heavy work into one calm first step.</p>
+    </div>
+    <div id="shred-cat-clip" class="clip shred-cat-wrap" data-start="0" data-duration="6" data-track-index="4">
+      <img id="shred-cat-img" class="shred-cat" src="assets/voidcat_shredder.png" alt="VoidCat Shredder" />
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo(
+      "#shred-heavy-card",
+      { y: 28, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.45, ease: "power4.out" },
+      0
+    );
+    tl.fromTo(
+      "#shred-title",
+      { opacity: 0, filter: "blur(8px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.36, ease: "power4.out" },
+      0.2
+    );
+    tl.fromTo(
+      "#shred-sub",
+      { opacity: 0, filter: "blur(6px)" },
+      { opacity: 1, filter: "blur(0px)", duration: 0.36, ease: "power4.out" },
+      0.48
+    );
+    // Cat leans into shredder motion
+    tl.fromTo(
+      "#shred-cat-img",
+      { y: 20, opacity: 0, rotation: 4 },
+      { y: 0, opacity: 1, rotation: 0, duration: 0.45, ease: "power4.out" },
+      0.1
+    );
+    tl.fromTo(
+      "#shred-cat-img",
+      { scale: 1, rotation: 0 },
+      { scale: 1.06, rotation: -4, duration: 0.28, ease: "power2.out" },
+      1.85
+    );
+    tl.fromTo(
+      "#shred-cat-img",
+      { scale: 1.06, rotation: -4 },
+      { scale: 1, rotation: 0, duration: 0.34, ease: "power3.out" },
+      2.18
+    );
+    // Heavy card splits away downward & real shredded 5-min phone lands
+    tl.fromTo(
+      "#shred-heavy-card",
+      { y: 0, opacity: 1, scale: 1 },
+      { y: 90, opacity: 0, scale: 0.94, duration: 0.38, ease: "power3.in" },
+      2.05
+    );
+    tl.fromTo(
+      "#shred-phone-inner",
+      { y: 40, opacity: 0, scale: 0.96 },
+      { y: 0, opacity: 1, scale: 1, duration: 0.52, ease: "power4.out" },
+      2.15
+    );
+    tl.fromTo(
+      "#shred-title, #shred-sub",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.3, ease: "power3.in" },
+      5.55
+    );
+    tl.fromTo(
+      "#shred-phone-inner",
+      { opacity: 1 },
+      { opacity: 0, duration: 0.26, ease: "power2.in" },
+      5.68
+    );
+    window.__timelines["shred"] = tl;
+  </script>
+</template>

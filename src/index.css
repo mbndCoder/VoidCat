@@ -1,0 +1,566 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  /* Light Theme — Clay Matte (Amazon Kindle Warm Kraft / Parchment E-Ink Paper) */
+  --vc-bg: #DFD5C0;
+  --vc-surface: #E7DEC9;
+  --vc-surface-elevated: #EDE5D3;
+  --vc-text: #241F19;
+  --vc-text-muted: #564D40;
+  --vc-text-faint: #63594A;
+  --vc-border: #C6B79B;
+  --vc-border-strong: #AC9C7E;
+  --vc-done: #1D5E3F;
+  --vc-done-subtle: rgba(29, 94, 63, 0.12);
+  --vc-redline: #9A2B31;
+  --vc-redline-subtle: rgba(154, 43, 49, 0.11);
+  --vc-amber: #8B460B;
+  --vc-amber-subtle: rgba(139, 70, 11, 0.12);
+  --vc-on-amber: #F5EFE4;
+  --vc-shred: #4B5764;
+  --vc-sky-bg: #D7CCB6;
+  --vc-star-idle: #594F41;
+  --vc-star-deep: #A65814;
+  --vc-star-line: rgba(89, 79, 65, 0.28);
+  --vc-shadow-card: 0 10px 28px rgba(36, 31, 25, 0.08);
+  --vc-vortex-core: #171411;
+  --vc-vortex-ring: rgba(169, 50, 56, 0.55);
+  --vc-primary-bg: #2C251D;
+  --vc-primary-bg-hover: #3B3227;
+  --vc-primary-text: #EFE7D6;
+  --vc-primary-border: #2C251D;
+}
+
+.dark {
+  color-scheme: dark;
+  /* Dark Theme — Warm Obsidian-Charcoal & Luminous Honey-Amber (Zero cold-gray clash, zero white glare) */
+  --vc-bg: #0D0C0B;
+  --vc-surface: #171513;
+  --vc-surface-elevated: #221F1C;
+  --vc-text: #F2ECE1;
+  --vc-text-muted: #A99F92;
+  --vc-text-faint: #978D81;
+  --vc-border: #2B2722;
+  --vc-border-strong: #3E3830;
+  --vc-done: #4EB080;
+  --vc-done-subtle: rgba(78, 176, 128, 0.13);
+  --vc-redline: #E06369;
+  --vc-redline-subtle: rgba(224, 99, 105, 0.14);
+  --vc-amber: #E59A46;
+  --vc-amber-subtle: rgba(229, 154, 70, 0.14);
+  --vc-on-amber: #15110C;
+  --vc-shred: #8A95A5;
+  --vc-sky-bg: #050507;
+  --vc-star-idle: #EFECE6;
+  --vc-star-deep: #EDAA5A;
+  --vc-star-line: rgba(222, 216, 206, 0.24);
+  --vc-shadow-card: 0 14px 36px rgba(0, 0, 0, 0.48);
+  --vc-vortex-core: #050404;
+  --vc-vortex-ring: rgba(224, 99, 105, 0.58);
+  --vc-primary-bg: #2B2014;
+  --vc-primary-bg-hover: #382A1A;
+  --vc-primary-text: #F7E5CE;
+  --vc-primary-border: #D98E3E;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--vc-bg);
+  color: var(--vc-text);
+  font-family: 'Vazirmatn', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+button,
+a,
+input,
+textarea,
+select {
+  touch-action: manipulation;
+}
+
+@layer base {
+  button:not(:disabled),
+  a[href],
+  select:not(:disabled),
+  summary,
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="option"],
+  [role="radio"],
+  [role="tab"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  input:focus,
+  input:focus-visible,
+  textarea:focus,
+  textarea:focus-visible,
+  select:focus,
+  select:focus-visible {
+    outline: none;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="option"]:focus-visible,
+  [role="radio"]:focus-visible,
+  input[type="checkbox"]:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--vc-amber) 72%, transparent);
+    outline-offset: 2px;
+  }
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--vc-border-strong) transparent;
+}
+
+.font-timer {
+  font-family: 'JetBrains Mono', 'Vazirmatn', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.pt-safe {
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Visual-viewport-aware modal overlay: stays cleanly above mobile virtual keyboards */
+.vc-modal-viewport {
+  top: var(--vc-vvt, 0px);
+  height: var(--vc-vvh, 100dvh);
+  max-height: var(--vc-vvh, 100dvh);
+}
+
+/* Matte focusable buttons with smooth tactile response */
+.vc-btn {
+  border: 1px solid var(--vc-border);
+  background-color: var(--vc-surface);
+  color: var(--vc-text);
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms ease,
+    box-shadow 180ms ease,
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
+}
+
+.vc-btn:hover:not(:disabled) {
+  background-color: var(--vc-surface-elevated);
+  border-color: var(--vc-border-strong);
+}
+
+.vc-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.vc-btn-primary {
+  background-color: var(--vc-primary-bg);
+  color: var(--vc-primary-text);
+  border-color: var(--vc-primary-border);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 220, 0.08);
+}
+
+.vc-btn-primary:hover:not(:disabled) {
+  background-color: var(--vc-primary-bg-hover);
+  border-color: var(--vc-amber);
+  box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 240, 220, 0.12);
+}
+
+.vc-btn-danger {
+  border-color: color-mix(in srgb, var(--vc-redline) 55%, var(--vc-border));
+  color: var(--vc-redline);
+}
+
+.vc-btn-danger:hover:not(:disabled) {
+  background-color: var(--vc-redline-subtle);
+  border-color: var(--vc-redline);
+}
+
+.vc-check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  border: 1.5px solid var(--vc-border-strong);
+  background-color: var(--vc-bg);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vc-check:hover {
+  border-color: var(--vc-amber);
+}
+
+.vc-check:active {
+  transform: scale(0.92);
+}
+
+.vc-check::after {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid var(--vc-on-amber);
+  border-bottom: 2px solid var(--vc-on-amber);
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+  opacity: 0;
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease;
+}
+
+.vc-check:checked {
+  background-color: var(--vc-amber);
+  border-color: var(--vc-amber);
+}
+
+.vc-check:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+  opacity: 1;
+}
+
+.vc-card-enter {
+  animation: vc-station-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vc-spotlight-target {
+  border-color: var(--vc-amber) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vc-amber) 32%, transparent);
+}
+
+/* ============================================================
+ * CARD ACTION ANIMATIONS (Black Hole, Spit-Back, Shred, Done)
+ * ============================================================ */
+
+@keyframes vc-breathe {
+  0%, 100% {
+    opacity: 0.86;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.028);
+  }
+}
+
+.vc-breathe {
+  animation: vc-breathe 2.6s ease-in-out infinite;
+}
+
+/* Smooth fade-lift on station transitions */
+@keyframes vc-station-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vc-station-enter {
+  animation: vc-station-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Black Hole Vortex ring spin */
+@keyframes vc-vortex-spin {
+  0% {
+    transform: rotate(0deg) scale(0.86);
+    opacity: 0.72;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(360deg) scale(0.86);
+    opacity: 0.72;
+  }
+}
+
+.vc-vortex-spin {
+  animation: vc-vortex-spin 1.4s linear infinite;
+}
+
+@keyframes vc-vortex-appear {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.vc-vortex-appear {
+  animation: vc-vortex-appear 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 1. Normal Void: Card curves, twists, and gets sucked into the Black Hole on the left */
+@keyframes vc-card-void-suck {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    filter: blur(0px);
+  }
+  38% {
+    opacity: 0.92;
+    transform: translate3d(-72px, 6px, 0) scale(0.76, 0.84) rotate(-8deg);
+    filter: blur(0.4px);
+  }
+  75% {
+    opacity: 0.55;
+    transform: translate3d(-155px, -4px, 0) scale(0.32, 0.42) rotate(-24deg);
+    filter: blur(1.4px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-195px, 0, 0) scale(0.05) rotate(-46deg);
+    filter: blur(2.5px);
+  }
+}
+
+.vc-card-void-suck {
+  animation: vc-card-void-suck 480ms cubic-bezier(0.55, 0.04, 0.85, 0.3) forwards;
+  transform-origin: left center;
+}
+
+/* 2. CRITICAL Redline Spit-Back: Dives INTO the Black Hole vortex, gets compressed & violently spat back out! */
+@keyframes vc-card-spitback {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  28% {
+    transform: translate3d(-128px, 4px, 0) scale(0.58, 0.72) rotate(-14deg);
+    opacity: 0.65;
+  }
+  42% {
+    transform: translate3d(-148px, -2px, 0) scale(0.46, 0.64) rotate(-19deg);
+    opacity: 0.52;
+  }
+  58% {
+    transform: translate3d(34px, -6px, 0) scale(1.05, 0.96) rotate(4deg);
+    opacity: 1;
+  }
+  74% {
+    transform: translate3d(-14px, 2px, 0) scale(0.985, 1.01) rotate(-1.5deg);
+    opacity: 1;
+  }
+  88% {
+    transform: translate3d(6px, 0, 0) scale(1.01, 0.995) rotate(0.6deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.vc-card-spitback {
+  animation: vc-card-spitback 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 3. Done: Crisp matte elevation, calm emerald seal flash, smooth upward-right completion glide */
+@keyframes vc-card-done-seal {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    border-color: var(--vc-border);
+  }
+  26% {
+    opacity: 1;
+    transform: translate3d(8px, -6px, 0) scale(1.028);
+    border-color: var(--vc-done);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vc-done) 42%, transparent), var(--vc-shadow-card);
+  }
+  54% {
+    opacity: 0.96;
+    transform: translate3d(28px, -10px, 0) scale(1.01);
+    border-color: var(--vc-done);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(135px, -26px, 0) scale(0.92);
+    border-color: var(--vc-done);
+  }
+}
+
+.vc-card-done-seal {
+  animation: vc-card-done-seal 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes vc-done-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+.vc-done-check-pop {
+  animation: vc-done-check-pop 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 4. Shredder: 4 crisp vertical matte slices dropping staggered downward */
+@keyframes vc-shred-strip-drop {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scaleY(1);
+  }
+  30% {
+    opacity: 0.98;
+    transform: translate3d(0, 12px, 0) rotate(var(--strip-rot, 0deg)) scaleY(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--strip-x, 0px), 108px, 0) rotate(calc(var(--strip-rot, 0deg) * 2.4)) scaleY(0.75);
+  }
+}
+
+.vc-shred-strip {
+  animation: vc-shred-strip-drop 440ms cubic-bezier(0.5, 0.05, 0.8, 0.45) forwards;
+  animation-delay: var(--strip-delay, 0ms);
+}
+
+/* Backwards-compatible aliases */
+.vc-shred-exit {
+  animation: vc-shred-strip-drop 420ms cubic-bezier(0.5, 0.05, 0.8, 0.45) forwards;
+}
+
+.vc-done-exit {
+  animation: vc-card-done-seal 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.vc-void-exit {
+  animation: vc-card-void-suck 480ms cubic-bezier(0.55, 0.04, 0.85, 0.3) forwards;
+}
+
+.vc-redline-recoil {
+  animation: vc-card-spitback 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--vc-border);
+  border-radius: 3px;
+}
+
+/* Silky modal & bottom-sheet entrance transitions */
+@keyframes vc-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.vc-backdrop-enter {
+  animation: vc-backdrop-fade 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes vc-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vc-sheet-up,
+.vc-sheet-enter {
+  animation: vc-sheet-up 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .vc-breathe,
+  .vc-station-enter,
+  .vc-card-enter,
+  .vc-vortex-spin,
+  .vc-vortex-appear,
+  .vc-card-void-suck,
+  .vc-card-spitback,
+  .vc-card-done-seal,
+  .vc-done-check-pop,
+  .vc-shred-strip,
+  .vc-redline-recoil,
+  .vc-shred-exit,
+  .vc-done-exit,
+  .vc-void-exit,
+  .vc-sheet-up,
+  .vc-sheet-enter,
+  .vc-backdrop-enter {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

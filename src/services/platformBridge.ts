@@ -1,0 +1,792 @@
+import type { PlatformBridge } from '../types/voidcat';
+import { playVoidSoundCue } from './soundEffects';
+
+const STANDBY_STORAGE_KEY = 'voidcat_standby_ping_schedule_v1';
+const TASK_REMINDERS_STORAGE_KEY = 'voidcat_task_reminders_v1';
+const NOTIF_DEDUP_STORAGE_KEY = 'voidcat_notif_dedup_v1';
+const MAX_TIMEOUT_CHUNK_MS = 6 * 60 * 60 * 1000; // Re-arm in safe 6h chunks so multi-day schedules never overflow 32-bit timer
+
+let standbyTimerHandle: ReturnType<typeof setTimeout> | null = null;
+let standbyListenersAttached = false;
+const taskReminderHandles = new Map<string, ReturnType<typeof setTimeout>>();
+const timedNotificationHandles = new Map<string, ReturnType<typeof setTimeout>>();
+
+function claimNotificationDispatch(dedupKey: string): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const now = Date.now();
+    const raw = window.localStorage.getItem(NOTIF_DEDUP_STORAGE_KEY);
+    const map: Record<string, number> = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const pruned: Record<string, number> = {};
+    for (const [k, ts] of Object.entries(map)) {
+      if (typeof ts === 'number' && now - ts < 10 * 60 * 1000) {
+        pruned[k] = ts;
+      }
+    }
+    if (pruned[dedupKey] && now - pruned[dedupKey] < 30_000) {
+      return false;
+    }
+    pruned[dedupKey] = now;
+    window.localStorage.setItem(NOTIF_DEDUP_STORAGE_KEY, JSON.stringify(pruned));
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+export interface InAppNotificationPayload {
+  title: string;
+  body: string;
+  tag: string;
+}
+
+type InAppNotificationListener = (payload: InAppNotificationPayload) => void;
+const inAppListeners = new Set<InAppNotificationListener>();
+
+export function subscribeInAppNotifications(listener: InAppNotificationListener): () => void {
+  inAppListeners.add(listener);
+  return () => {
+    inAppListeners.delete(listener);
+  };
+}
+
+function emitInAppNotification(payload: InAppNotificationPayload): void {
+  inAppListeners.forEach((fn) => {
+    try {
+      fn(payload);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
+
+interface StoredStandbySchedule {
+  triggerAtMs: number;
+  message: string;
+}
+
+export function isTauriDesktop(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as { __TAURI__?: unknown; __TAURI_INTERNALS__?: unknown };
+  return Boolean(w.__TAURI__ || w.__TAURI_INTERNALS__);
+}
+
+type CapacitorLocalNotificationsPlugin = {
+  checkPermissions?: () => Promise<{ display?: string }>;
+  requestPermissions?: () => Promise<{ display?: string }>;
+  createChannel?: (opts: unknown) => Promise<void>;
+  schedule: (opts: unknown) => Promise<void>;
+  cancel?: (opts: unknown) => Promise<void>;
+};
+
+let androidNotifChannelReady = false;
+
+function getCapacitorLocalNotifications(): CapacitorLocalNotificationsPlugin | null {
+  if (typeof window === 'undefined') return null;
+  const cap = (
+    window as unknown as {
+      Capacitor?: { Plugins?: { LocalNotifications?: CapacitorLocalNotificationsPlugin } };
+    }
+  ).Capacitor;
+  return cap?.Plugins?.LocalNotifications ?? null;
+}
+
+async function ensureAndroidNotificationChannel(
+  plugin: CapacitorLocalNotificationsPlugin
+): Promise<void> {
+  if (androidNotifChannelReady || !plugin.createChannel) return;
+  try {
+    await plugin.createChannel({
+      id: 'voidcat_reminders',
+      name: 'VoidCat Reminders',
+      description: 'Break-end, timer, and scheduled task reminders',
+      importance: 3,
+      visibility: 1,
+      vibration: false,
+    });
+    androidNotifChannelReady = true;
+  } catch {
+    // non-Android or older plugin ignores channel creation
+  }
+}
+
+export async function hashPasscode(pin: string): Promise<string> {
+  const normalized = `voidcat-v1:${pin.trim()}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const encoded = new TextEncoder().encode(normalized);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback deterministic non-crypto hash for insecure HTTP contexts
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv1a_${(hash >>> 0).toString(16)}`;
+}
+
+export type VoidNotificationPermissionState =
+  | NotificationPermission
+  | 'unsupported'
+  | 'iframe_blocked';
+
+let swRegPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+
+export function registerNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return Promise.resolve(null);
+  }
+  if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+  if (!swRegPromise) {
+    swRegPromise = (async (): Promise<ServiceWorkerRegistration | null> => {
+      try {
+        const existing =
+          (await navigator.serviceWorker.getRegistration('/')) ??
+          (await navigator.serviceWorker.getRegistration());
+        if (existing) return existing;
+
+        const isProdEnv = Boolean(
+          (import.meta as { env?: { PROD?: boolean } }).env?.PROD
+        );
+        if (isProdEnv) {
+          // Production PWA registers /sw.js at root (with importScripts('/sw-notify.js'));
+          // never register a second worker at scope '/' that would steal control and cause reloads.
+          const readyOrNull = await Promise.race([
+            navigator.serviceWorker.ready.catch(() => null),
+            new Promise<null>((res) => setTimeout(() => res(null), 1500)),
+          ]);
+          return (
+            readyOrNull ??
+            (await navigator.serviceWorker.getRegistration().catch(() => undefined)) ??
+            null
+          );
+        }
+
+        // Dev fallback: isolate notification worker sub-scope so it never collides with root registration.
+        return await navigator.serviceWorker.register('/sw-notify.js', {
+          scope: '/__voidcat_notify_sw/',
+        });
+      } catch {
+        return navigator.serviceWorker
+          .getRegistration()
+          .then((r) => r ?? null)
+          .catch(() => null);
+      }
+    })();
+  }
+  return swRegPromise;
+}
+
+export function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function getCurrentNotificationPermission(): VoidNotificationPermissionState {
+  if (typeof window === 'undefined') return 'unsupported';
+  if (getCapacitorLocalNotifications()) {
+    return 'Notification' in window ? Notification.permission : 'default';
+  }
+  if (!('Notification' in window)) {
+    return 'unsupported';
+  }
+  return Notification.permission;
+}
+
+/**
+ * MUST be called directly inside a user click/change handler BEFORE any async DB await,
+ * so mobile and desktop browsers preserve transient user activation and show the native
+ * OS/browser permission prompt.
+ */
+export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotificationPermissionState> {
+  if (typeof window === 'undefined') return 'unsupported';
+
+  // Prefer native Capacitor LocalNotifications permission prompt on Android/iOS
+  const capNotif = getCapacitorLocalNotifications();
+  if (capNotif) {
+    try {
+      await ensureAndroidNotificationChannel(capNotif);
+      const perm = await capNotif.requestPermissions?.();
+      if (perm?.display === 'granted') return 'granted';
+      if (perm?.display === 'denied') return 'denied';
+      if (perm?.display) return 'default';
+    } catch {
+      // fall through to Web Notification API
+    }
+  }
+
+  if (!('Notification' in window)) {
+    return 'unsupported';
+  }
+
+  // Kick off service worker registration in parallel (does not block permission prompt)
+  void registerNotificationServiceWorker();
+
+  if (Notification.permission === 'granted' || Notification.permission === 'denied') {
+    return Notification.permission;
+  }
+
+  try {
+    // Support both Promise-based and legacy callback-based Notification.requestPermission
+    const result = await new Promise<NotificationPermission>((resolve) => {
+      let settled = false;
+      const done = (p: NotificationPermission) => {
+        if (!settled) {
+          settled = true;
+          resolve(p);
+        }
+      };
+      const maybePromise = Notification.requestPermission((cbPerm) => done(cbPerm));
+      if (maybePromise && typeof (maybePromise as Promise<NotificationPermission>).then === 'function') {
+        (maybePromise as Promise<NotificationPermission>).then(done).catch(() => done('denied'));
+      }
+      // Safety timeout if browser silently suppresses prompt inside a cross-origin iframe
+      setTimeout(() => done(Notification.permission), 3500);
+    });
+
+    if (result === 'default' && isEmbeddedIframe()) {
+      return 'iframe_blocked';
+    }
+    return result;
+  } catch {
+    return isEmbeddedIframe() ? 'iframe_blocked' : 'denied';
+  }
+}
+
+export const requestNotificationPermissionSafe = requestNotificationPermissionIfNeeded;
+
+async function dispatchGentleNotification(
+  title: string,
+  body: string,
+  tag: string,
+  opts?: { skipInAppChime?: boolean }
+): Promise<boolean> {
+  // Always notify any mounted in-app toast listener so the user never misses a reminder
+  emitInAppNotification({ title, body, tag });
+
+  if (typeof window === 'undefined') return false;
+
+  const isForegroundVisible =
+    typeof document !== 'undefined' && document.visibilityState === 'visible';
+  let osDelivered = false;
+
+  // Prefer native Capacitor LocalNotifications immediate dispatch when wrapped natively
+  // Let the user's phone/OS notification settings control audio or mute natively
+  const capNotif = getCapacitorLocalNotifications();
+  if (capNotif) {
+    try {
+      await ensureAndroidNotificationChannel(capNotif);
+      await capNotif.schedule({
+        notifications: [
+          {
+            id: tag === 'voidcat-standby-ping' ? 7701 : 7702,
+            title,
+            body,
+            channelId: 'voidcat_reminders',
+            schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
+          },
+        ],
+      });
+      osDelivered = true;
+    } catch {
+      // fall through to Web Notification API
+    }
+  }
+
+  if (!osDelivered && 'Notification' in window && Notification.permission === 'granted') {
+    // Prefer Service Worker showNotification (required on Android Chrome & installed PWAs).
+    // Keep OS/browser default notification sound active so the user can mute it natively in settings.
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      try {
+        const reg =
+          (await navigator.serviceWorker.getRegistration()) ??
+          (await registerNotificationServiceWorker());
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification(title, {
+            body,
+            tag,
+            icon: '/cat/voidcat_icon_transparent.png',
+            badge: '/cat/voidcat_icon_transparent.png',
+          });
+          osDelivered = true;
+        }
+      } catch {
+        // Fallback to direct Notification constructor below
+      }
+    }
+
+    if (!osDelivered) {
+      try {
+        new Notification(title, {
+          body,
+          tag,
+          icon: '/cat/voidcat_icon_transparent.png',
+        });
+        osDelivered = true;
+      } catch {
+        osDelivered = false;
+      }
+    }
+  }
+
+  // Play our subtle, normal, non-stressful micro-chime when the tab is active in foreground
+  // or when OS notification could not be shown (unless another UI sound cue already played)
+  if (!opts?.skipInAppChime && (!osDelivered || isForegroundVisible)) {
+    playVoidSoundCue(true, 'gentle_ping');
+  }
+
+  return osDelivered;
+}
+
+export async function sendTestSilentNotification(title: string, body: string): Promise<boolean> {
+  return dispatchGentleNotification(title, body, 'voidcat-test-notification');
+}
+
+export const sendTestNotification = sendTestSilentNotification;
+
+function readStoredStandby(): StoredStandbySchedule | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(STANDBY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredStandbySchedule>;
+    if (typeof parsed.triggerAtMs === 'number' && Number.isFinite(parsed.triggerAtMs)) {
+      return {
+        triggerAtMs: parsed.triggerAtMs,
+        message: typeof parsed.message === 'string' && parsed.message.trim()
+          ? parsed.message
+          : 'Void is on standby.',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearStoredStandby(): void {
+  if (standbyTimerHandle) {
+    clearTimeout(standbyTimerHandle);
+    standbyTimerHandle = null;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(STANDBY_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+function armStandbyTimerFromStorage(): void {
+  if (standbyTimerHandle) {
+    clearTimeout(standbyTimerHandle);
+    standbyTimerHandle = null;
+  }
+  const scheduled = readStoredStandby();
+  if (!scheduled) return;
+
+  const remaining = scheduled.triggerAtMs - Date.now();
+  if (remaining <= 0) {
+    clearStoredStandby();
+    if (claimNotificationDispatch(`standby:${scheduled.triggerAtMs}`)) {
+      void dispatchGentleNotification('VoidCat', scheduled.message, 'voidcat-standby-ping');
+    }
+    return;
+  }
+
+  // Schedule next wake chunk (handles full 1..72h range reliably without 32-bit setTimeout overflow)
+  const chunk = Math.min(remaining, MAX_TIMEOUT_CHUNK_MS);
+  standbyTimerHandle = setTimeout(() => {
+    standbyTimerHandle = null;
+    armStandbyTimerFromStorage();
+  }, chunk);
+}
+
+interface StoredTaskReminder {
+  taskId: string;
+  triggerAtMs: number;
+  title: string;
+  body: string;
+}
+
+function stableTaskNotifId(taskId: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < taskId.length; i++) {
+    h ^= taskId.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 8000 + ((h >>> 0) % 90000);
+}
+
+function readStoredTaskReminders(): StoredTaskReminder[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(TASK_REMINDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (r): r is StoredTaskReminder =>
+        r &&
+        typeof r.taskId === 'string' &&
+        typeof r.triggerAtMs === 'number' &&
+        Number.isFinite(r.triggerAtMs) &&
+        typeof r.body === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredTaskReminders(list: StoredTaskReminder[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (list.length === 0) {
+      window.localStorage.removeItem(TASK_REMINDERS_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(TASK_REMINDERS_STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function armTaskRemindersFromStorage(): void {
+  taskReminderHandles.forEach((handle) => clearTimeout(handle));
+  taskReminderHandles.clear();
+
+  const stored = readStoredTaskReminders();
+  if (stored.length === 0) return;
+
+  const now = Date.now();
+  const remainingList: StoredTaskReminder[] = [];
+  const dueList: StoredTaskReminder[] = [];
+
+  for (const item of stored) {
+    const delay = item.triggerAtMs - now;
+    if (delay <= 0) {
+      dueList.push(item);
+      continue;
+    }
+    remainingList.push(item);
+  }
+
+  // Persist pruned list BEFORE dispatching so concurrent focus events or tabs never double-fire
+  if (remainingList.length !== stored.length) {
+    writeStoredTaskReminders(remainingList);
+  }
+
+  for (const item of dueList) {
+    if (claimNotificationDispatch(`task:${item.taskId}:${item.triggerAtMs}`)) {
+      void dispatchGentleNotification(
+        item.title || 'VoidCat',
+        item.body,
+        `voidcat-task-${item.taskId}`
+      );
+    }
+  }
+
+  for (const item of remainingList) {
+    const delay = Math.max(1000, item.triggerAtMs - now);
+    const chunk = Math.min(delay, MAX_TIMEOUT_CHUNK_MS);
+    const handle = setTimeout(() => {
+      taskReminderHandles.delete(item.taskId);
+      armTaskRemindersFromStorage();
+    }, chunk);
+    taskReminderHandles.set(item.taskId, handle);
+  }
+}
+
+function ensureStandbyLifecycleListeners(): void {
+  if (standbyListenersAttached || typeof window === 'undefined') return;
+  standbyListenersAttached = true;
+  const recheck = () => {
+    if (document.visibilityState === 'visible') {
+      armStandbyTimerFromStorage();
+      armTaskRemindersFromStorage();
+    }
+  };
+  document.addEventListener('visibilitychange', recheck);
+  window.addEventListener('focus', () => {
+    armStandbyTimerFromStorage();
+    armTaskRemindersFromStorage();
+  });
+}
+
+export function cancelStandbyPing(): void {
+  clearStoredStandby();
+}
+
+export function resumePersistedStandbyPing(): void {
+  ensureStandbyLifecycleListeners();
+  armStandbyTimerFromStorage();
+  armTaskRemindersFromStorage();
+}
+
+export function getScheduledStandbyPingTimestamp(): number | null {
+  return readStoredStandby()?.triggerAtMs ?? null;
+}
+
+class DefaultWebPlatformBridge implements PlatformBridge {
+  async syncWidgetState(
+    state: 'hibernation' | 'idle_pending' | 'active_timer',
+    payload?: { timerStartedAt?: number | null }
+  ): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const tauri = (
+      window as unknown as {
+        __TAURI__?: { invoke?: (cmd: string, args?: unknown) => Promise<void> };
+      }
+    ).__TAURI__;
+    if (tauri?.invoke) {
+      try {
+        await tauri.invoke('sync_voidcat_widget', { state, ...payload });
+      } catch {
+        // Ignore if native plugin is absent
+      }
+    }
+  }
+
+  async scheduleStandbyPing(triggerAtMs: number, message?: string): Promise<void> {
+    if (typeof window === 'undefined') return;
+    ensureStandbyLifecycleListeners();
+
+    const safeTriggerAt = Number.isFinite(triggerAtMs) ? triggerAtMs : 0;
+    const delay = safeTriggerAt - Date.now();
+    if (delay <= 0) {
+      clearStoredStandby();
+      return;
+    }
+
+    const body = message?.trim() || 'Void is on standby.';
+    try {
+      window.localStorage.setItem(
+        STANDBY_STORAGE_KEY,
+        JSON.stringify({ triggerAtMs: safeTriggerAt, message: body } satisfies StoredStandbySchedule)
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+
+    armStandbyTimerFromStorage();
+
+    // Also register with native Capacitor LocalNotifications if running as native mobile wrapper
+    const capNotif = getCapacitorLocalNotifications();
+    if (capNotif) {
+      try {
+        await ensureAndroidNotificationChannel(capNotif);
+        await capNotif.requestPermissions?.();
+        await capNotif.schedule({
+          notifications: [
+            {
+              id: 7701,
+              title: 'VoidCat',
+              body,
+              channelId: 'voidcat_reminders',
+              schedule: { at: new Date(safeTriggerAt), allowWhileIdle: true },
+            },
+          ],
+        });
+      } catch {
+        // ignore native plugin fallback
+      }
+    }
+  }
+
+  cancelStandbyPing(): void {
+    clearStoredStandby();
+    if (typeof window !== 'undefined') {
+      const cap = (
+        window as unknown as {
+          Capacitor?: {
+            Plugins?: {
+              LocalNotifications?: {
+                cancel?: (opts: unknown) => Promise<void>;
+              };
+            };
+          };
+        }
+      ).Capacitor;
+      if (cap?.Plugins?.LocalNotifications?.cancel) {
+        void cap.Plugins.LocalNotifications.cancel({ notifications: [{ id: 7701 }] }).catch(
+          () => undefined
+        );
+      }
+    }
+  }
+
+  async notifyBreakEnded(
+    title: string,
+    body: string,
+    opts?: { skipInAppChime?: boolean }
+  ): Promise<void> {
+    this.cancelTimedNotification('voidcat-break-end');
+    await dispatchGentleNotification(title, body, 'voidcat-break-end', opts);
+  }
+
+  async notifyPomodoroEnded(
+    title: string,
+    body: string,
+    opts?: { skipInAppChime?: boolean }
+  ): Promise<void> {
+    this.cancelTimedNotification('voidcat-pomodoro-end');
+    await dispatchGentleNotification(title, body, 'voidcat-pomodoro-end', opts);
+  }
+
+  async scheduleTimedNotification(
+    tag: 'voidcat-break-end' | 'voidcat-pomodoro-end',
+    triggerAtMs: number,
+    title: string,
+    body: string
+  ): Promise<void> {
+    if (typeof window === 'undefined') return;
+    this.cancelTimedNotification(tag);
+
+    const delayMs = triggerAtMs - Date.now();
+    if (!Number.isFinite(delayMs) || delayMs <= 0) return;
+
+    const notifId = tag === 'voidcat-break-end' ? 7703 : 7704;
+
+    // Web/PWA fallback timer so foreground & background tabs deliver cleanly
+    const handle = setTimeout(() => {
+      timedNotificationHandles.delete(tag);
+      void dispatchGentleNotification(title, body, tag);
+    }, Math.min(delayMs, MAX_TIMEOUT_CHUNK_MS));
+    timedNotificationHandles.set(tag, handle);
+
+    // Native Capacitor LocalNotifications for true OS background wake when screen is locked
+    const capNotif = getCapacitorLocalNotifications();
+    if (capNotif) {
+      try {
+        await ensureAndroidNotificationChannel(capNotif);
+        await capNotif.requestPermissions?.();
+        await capNotif.schedule({
+          notifications: [
+            {
+              id: notifId,
+              title,
+              body,
+              channelId: 'voidcat_reminders',
+              schedule: { at: new Date(triggerAtMs), allowWhileIdle: true },
+            },
+          ],
+        });
+      } catch {
+        // ignore native plugin fallback
+      }
+    }
+  }
+
+  cancelTimedNotification(tag: 'voidcat-break-end' | 'voidcat-pomodoro-end'): void {
+    const existing = timedNotificationHandles.get(tag);
+    if (existing) {
+      clearTimeout(existing);
+      timedNotificationHandles.delete(tag);
+    }
+    if (typeof window !== 'undefined') {
+      const notifId = tag === 'voidcat-break-end' ? 7703 : 7704;
+      const cap = (
+        window as unknown as {
+          Capacitor?: {
+            Plugins?: {
+              LocalNotifications?: {
+                cancel?: (opts: unknown) => Promise<void>;
+              };
+            };
+          };
+        }
+      ).Capacitor;
+      if (cap?.Plugins?.LocalNotifications?.cancel) {
+        void cap.Plugins.LocalNotifications.cancel({ notifications: [{ id: notifId }] }).catch(
+          () => undefined
+        );
+      }
+    }
+  }
+
+  async scheduleTaskReminder(
+    taskId: string,
+    triggerAtMs: number,
+    title: string,
+    body: string
+  ): Promise<void> {
+    if (typeof window === 'undefined') return;
+    ensureStandbyLifecycleListeners();
+    this.cancelTaskReminder(taskId);
+
+    const safeTrigger = Number.isFinite(triggerAtMs) ? triggerAtMs : 0;
+    if (safeTrigger <= Date.now()) return;
+
+    const cleanBody = body.trim() || title.trim() || 'VoidCat';
+    const nextList = [
+      ...readStoredTaskReminders().filter((r) => r.taskId !== taskId),
+      { taskId, triggerAtMs: safeTrigger, title: title || 'VoidCat', body: cleanBody },
+    ];
+    writeStoredTaskReminders(nextList);
+    armTaskRemindersFromStorage();
+
+    const capNotif = getCapacitorLocalNotifications();
+    if (capNotif) {
+      try {
+        await ensureAndroidNotificationChannel(capNotif);
+        await capNotif.requestPermissions?.();
+        await capNotif.schedule({
+          notifications: [
+            {
+              id: stableTaskNotifId(taskId),
+              title: title || 'VoidCat',
+              body: cleanBody,
+              channelId: 'voidcat_reminders',
+              schedule: { at: new Date(safeTrigger), allowWhileIdle: true },
+            },
+          ],
+        });
+      } catch {
+        // ignore native plugin fallback
+      }
+    }
+  }
+
+  cancelTaskReminder(taskId: string): void {
+    const existing = taskReminderHandles.get(taskId);
+    if (existing) {
+      clearTimeout(existing);
+      taskReminderHandles.delete(taskId);
+    }
+    const nextList = readStoredTaskReminders().filter((r) => r.taskId !== taskId);
+    writeStoredTaskReminders(nextList);
+
+    if (typeof window !== 'undefined') {
+      const cap = (
+        window as unknown as {
+          Capacitor?: {
+            Plugins?: {
+              LocalNotifications?: {
+                cancel?: (opts: unknown) => Promise<void>;
+              };
+            };
+          };
+        }
+      ).Capacitor;
+      if (cap?.Plugins?.LocalNotifications?.cancel) {
+        void cap.Plugins.LocalNotifications.cancel({
+          notifications: [{ id: stableTaskNotifId(taskId) }],
+        }).catch(() => undefined);
+      }
+    }
+  }
+
+  async invokeDecoupledStt(_audioPcm: Float32Array, _pack: string): Promise<string> {
+    throw new Error('LOCAL_STT_BRIDGE_UNAVAILABLE');
+  }
+}
+
+export const platformBridge: PlatformBridge = new DefaultWebPlatformBridge();

@@ -1,0 +1,5 @@
+{
+  "name": "VoidCat",
+  "description": "Turns scattered tasks into one clear step at a time. Local-first memory, optional bring-your-own-key AI flow, and a simple manual offline queue.",
+  "requestFramePermissions": ["microphone"]
+}

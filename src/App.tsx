@@ -1,0 +1,318 @@
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { useVoidCatStore } from './store/useVoidCatStore';
+import { getDirectionForLanguage, translate } from './locales';
+import {
+  calcRestRemainingAndOvertime,
+  calcTaskAccumulatedWorkMs,
+  formatTimerMMSS,
+} from './core/logic';
+import { isTauriDesktop } from './services/platformBridge';
+import { preloadVoidCatAvatars } from './components/VoidCatAvatar';
+import { FixedHud } from './components/FixedHud';
+import { ScreenZero } from './components/ScreenZero';
+import {
+  HibernationView,
+  PrivacyLockView,
+  ReEntryRecalibrationView,
+  ReturnGateView,
+} from './components/HibernationAndReturn';
+import { BootBatteryView, BootDumpView, DumbModeView } from './components/BootUpViews';
+import {
+  QueueClearView,
+  RestActiveAndOvertimeView,
+  UrgeSurfingView,
+  ZenTunnelView,
+} from './components/ZenTunnelView';
+import { ShutdownValidationView, SocraticAutopsyView } from './components/ShutdownAndAutopsy';
+import { CatPopup } from './components/CatPopup';
+
+const PrivacyModal = lazy(() =>
+  import('./components/PrivacyModal').then((m) => ({ default: m.PrivacyModal }))
+);
+const InteractiveTutorial = lazy(() =>
+  import('./components/InteractiveTutorial').then((m) => ({ default: m.InteractiveTutorial }))
+);
+const SurvivalSky = lazy(() =>
+  import('./components/SurvivalSky').then((m) => ({ default: m.SurvivalSky }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const QaTimeTravelDrawer = lazy(() =>
+  import('./components/QaTimeTravelDrawer').then((m) => ({ default: m.QaTimeTravelDrawer }))
+);
+
+/**
+ * Tauri-desktop-only compact focus pill. Never rendered on Web/PWA.
+ */
+function CompactFocusBar() {
+  const settings = useVoidCatStore((s) => s.settings);
+  const currentStation = useVoidCatStore((s) => s.currentStation);
+  const activeTimerId = useVoidCatStore((s) => s.activeTimerId);
+  const activeRestTimerId = useVoidCatStore((s) => s.activeRestTimerId);
+  const timerSessions = useVoidCatStore((s) => s.timerSessions);
+  const getActiveTask = useVoidCatStore((s) => s.getActiveTask);
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const visible =
+    isTauriDesktop() &&
+    settings.desktopMiniPillEnabled &&
+    (currentStation === 'zen_tunnel' ||
+      currentStation === 'rest_active' ||
+      currentStation === 'rest_overtime');
+
+  useEffect(() => {
+    if (!visible) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [visible, activeTimerId, activeRestTimerId]);
+
+  if (!visible) return null;
+
+  const activeTask = getActiveTask();
+  const workTimer = activeTimerId
+    ? timerSessions.find((t) => t.id === activeTimerId) ?? null
+    : null;
+  const restTimer = activeRestTimerId
+    ? timerSessions.find((t) => t.id === activeRestTimerId) ?? null
+    : null;
+
+  let timerText = '00:00';
+  let labelText = activeTask?.title ?? '';
+  let isOvertime = false;
+
+  if (currentStation === 'rest_active' || currentStation === 'rest_overtime') {
+    const rest = calcRestRemainingAndOvertime(
+      restTimer?.restStartedAt ?? null,
+      restTimer?.restAgreedMinutes ?? null,
+      nowMs
+    );
+    isOvertime = rest.isOvertime;
+    timerText = rest.isOvertime
+      ? `+${formatTimerMMSS(rest.overtimeMs)}`
+      : formatTimerMMSS(rest.remainingMs);
+    labelText = translate(
+      settings.uiLanguage,
+      rest.isOvertime ? 'restOvertime.title' : 'restActive.title'
+    );
+  } else if (activeTask) {
+    timerText = formatTimerMMSS(
+      calcTaskAccumulatedWorkMs({
+        taskId: activeTask.id,
+        sessionId: activeTask.sessionId,
+        timerSessions,
+        activeTimerId,
+        nowMs,
+      })
+    );
+  }
+
+  return (
+    <div
+      data-testid="compact-focus-bar"
+      className="fixed top-2.5 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center gap-3 max-w-[55vw] px-3.5 py-1.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)]/95 text-xs pointer-events-none"
+    >
+      <span
+        className={`font-timer font-medium shrink-0 ${
+          isOvertime
+            ? 'text-[var(--vc-redline)]'
+            : workTimer
+            ? 'text-[var(--vc-amber)]'
+            : 'text-[var(--vc-text-muted)]'
+        }`}
+      >
+        {timerText}
+      </span>
+      {labelText && (
+        <span className="truncate text-[var(--vc-text-muted)]">{labelText}</span>
+      )}
+    </div>
+  );
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(): void {
+    // Keep error local; never phone home or leak local tasks.
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center gap-4 px-6 text-center bg-[var(--vc-bg)] text-[var(--vc-text)]">
+          <h1 className="text-lg font-semibold">VoidCat</h1>
+          <p className="max-w-sm text-sm text-[var(--vc-text-muted)]">
+            Something interrupted this view. Your saved data remains on this device.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="vc-btn vc-btn-primary min-h-[44px] px-5 rounded-xl text-sm font-medium"
+          >
+            Reload
+          </button>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  const hydrated = useVoidCatStore((s) => s.hydrated);
+  const currentStation = useVoidCatStore((s) => s.currentStation);
+  const settings = useVoidCatStore((s) => s.settings);
+  const skyOverlayOpen = useVoidCatStore((s) => s.skyOverlayOpen);
+  const settingsOpen = useVoidCatStore((s) => s.settingsOpen);
+  const privacyModalOpen = useVoidCatStore((s) => s.privacyModalOpen);
+  const tourActive = useVoidCatStore((s) => s.tourActive);
+  const hydrate = useVoidCatStore((s) => s.hydrate);
+  const checkDueScheduledTasks = useVoidCatStore((s) => s.checkDueScheduledTasks);
+
+  const isQaMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('qa') === '1';
+
+  // Hydrate Local-First Dexie DB + preload Void avatar assets on mount
+  useEffect(() => {
+    void hydrate();
+    preloadVoidCatAvatars();
+  }, [hydrate]);
+
+  // Apply Void / Clay / Auto theme & RTL/LTR direction on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    const dir = getDirectionForLanguage(settings.uiLanguage);
+    root.lang = settings.uiLanguage;
+    root.dir = dir;
+
+    const applyTheme = () => {
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark =
+        settings.theme === 'void' || (settings.theme === 'auto' && prefersDark);
+      root.classList.toggle('dark', isDark);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', isDark ? '#0D0C0B' : '#DFD5C0');
+      }
+    };
+
+    applyTheme();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', applyTheme);
+    return () => mq.removeEventListener('change', applyTheme);
+  }, [settings.theme, settings.uiLanguage]);
+
+  // Sync visual viewport height & top offset so mobile virtual keyboards never clip modals or input bars
+  useEffect(() => {
+    const root = document.documentElement;
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      if (vv && vv.height > 0) {
+        root.style.setProperty('--vc-vvh', `${Math.round(vv.height)}px`);
+        root.style.setProperty('--vc-vvt', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+      } else {
+        root.style.setProperty('--vc-vvh', `${window.innerHeight}px`);
+        root.style.setProperty('--vc-vvt', '0px');
+      }
+    };
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, []);
+
+  // Tab-Title Nudge after 15 minutes of awake idle + due scheduled/deferred task wake check
+  useEffect(() => {
+    const checkDue = () => {
+      if (hydrated) {
+        void checkDueScheduledTasks();
+      }
+    };
+    const id = setInterval(() => {
+      checkDue();
+      const isAwake =
+        currentStation === 'zen_tunnel' ||
+        currentStation === 'boot_dump' ||
+        currentStation === 'boot_battery';
+      const lastActive = useVoidCatStore.getState().lastActiveInteractionAt;
+      if (isAwake && Date.now() - lastActive >= 15 * 60 * 1000) {
+        document.title = translate(settings.uiLanguage, 'tab.idleNudge');
+      } else {
+        document.title = 'VoidCat';
+      }
+    }, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkDue();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', checkDue);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', checkDue);
+    };
+  }, [hydrated, checkDueScheduledTasks, currentStation, settings.uiLanguage]);
+
+  if (!hydrated) {
+    return <div className="min-h-[100dvh] w-full bg-[var(--vc-bg)]" />;
+  }
+
+  return (
+    <AppErrorBoundary>
+      <div
+        data-station={currentStation}
+        className="min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
+      >
+        <FixedHud />
+        {isTauriDesktop() && <CompactFocusBar />}
+
+        <div key={currentStation} className="vc-station-enter">
+          {currentStation === 'privacy_lock' && <PrivacyLockView />}
+          {currentStation === 'screen_zero' && <ScreenZero />}
+          {currentStation === 'hibernation' && <HibernationView />}
+          {currentStation === 'return_gate' && <ReturnGateView />}
+          {currentStation === 're_entry_recalibration' && <ReEntryRecalibrationView />}
+          {currentStation === 'boot_dump' && <BootDumpView />}
+          {currentStation === 'boot_battery' && <BootBatteryView />}
+          {currentStation === 'dumb_mode' && <DumbModeView />}
+          {(currentStation === 'zen_tunnel' || currentStation === 'rest_prompt') && <ZenTunnelView />}
+          {currentStation === 'queue_clear' && <QueueClearView />}
+          {currentStation === 'urge_surfing' && <UrgeSurfingView />}
+          {(currentStation === 'rest_active' || currentStation === 'rest_overtime') && (
+            <RestActiveAndOvertimeView />
+          )}
+          {currentStation === 'shutdown_validation' && <ShutdownValidationView />}
+          {(currentStation === 'socratic_autopsy' || currentStation === 'catch_up_autopsy') && (
+            <SocraticAutopsyView />
+          )}
+        </div>
+
+        <CatPopup />
+        <Suspense fallback={null}>
+          {currentStation === 'survival_sky' && <SurvivalSky mode="station" />}
+          {skyOverlayOpen && currentStation !== 'survival_sky' && <SurvivalSky mode="overlay" />}
+          {settingsOpen && <SettingsModal />}
+          {privacyModalOpen && <PrivacyModal />}
+          {tourActive && <InteractiveTutorial />}
+          {isQaMode && <QaTimeTravelDrawer />}
+        </Suspense>
+      </div>
+    </AppErrorBoundary>
+  );
+}

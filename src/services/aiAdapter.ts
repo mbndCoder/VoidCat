@@ -1,0 +1,963 @@
+import type { AppSettings } from '../types/voidcat';
+import { isPrivateOrLanHost } from '../core/logic';
+import { extractStrictJsonObject } from '../core/masterPrompt';
+
+export type AIErrorKind =
+  | 'missing_api_key'
+  | 'invalid_api_key'
+  | 'model'
+  | 'quota_or_rate_limit'
+  | 'server_error'
+  | 'network_timeout'
+  | 'auth_or_quota'
+  | 'invalid_json'
+  | 'offline'
+  | 'unknown';
+
+export interface AIInvokeResult<T> {
+  ok: boolean;
+  data?: T;
+  errorKind?: AIErrorKind;
+  errorMessage?: string;
+}
+
+export function classifyAiHttpError(status: number | undefined, rawMessage: string): AIErrorKind {
+  const msg = (rawMessage || '').toLowerCase();
+  if (
+    msg.includes('no_server_key') ||
+    msg.includes('api key required') ||
+    msg.includes('missing api key') ||
+    msg.includes('no api key') ||
+    msg.includes('no ai key')
+  ) {
+    return 'missing_api_key';
+  }
+  if (
+    status === 429 ||
+    msg.includes('quota') ||
+    msg.includes('rate limit') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('too many requests') ||
+    msg.includes('billing')
+  ) {
+    return 'quota_or_rate_limit';
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('invalid api key') ||
+    msg.includes('incorrect api key') ||
+    msg.includes('unauthorized') ||
+    msg.includes('permission') ||
+    msg.includes('location is not supported')
+  ) {
+    return 'invalid_api_key';
+  }
+  if (typeof status === 'number' && status >= 500) {
+    return 'server_error';
+  }
+  if (
+    msg.includes('timeout') ||
+    msg.includes('abort') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('unreachable')
+  ) {
+    return 'network_timeout';
+  }
+  return status ? 'server_error' : 'network_timeout';
+}
+
+export const FAST_PING_TIMEOUT_MS = 25_000;
+export const INFERENCE_TIMEOUT_MS = 45_000;
+
+interface AIRequestOptions {
+  timeoutMs?: number;
+  maxNetworkRetries?: number;
+  maxJsonRepairs?: number;
+  singleModelOnly?: boolean;
+  signal?: AbortSignal;
+}
+
+export function isRetryableAiErrorKind(kind: AIErrorKind, status?: number): boolean {
+  if (
+    kind === 'missing_api_key' ||
+    kind === 'invalid_api_key' ||
+    kind === 'offline'
+  ) {
+    return false;
+  }
+  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+    return false;
+  }
+  return kind === 'network_timeout' || kind === 'server_error' || status === 408 || status === 502 || status === 503 || status === 504;
+}
+
+function sleepBackoff(attemptIndex: number): Promise<void> {
+  const isBrowser = typeof window !== 'undefined';
+  const delayMs = isBrowser ? (attemptIndex === 0 ? 700 : 1200) : 25;
+  return new Promise((resolve) => setTimeout(resolve, delayMs));
+}
+
+let qaSimulatedFailure: AIErrorKind | null = null;
+
+export function setQaSimulatedFailure(kind: AIErrorKind | null): void {
+  qaSimulatedFailure = kind;
+}
+
+export function getQaSimulatedFailure(): AIErrorKind | null {
+  return qaSimulatedFailure;
+}
+
+export function normalizeCustomBaseUrl(rawBaseUrl: string): string {
+  const clean = (rawBaseUrl || '').trim();
+  if (!clean || clean === '/api/ai/dispatch') return '';
+  if (clean.startsWith('/')) return clean;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(clean)) return clean;
+  if (/^(localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[0-1])\.|\[::1\]|0\.0\.0\.0)/i.test(clean)) {
+    return `http://${clean}`;
+  }
+  return `https://${clean}`;
+}
+
+export function buildOpenAIEndpoint(rawBaseUrl: string): string {
+  const clean = (normalizeCustomBaseUrl(rawBaseUrl) || 'https://api.openai.com').replace(/\/+$/, '');
+  if (clean.endsWith('/chat/completions')) return clean;
+  if (/\/v\d+$/.test(clean) || clean.endsWith('/api/v1') || clean.endsWith('/openai')) {
+    return `${clean}/chat/completions`;
+  }
+  return `${clean}/v1/chat/completions`;
+}
+
+export function buildAnthropicEndpoint(rawBaseUrl: string): string {
+  const clean = (rawBaseUrl || 'https://api.anthropic.com').trim().replace(/\/+$/, '');
+  if (clean.endsWith('/messages')) return clean;
+  if (/\/v\d+$/.test(clean)) {
+    return `${clean}/messages`;
+  }
+  return `${clean}/v1/messages`;
+}
+
+export function isExplicitOpenAICompatPath(rawBaseUrl: string): boolean {
+  const clean = (rawBaseUrl || '').trim().replace(/\/+$/, '');
+  if (!clean) return false;
+  return /\/chat\/completions$/i.test(clean) || /\/openai(?:\/v\d+)?$/i.test(clean);
+}
+
+const activeAiControllers = new Set<AbortController>();
+const userCancelledControllers = new WeakSet<AbortController>();
+
+export function cancelActiveAiRequests(): void {
+  activeAiControllers.forEach((ctrl) => {
+    userCancelledControllers.add(ctrl);
+    try {
+      ctrl.abort();
+    } catch {
+      // ignore
+    }
+  });
+  activeAiControllers.clear();
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number = INFERENCE_TIMEOUT_MS,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const controller = new AbortController();
+  activeAiControllers.add(controller);
+  const onExternalAbort = () => {
+    userCancelledControllers.add(controller);
+    try {
+      controller.abort(externalSignal?.reason);
+    } catch {
+      // ignore
+    }
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      activeAiControllers.delete(controller);
+      throw Object.assign(new Error('Request cancelled by user'), {
+        name: 'UserCancelledError',
+        status: 499,
+      });
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('timeout', 'AbortError'));
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (userCancelledControllers.has(controller) || externalSignal?.aborted) {
+      throw Object.assign(new Error('Request cancelled by user'), {
+        name: 'UserCancelledError',
+        status: 499,
+      });
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+    activeAiControllers.delete(controller);
+  }
+}
+
+export function isNativeOrEmbeddedClient(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+    __TAURI__?: unknown;
+    __TAURI_INTERNALS__?: unknown;
+  };
+  if (w.Capacitor?.isNativePlatform?.() || w.Capacitor) return true;
+  if (w.__TAURI__ || w.__TAURI_INTERNALS__) return true;
+  const proto = window.location?.protocol ?? '';
+  return proto === 'capacitor:' || proto === 'file:' || proto === 'tauri:' || proto === 'app:';
+}
+
+export function buildClientGeminiRestUrl(rawBaseUrl: string, model: string): string {
+  const cleanModel = (model || 'gemini-flash-latest').trim().replace(/^models\//i, '');
+  let base = normalizeCustomBaseUrl(rawBaseUrl) || 'https://generativelanguage.googleapis.com';
+  base = base.replace(/\/+$/, '');
+  if (/\/models\/[^/]+:generateContent$/i.test(base)) {
+    return base;
+  }
+  if (/\/v1beta$/i.test(base) || /\/v1$/i.test(base)) {
+    return `${base}/models/${encodeURIComponent(cleanModel)}:generateContent`;
+  }
+  return `${base}/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+}
+
+export async function invokeGeminiClientDirectRest(
+  params: {
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    systemInstruction: string;
+    userPrompt: string;
+  },
+  options?: AIRequestOptions
+): Promise<{ status: number; text: string }> {
+  const apiKey = (params.apiKey || '').trim();
+  const baseUrl = normalizeCustomBaseUrl(params.baseUrl || '');
+  const isLan = baseUrl ? isPrivateOrLanHost(baseUrl) : false;
+  if (!apiKey && !isLan && (!baseUrl || /googleapis\.com/i.test(baseUrl))) {
+    throw Object.assign(new Error('API key required'), { status: 401 });
+  }
+
+  const requestedModel = (params.model || '').trim() || 'gemini-flash-latest';
+  const candidateModels = options?.singleModelOnly
+    ? [requestedModel]
+    : Array.from(
+        new Set([requestedModel, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'])
+      );
+
+  const sendAttempt = async (
+    targetModel: string,
+    opts: { useJsonMime: boolean; foldSystemIntoPrompt: boolean; authViaQuery: boolean }
+  ) => {
+    let endpoint = buildClientGeminiRestUrl(baseUrl, targetModel);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) {
+      if (opts.authViaQuery) {
+        const sep = endpoint.includes('?') ? '&' : '?';
+        endpoint = `${endpoint}${sep}key=${encodeURIComponent(apiKey)}`;
+      } else {
+        headers['x-goog-api-key'] = apiKey;
+      }
+    }
+
+    const payload: Record<string, unknown> = opts.foldSystemIntoPrompt
+      ? {
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `${params.systemInstruction}\n\n---\nUSER INPUT:\n${params.userPrompt}`,
+                },
+              ],
+            },
+          ],
+        }
+      : {
+          systemInstruction: { parts: [{ text: params.systemInstruction }] },
+          contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
+        };
+
+    if (opts.useJsonMime) {
+      payload.generationConfig = { responseMimeType: 'application/json' };
+    }
+
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      },
+      options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+      options?.signal
+    );
+    const rawText = await res.text().catch(() => '');
+    let body: Record<string, unknown> = {};
+    try {
+      body = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      body = {};
+    }
+    return { res, body, rawText };
+  };
+
+  let lastStatus = 500;
+  let lastErrorMsg = 'Gemini direct REST request failed';
+
+  for (let i = 0; i < candidateModels.length; i++) {
+    const targetModel = candidateModels[i];
+    const isGemmaTarget = /gemma/i.test(targetModel);
+    let usedQueryAuth = false;
+    let attempt = await sendAttempt(targetModel, {
+      useJsonMime: !isGemmaTarget,
+      foldSystemIntoPrompt: isGemmaTarget,
+      authViaQuery: false,
+    });
+
+    if ((attempt.res.status === 401 || attempt.res.status === 403) && apiKey) {
+      usedQueryAuth = true;
+      attempt = await sendAttempt(targetModel, {
+        useJsonMime: !isGemmaTarget,
+        foldSystemIntoPrompt: isGemmaTarget,
+        authViaQuery: true,
+      });
+    }
+
+    if (attempt.res.status === 400 && !isGemmaTarget) {
+      attempt = await sendAttempt(targetModel, {
+        useJsonMime: false,
+        foldSystemIntoPrompt: true,
+        authViaQuery: usedQueryAuth,
+      });
+    }
+
+    if (attempt.res.ok) {
+      const candidates = attempt.body.candidates as
+        | Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>
+        | undefined;
+      const parts = candidates?.[0]?.content?.parts ?? [];
+      const nonThoughtParts = parts.filter((p) => !p?.thought);
+      const sourceParts = nonThoughtParts.length > 0 ? nonThoughtParts : parts;
+      const text = sourceParts
+        .map((p) => p?.text ?? '')
+        .join('')
+        .trim();
+      return { status: attempt.res.status, text };
+    }
+
+    lastStatus = attempt.res.status;
+    const errObj = attempt.body.error as { message?: string } | string | undefined;
+    lastErrorMsg =
+      (typeof errObj === 'object' ? errObj?.message : errObj) ||
+      (attempt.body.message as string | undefined) ||
+      `HTTP ${attempt.res.status}`;
+
+    if (attempt.res.status === 404 && i < candidateModels.length - 1) {
+      continue;
+    }
+    break;
+  }
+
+  throw Object.assign(new Error(lastErrorMsg), { status: lastStatus });
+}
+
+async function fetchExternalWithCorsProxyFallback(
+  endpoint: string,
+  headers: Record<string, string>,
+  payload: unknown,
+  options?: AIRequestOptions
+): Promise<Response> {
+  try {
+    return await fetchWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      },
+      options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+      options?.signal
+    );
+  } catch (err) {
+    // Fall back to server HTTPS proxy ONLY on CORS/network TypeError — never stack a second proxy hang after a full timeout or user cancel
+    const isHttps = endpoint.startsWith('https://');
+    if (
+      !isNativeOrEmbeddedClient() &&
+      isHttps &&
+      !isPrivateOrLanHost(endpoint) &&
+      err instanceof TypeError
+    ) {
+      return fetchWithTimeout(
+        '/api/ai/proxy',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint, headers, body: payload }),
+        },
+        options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+        options?.signal
+      );
+    }
+    throw err;
+  }
+}
+
+async function dispatchGeminiThroughServer(
+  params: {
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    systemInstruction: string;
+    userPrompt: string;
+  },
+  options?: AIRequestOptions
+): Promise<{ status: number; text: string }> {
+  const hasDirectCredentials = Boolean(params.apiKey.trim() || params.baseUrl.trim());
+
+  // In Capacitor (Android/iOS), Tauri desktop, or file/app embedded shells there is no /api/ai/dispatch Express route.
+  if (isNativeOrEmbeddedClient()) {
+    if (hasDirectCredentials) {
+      return invokeGeminiClientDirectRest(params, options);
+    }
+    throw Object.assign(new Error('API key required'), { status: 401 });
+  }
+
+  let res: Response | null = null;
+  let networkError: unknown = null;
+
+  try {
+    res = await fetchWithTimeout(
+      '/api/ai/dispatch',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: params.systemInstruction,
+          userPrompt: params.userPrompt,
+          model: params.model || undefined,
+          customApiKey: params.apiKey || undefined,
+          customBaseUrl: params.baseUrl || undefined,
+        }),
+      },
+      options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+      options?.signal
+    );
+  } catch (err) {
+    if (err instanceof Error && err.name === 'UserCancelledError') {
+      throw err;
+    }
+    networkError = err;
+  }
+
+  if (!res) {
+    if (hasDirectCredentials && !options?.signal?.aborted) {
+      return invokeGeminiClientDirectRest(params, options);
+    }
+    throw networkError instanceof Error
+      ? networkError
+      : new Error('Unable to reach AI server endpoint');
+  }
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isHtmlSpaFallback = contentType.includes('text/html');
+  const isMissingRoute = res.status === 404 || res.status === 405 || isHtmlSpaFallback;
+
+  if (isMissingRoute) {
+    if (hasDirectCredentials) {
+      return invokeGeminiClientDirectRest(params, options);
+    }
+    throw Object.assign(new Error('API key required'), { status: 401 });
+  }
+
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // Also recover via direct client REST if user supplied their own key and proxy returned 502/503/504
+    if (
+      !options?.singleModelOnly &&
+      hasDirectCredentials &&
+      (res.status === 502 || res.status === 503 || res.status === 504)
+    ) {
+      try {
+        return await invokeGeminiClientDirectRest(params, options);
+      } catch {
+        // fall through to original error
+      }
+    }
+    throw Object.assign(
+      new Error(body?.error?.message || body?.error || body?.message || `HTTP ${res.status}`),
+      { status: res.status }
+    );
+  }
+  return { status: res.status, text: body?.text ?? '' };
+}
+
+async function invokeOpenAICompatible(
+  params: {
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    systemInstruction: string;
+    userPrompt: string;
+    isLocalOnly: boolean;
+  },
+  options?: AIRequestOptions
+): Promise<{ status: number; text: string }> {
+  const endpoint = buildOpenAIEndpoint(params.baseUrl);
+  const isLan = isPrivateOrLanHost(endpoint);
+  if (!params.isLocalOnly && !params.apiKey && !isLan) {
+    throw Object.assign(new Error('API key required'), { status: 401 });
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
+
+  const sendOnce = async (useJsonFormat: boolean) => {
+    const requestBody: Record<string, unknown> = {
+      model: params.model || (params.isLocalOnly || isLan ? 'llama3.2' : 'gpt-4o-mini'),
+      messages: [
+        { role: 'system', content: params.systemInstruction },
+        { role: 'user', content: params.userPrompt },
+      ],
+    };
+    if (useJsonFormat) {
+      requestBody.response_format = { type: 'json_object' };
+    }
+
+    const res =
+      params.isLocalOnly || isLan
+        ? await fetchWithTimeout(
+            endpoint,
+            {
+              method: 'POST',
+              headers,
+              body: JSON.stringify(requestBody),
+            },
+            options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+            options?.signal
+          )
+        : await fetchExternalWithCorsProxyFallback(endpoint, headers, requestBody, options);
+
+    const body = await res.json().catch(() => ({}));
+    return { res, body };
+  };
+
+  let { res, body } = await sendOnce(true);
+  if (res.status === 400) {
+    ({ res, body } = await sendOnce(false));
+  }
+
+  if (!res.ok) {
+    const errText = String(body?.error?.message || body?.error || body?.message || `HTTP ${res.status}`);
+    // Automatic recovery if user pasted a Gemini-native proxy URL while adapter was OpenAI-compatible
+    if (/chat completions is not supported|PROXY_GENERATION_DISABLED/i.test(errText)) {
+      const cleanProxyBase = params.baseUrl
+        .replace(/\/chat\/completions$/i, '')
+        .replace(/\/openai(?:\/v\d+)?$/i, '');
+      return dispatchGeminiThroughServer(
+        {
+          baseUrl: cleanProxyBase,
+          model: params.model || 'gemini-flash-latest',
+          apiKey: params.apiKey,
+          systemInstruction: params.systemInstruction,
+          userPrompt: params.userPrompt,
+        },
+        options
+      );
+    }
+    throw Object.assign(new Error(errText), { status: res.status });
+  }
+  const content = body?.choices?.[0]?.message?.content ?? '';
+  return { status: res.status, text: content };
+}
+
+async function rawProviderCall(
+  settings: AppSettings,
+  systemInstruction: string,
+  userPrompt: string,
+  options?: AIRequestOptions
+): Promise<{ status: number; text: string }> {
+  const baseUrl = normalizeCustomBaseUrl(settings.baseUrl || '');
+  const model = (settings.customModelId || '').trim();
+  const apiKey = (settings.apiKey || '').trim();
+
+  if (settings.aiAdapter === 'custom_http') {
+    if (!baseUrl) {
+      return dispatchGeminiThroughServer(
+        {
+          baseUrl: '',
+          model,
+          apiKey,
+          systemInstruction,
+          userPrompt,
+        },
+        options
+      );
+    }
+
+    if (
+      /googleapis\.com|\/v1beta\/?$/i.test(baseUrl) &&
+      !isExplicitOpenAICompatPath(baseUrl)
+    ) {
+      return dispatchGeminiThroughServer(
+        {
+          baseUrl,
+          model: model || 'gemini-flash-latest',
+          apiKey,
+          systemInstruction,
+          userPrompt,
+        },
+        options
+      );
+    }
+
+    if (/\/chat\/completions$|\/v\d+\/?$|\/api\/v1\/?$/i.test(baseUrl)) {
+      return invokeOpenAICompatible(
+        {
+          baseUrl,
+          model: model || 'gpt-4o-mini',
+          apiKey,
+          systemInstruction,
+          userPrompt,
+          isLocalOnly: isPrivateOrLanHost(baseUrl),
+        },
+        options
+      );
+    }
+
+    const isLan = isPrivateOrLanHost(baseUrl);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = isLan
+      ? await fetchWithTimeout(
+          baseUrl,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              systemInstruction,
+              userPrompt,
+              model: model || undefined,
+            }),
+          },
+          options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+          options?.signal
+        )
+      : await fetchExternalWithCorsProxyFallback(
+          baseUrl,
+          headers,
+          {
+            systemInstruction,
+            userPrompt,
+            model: model || undefined,
+          },
+          options
+        );
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      throw Object.assign(new Error('Endpoint returned HTML instead of JSON'), { status: 502 });
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(new Error(body?.error || `HTTP ${res.status}`), { status: res.status });
+    }
+    return {
+      status: res.status,
+      text: body?.text ?? body?.choices?.[0]?.message?.content ?? JSON.stringify(body),
+    };
+  }
+
+  if (settings.aiAdapter === 'openai_compatible' || settings.aiAdapter === 'local_llm') {
+    const resolvedBase =
+      baseUrl ||
+      (settings.aiAdapter === 'local_llm' ? 'http://localhost:11434' : 'https://api.openai.com');
+    return invokeOpenAICompatible(
+      {
+        baseUrl: resolvedBase,
+        model,
+        apiKey,
+        systemInstruction,
+        userPrompt,
+        isLocalOnly: settings.aiAdapter === 'local_llm',
+      },
+      options
+    );
+  }
+
+  if (settings.aiAdapter === 'anthropic_messages') {
+    const endpoint = buildAnthropicEndpoint(baseUrl || 'https://api.anthropic.com');
+    if (!apiKey && !isPrivateOrLanHost(endpoint)) {
+      throw Object.assign(new Error('API key required'), { status: 401 });
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    };
+    const payload = {
+      model: model || 'claude-3-5-haiku-latest',
+      max_tokens: 1400,
+      system: systemInstruction,
+      messages: [{ role: 'user', content: userPrompt }],
+    };
+
+    const res = isPrivateOrLanHost(endpoint)
+      ? await fetchWithTimeout(
+          endpoint,
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+          },
+          options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+          options?.signal
+        )
+      : await fetchExternalWithCorsProxyFallback(endpoint, headers, payload, options);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(body?.error?.message || body?.error || `HTTP ${res.status}`),
+        { status: res.status }
+      );
+    }
+    const text = Array.isArray(body?.content)
+      ? body.content.map((c: { text?: string }) => c.text ?? '').join('\n')
+      : '';
+    return { status: res.status, text };
+  }
+
+  // Default (gemini_rest):
+  // Explicit OpenAI-compatible path only (/openai or /chat/completions)
+  if (isExplicitOpenAICompatPath(baseUrl)) {
+    return invokeOpenAICompatible(
+      {
+        baseUrl,
+        model: model || 'gemini-flash-latest',
+        apiKey,
+        systemInstruction,
+        userPrompt,
+        isLocalOnly: isPrivateOrLanHost(baseUrl),
+      },
+      options
+    );
+  }
+
+  // All standard Gemini requests (built-in key, BYOK Gemini key, or custom Gemini reverse proxy)
+  // route cleanly through server-side /api/ai/dispatch (@google/genai SDK / server proxy).
+  return dispatchGeminiThroughServer(
+    {
+      baseUrl,
+      model,
+      apiKey,
+      systemInstruction,
+      userPrompt,
+    },
+    options
+  );
+}
+
+/**
+ * Invokes configured AI provider with generous inference timeout and up to 2 hidden JSON self-repair retries.
+ */
+export async function invokeVoidCatAI<T>(params: {
+  settings: AppSettings;
+  systemInstruction: string;
+  userPrompt: string;
+  validate?: (obj: T) => boolean;
+  options?: AIRequestOptions;
+}): Promise<AIInvokeResult<T>> {
+  if (qaSimulatedFailure) {
+    return {
+      ok: false,
+      errorKind: qaSimulatedFailure,
+      errorMessage: `QA simulated failure: ${qaSimulatedFailure}`,
+    };
+  }
+
+  const isLocalHostTarget =
+    params.settings.aiAdapter === 'local_llm' || isPrivateOrLanHost(params.settings.baseUrl);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && !isLocalHostTarget) {
+    return { ok: false, errorKind: 'offline', errorMessage: 'Browser offline' };
+  }
+
+  let currentPrompt = params.userPrompt;
+  let jsonRepairAttempts = 0;
+  let networkRetries = 0;
+  const MAX_JSON_REPAIRS = params.options?.maxJsonRepairs ?? 2;
+  const MAX_NETWORK_RETRIES = params.options?.maxNetworkRetries ?? 2;
+  const requestStartedAt = Date.now();
+  const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? 65_000;
+
+  while (true) {
+    try {
+      const { text } = await rawProviderCall(
+        params.settings,
+        params.systemInstruction,
+        currentPrompt,
+        params.options
+      );
+      const parsed = extractStrictJsonObject<T>(text);
+      if (parsed && (!params.validate || params.validate(parsed))) {
+        return { ok: true, data: parsed };
+      }
+
+      if (jsonRepairAttempts < MAX_JSON_REPAIRS) {
+        jsonRepairAttempts += 1;
+        currentPrompt = `${params.userPrompt}\n\nREPAIR NOTICE: Previous output was not valid JSON matching the required schema. Return ONLY ONE raw valid JSON object with no markdown fences and 0 emojis. Keep all user-facing strings in the exact same language, script, and dialect as the latest user message.`;
+        continue;
+      }
+
+      return {
+        ok: false,
+        errorKind: 'invalid_json',
+        errorMessage: 'Malformed JSON after 2 hidden repair retries.',
+      };
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'UserCancelledError') {
+        return {
+          ok: false,
+          errorKind: 'unknown',
+          errorMessage: 'Request cancelled by user',
+        };
+      }
+      const status = (err as { status?: number })?.status;
+      const errMsg = err instanceof Error ? err.message : 'Connection timed out or unreachable';
+      const kind = classifyAiHttpError(status, errMsg);
+
+      // Resilient automatic retry for quick transient drops, while refusing to stack multiple full 45s hangs (>65s total)
+      const elapsedMs = Date.now() - requestStartedAt;
+      if (
+        isRetryableAiErrorKind(kind, status) &&
+        networkRetries < MAX_NETWORK_RETRIES &&
+        elapsedMs < MAX_TOTAL_WALL_MS - 10_000
+      ) {
+        await sleepBackoff(networkRetries);
+        networkRetries += 1;
+        continue;
+      }
+
+      return {
+        ok: false,
+        errorKind: kind,
+        errorMessage: errMsg,
+      };
+    }
+  }
+}
+
+export async function pingAIProvider(
+  settings: AppSettings,
+  options?: { signal?: AbortSignal }
+): Promise<{ ok: boolean; detail: string; errorKind?: AIErrorKind; latencyMs?: number }> {
+  const startedAt = Date.now();
+  const cleanBase = (settings.baseUrl || '').trim();
+  const cleanModel = (settings.customModelId || '').trim();
+  const hasCustomBase = Boolean(cleanBase && cleanBase !== '/api/ai/dispatch');
+  const hasCustomKey = Boolean((settings.apiKey || '').trim());
+
+  const usesBuiltInServerKey =
+    !hasCustomKey &&
+    !hasCustomBase &&
+    (settings.aiAdapter === 'gemini_rest' || settings.aiAdapter === 'custom_http');
+
+  // Fail fast when user left Model ID blank on adapters/endpoints that require an explicit model
+  const requiresExplicitModel =
+    settings.aiAdapter === 'openai_compatible' ||
+    settings.aiAdapter === 'anthropic_messages' ||
+    settings.aiAdapter === 'local_llm' ||
+    (settings.aiAdapter === 'custom_http' &&
+      hasCustomBase &&
+      !/googleapis\.com/i.test(cleanBase));
+
+  if (requiresExplicitModel && !cleanModel && !qaSimulatedFailure) {
+    return {
+      ok: false,
+      detail: 'Model ID is required.',
+      errorKind: 'model',
+      latencyMs: 0,
+    };
+  }
+
+  if (usesBuiltInServerKey && !qaSimulatedFailure) {
+    if (isNativeOrEmbeddedClient()) {
+      return {
+        ok: false,
+        detail: 'API key required',
+        errorKind: 'missing_api_key',
+      };
+    }
+    try {
+      const res = await fetchWithTimeout(
+        '/api/ai/ping',
+        { method: 'GET' },
+        FAST_PING_TIMEOUT_MS,
+        options?.signal
+      );
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.status === 404 || res.status === 405 || contentType.includes('text/html')) {
+        return {
+          ok: false,
+          detail: 'API key required',
+          errorKind: 'missing_api_key',
+        };
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        const msg = data?.message || `HTTP ${res.status}`;
+        return {
+          ok: false,
+          detail: msg,
+          errorKind: classifyAiHttpError(res.status, msg),
+        };
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'UserCancelledError') {
+        return { ok: false, detail: 'Request cancelled by user', errorKind: 'unknown' };
+      }
+      const msg = err instanceof Error ? err.message : 'Network error';
+      return { ok: false, detail: msg, errorKind: 'network_timeout' };
+    }
+  }
+
+  // Always run a fast single-shot JSON round-trip (25s max, no retry/fallback loops) so ping stays tolerant of high-ping VPNs without hanging
+  const probe = await invokeVoidCatAI<{ ok?: boolean }>({
+    settings,
+    systemInstruction: 'Return ONLY valid JSON: {"ok": true}',
+    userPrompt: 'Ping',
+    options: {
+      timeoutMs: FAST_PING_TIMEOUT_MS,
+      maxNetworkRetries: 0,
+      maxJsonRepairs: 0,
+      singleModelOnly: true,
+      signal: options?.signal,
+    },
+  });
+  const latencyMs = Date.now() - startedAt;
+  if (probe.ok) {
+    const label =
+      cleanModel ||
+      (hasCustomKey ? 'gemini-flash-latest' : 'gemini-4-hydrogen');
+    const slowTag = latencyMs >= 4000 ? ' (High Ping)' : '';
+    return { ok: true, detail: `${label} · ${latencyMs}ms${slowTag}`, latencyMs };
+  }
+  return {
+    ok: false,
+    detail: probe.errorMessage || probe.errorKind || 'Failed',
+    errorKind: probe.errorKind ?? 'network_timeout',
+    latencyMs,
+  };
+}
