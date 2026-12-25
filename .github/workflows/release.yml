@@ -105,12 +105,26 @@ jobs:
             artifacts: |
               src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
               src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/*.rpm
+          - os: ubuntu-24.04-arm
+            label: linux-arm64
+            target: aarch64-unknown-linux-gnu
+            artifacts: |
+              src-tauri/target/aarch64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+              src-tauri/target/aarch64-unknown-linux-gnu/release/bundle/deb/*.deb
+              src-tauri/target/aarch64-unknown-linux-gnu/release/bundle/rpm/*.rpm
           - os: windows-latest
             label: windows-x64
             target: x86_64-pc-windows-msvc
             artifacts: |
               src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
               src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          - os: windows-11-arm
+            label: windows-arm64
+            target: aarch64-pc-windows-msvc
+            artifacts: |
+              src-tauri/target/aarch64-pc-windows-msvc/release/bundle/msi/*.msi
+              src-tauri/target/aarch64-pc-windows-msvc/release/bundle/nsis/*.exe
           - os: macos-latest
             label: macos-arm64
             target: aarch64-apple-darwin
@@ -132,10 +146,10 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - name: Install Linux Tauri dependencies
-        if: matrix.os == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libsoup-3.0-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libsoup-3.0-dev rpm
       - run: npm ci
       - name: Build Tauri bundle
         run: npx tauri build --target ${{ matrix.target }}

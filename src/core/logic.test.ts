@@ -5448,6 +5448,11 @@ test('multi-platform config invariants: Tauri 2.0 detection/CSP, Cloudflare head
   for (const needle of ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'universalApk = true', 'ic_stat_voidcat.xml', 'disableAbiSplits']) {
     assert.ok(patchScript.includes(needle), `Android patch script missing ${needle}`);
   }
+  const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.ok(
+    promptSrc.includes('HONEST UNCERTAINTY & NO LIVE WEB ACCESS'),
+    'masterPrompt must explicitly forbid hallucinating live/unknown facts without web access'
+  );
 });
 
 

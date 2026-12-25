@@ -14,7 +14,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-92%2F92%20passing-18181b?style=flat-square" alt="Tests: 92/92 Passing" />
+  <img src="https://img.shields.io/badge/tests-93%2F93%20passing-18181b?style=flat-square" alt="Tests: 93/93 Passing" />
 </p>
 
 <p>
@@ -25,8 +25,12 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <a href="RULES.md">Rules &amp; Safety</a>
   &nbsp;·&nbsp;
   <a href="PRIVACY.md">Privacy Policy</a>
-  &nbsp;·&nbsp;
-  <a href="https://mbnd.ir/coffee">Buy Me a Coffee</a>
+</p>
+
+<p>
+  <a href="https://mbnd.ir/coffee">
+    <img src="docs/assets/btn_coffee_en.png" alt="Buy Me a Coffee" width="248" />
+  </a>
 </p>
 
 <br />
@@ -409,7 +413,7 @@ flowchart LR
 - **SSRF-hardened proxy (`server.ts`):** blocks private LAN IPs, cloud metadata endpoints, embedded URL credentials, and DNS-alias wildcards while permitting DNS-resolved TUN fake-IP VPN routes. Sets `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api`, forces non-HTML/SVG responses on `/api/ai/proxy`, and redacts leaked secrets from errors.
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
 - **Bundle efficiency:** Main app JS bundle is `~459 kB` (`~120 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `92/92` automated unit and regression tests (`src/core/logic.test.ts`), and `vite build` clean with `60` precached PWA entries.
+- **Quality gate:** `tsc --noEmit` (0 errors), `93/93` automated unit and regression tests (`src/core/logic.test.ts`), and `vite build` clean with `60` precached PWA entries.
 
 ---
 
@@ -432,7 +436,7 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 
 ```bash
 npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 92 unit & regression tests
+./node_modules/.bin/tsx --test src/core/logic.test.ts   # 93 unit & regression tests
 npm run build                                     # Production Vite + PWA build
 ```
 
@@ -455,10 +459,11 @@ VoidCat ships with no API key (`.env.example` leaves `GEMINI_API_KEY=""`). If yo
 
 ## Roadmap
 
-- **PWA (ready):** Installable web app with offline cache and manual queue.
-- **Android & iOS (`Capacitor`):** Scaffold present in `capacitor.config.ts`; native plugin integration and store packages coming next.
-- **Desktop (`Tauri 2.0`):** Scaffold present in `src-tauri/`; native builds for Linux, Windows, and macOS coming next.
-- **Eitaa / Telegram Mini App:** Lightweight WebApp packaging planned after core multi-platform builds.
+- **PWA (ready):** Installable web app with offline cache and Cloudflare Pages configs (`public/_headers`, `public/_redirects`).
+- **Android (`Capacitor 9`):** Automated GitHub Actions builds for `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `universal` APKs plus Play-ready `.aab` (release-signed when repository secrets are configured).
+- **Desktop (`Tauri 2.0`):** Automated GitHub Actions builds for Linux (`x86_64` & `arm64`: `.AppImage`, `.deb`, `.rpm`), Windows (`x64` & `arm64`: `.msi`, NSIS `.exe`), and macOS (`arm64` & `x64`: `.dmg`).
+- **iOS (`Capacitor 9`):** Automated unsigned Capacitor sync check (installable signed `.ipa` requires an Apple Developer account).
+- **Eitaa / Telegram Mini App:** Lightweight WebApp packaging planned next.
 
 ---
 
@@ -471,4 +476,10 @@ Issues, bug reports, localization improvements, and pull requests are welcome at
 ## License & Support
 
 - **License:** **GNU AGPL-3.0-or-later** ([LICENSE](LICENSE)). Free to use, study, modify, and self-host; modified versions distributed or served over a network must publish their source code under the same license.
-- **Optional support:** If VoidCat genuinely helped you get unstuck, you can optionally [buy me a coffee at mbnd.ir/coffee](https://mbnd.ir/coffee). Nothing inside the app depends on it.
+- **Optional support:** If VoidCat genuinely helped you get unstuck, you can optionally support development below. Nothing inside the app depends on it.
+
+<p align="center">
+  <a href="https://mbnd.ir/coffee">
+    <img src="docs/assets/btn_coffee_en.png" alt="Buy Me a Coffee" width="268" />
+  </a>
+</p>

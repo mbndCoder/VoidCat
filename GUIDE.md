@@ -77,6 +77,19 @@ The recording below walks through VoidCat running live on desktop with a real AI
 2. **Battery Bar:** Set your current real physical and mental energy level (default `50%`). Void uses this together with your task list to order and size your first active card.
 3. **Return Gate (if a previous session stayed open):** Void lets you close the unfinished session cleanly or continue an incomplete task deliberately, without punishing red "Overdue" badges.
 
+> **Honest note — VoidCat is not a mind reader:** Void works like a mirror, not a magician. If you leave out what actually matters, fake your energy percentage, sugarcoat how long things really take, or hide real constraints (pain, exhaustion, bad sleep, deadlines, recurring distractions), Void only gets a blurry picture and cannot reflect anything useful back. You do not need to write long essays — just keep it plain and honest.
+
+#### Optional: Bringing Context from Another AI (Short Export Prompt)
+If you already use ChatGPT, Claude, or Gemini heavily and do not want to retype your core background on day one, you can paste this short prompt into that AI, **review the result carefully and delete anything private, sensitive, or inaccurate**, and paste the short factual bullets into **Settings > Memory** (or your first Brain Dump):
+
+```text
+Summarize only durable, factual context about me in 6-10 short bullet points for a focus/task app called VoidCat.
+Include only: preferred name, main active goals/projects, recurring blockers or avoidance patterns, real physical/schedule/accessibility constraints, and how I prefer responses (language, tone, sentence length).
+Strict rules: plain facts only. Zero flattery, zero pep talks, zero guesses, zero diagnoses, zero secrets/passwords/financial details.
+```
+
+*(Never dump raw long chat histories into VoidCat — keep it short, literal, and honest.)*
+
 ---
 
 ## 4. The Zen Tunnel (One Active Card)

@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-92%2F92%20passing-18181b?style=flat-square" alt="Tests: 92/92 Passing" />
+  <img src="https://img.shields.io/badge/tests-93%2F93%20passing-18181b?style=flat-square" alt="Tests: 93/93 Passing" />
 </p>
 
 <p>
@@ -27,8 +27,12 @@
   <a href="RULES.fa.md">قوانین و ایمنی</a>
   &nbsp;·&nbsp;
   <a href="PRIVACY.fa.md">حریم خصوصی</a>
-  &nbsp;·&nbsp;
-  <a href="https://mbnd.ir/coffee">یه قهوه مهمونم کن</a>
+</p>
+
+<p>
+  <a href="https://mbnd.ir/coffee">
+    <img src="docs/assets/btn_coffee_fa.png" alt="یه قهوه مهمونم کن!" width="248" />
+  </a>
 </p>
 
 <br />
@@ -393,7 +397,7 @@ flowchart LR
 
 - **امنیت پروکسی (`server.ts`):** مسدودسازی کامل `SSRF` روی IPهای خصوصی، metadata و دامنه‌های wildcard همراه با پشتیبانی امن از Fake-IP VPN، هدرهای `X-Frame-Options: DENY` و `CSP`، پاسخ غیر-HTML/SVG، و سانسور خودکار کلیدها در پیام خطا.
 - **باندل سبک و کاملاً آفلاین:** چانک اصلی `~459 kB` (`~120 kB` gzip)، بارگذاری تنبل (lazy) برای تنظیمات، حریم خصوصی، آموزش و آسمان من، و فونت‌های self-hosted (`Vazirmatn`، `Plus Jakarta Sans`، `JetBrains Mono`).
-- **دروازهٔ کیفیت فعلی:** `tsc --noEmit` (۰ خطا)، `92/92` تست واحد و رگرسیون، بیلد `vite build` سالم با `60` ورودی PWA precache.
+- **دروازهٔ کیفیت فعلی:** `tsc --noEmit` (۰ خطا)، `93/93` تست واحد و رگرسیون، بیلد `vite build` سالم با `60` ورودی PWA precache.
 
 ---
 
@@ -414,7 +418,7 @@ npm run dev
 
 ```bash
 npm run lint                                              # بررسی تایپ TypeScript
-./node_modules/.bin/tsx --test src/core/logic.test.ts     # اجرای ۹۲ تست واحد و رگرسیون
+./node_modules/.bin/tsx --test src/core/logic.test.ts     # اجرای ۹۳ تست واحد و رگرسیون
 npm run build                                             # بیلد تولیدی Vite + PWA
 ```
 
@@ -435,10 +439,11 @@ npm run build                                             # بیلد تولید�
 
 ## نقشه راه
 
-- **PWA (آماده):** قابل نصب با کش آفلاین و صف دستی.
-- **Android و iOS (`Capacitor`):** اسکلت اولیه در `capacitor.config.ts` موجود است؛ بیلد و پلاگین‌های بومی در مرحلهٔ بعد اضافه می‌شوند.
-- **دسکتاپ (`Tauri 2.0`):** اسکلت اولیه در `src-tauri/` موجود است؛ بیلدهای Linux، Windows و macOS در مرحلهٔ بعد.
-- **وب‌اپ ایتا / تلگرام:** بسته‌بندی سبک WebApp پس از بیلدهای اصلی.
+- **PWA (آماده):** قابل نصب با کش آفلاین و تنظیمات آمادهٔ Cloudflare Pages (`public/_headers` و `public/_redirects`).
+- **Android (`Capacitor 9`):** بیلد خودکار GitHub Actions برای `arm64-v8a`، `armeabi-v7a`، `x86_64`، `universal` و فایل `.aab` (امضاشده هنگام تنظیم سکرت‌های مخزن).
+- **دسکتاپ (`Tauri 2.0`):** بیلد خودکار GitHub Actions برای لینوکس (`x86_64` و `arm64`: `.AppImage` / `.deb` / `.rpm`)، ویندوز (`x64` و `arm64`: `.msi` / NSIS `.exe`) و مک (`arm64` و `x64`: `.dmg`).
+- **iOS (`Capacitor 9`):** بررسی همگام‌سازی خودکار بدون امضا (ساخت `.ipa` قابل نصب نیازمند حساب Apple Developer است).
+- **وب‌اپ ایتا / تلگرام:** فاز جداگانهٔ بعدی.
 
 ---
 
@@ -446,6 +451,12 @@ npm run build                                             # بیلد تولید�
 
 - **گزارش باگ و مشارکت:** [github.com/mbndCoder/VoidCat](https://github.com/mbndCoder/VoidCat)
 - **لایسنس:** **GNU AGPL-3.0-or-later** ([LICENSE](LICENSE))؛ استفاده، تغییر و میزبانی آزاد است، اما هر نسخهٔ تغییریافته که توزیع یا به‌صورت سرویس وب ارائه شود باید کل سورس‌کدش تحت همین لایسنس باز منتشر گردد.
-- **حمایت کاملاً اختیاری:** اگر VoidCat واقعاً به کارتان آمد، می‌توانید در صورت تمایل از [mbnd.ir/coffee](https://mbnd.ir/coffee) یک قهوه مهمانم کنید. هیچ بخشی از اپ به آن وابسته نیست.
+- **حمایت کاملاً اختیاری:** اگر VoidCat واقعاً به کارتان آمد، می‌توانید در صورت تمایل از دکمهٔ زیر یک قهوه مهمانم کنید. هیچ بخشی از اپ به آن وابسته نیست.
+
+<p align="center">
+  <a href="https://mbnd.ir/coffee">
+    <img src="docs/assets/btn_coffee_fa.png" alt="یه قهوه مهمونم کن!" width="268" />
+  </a>
+</p>
 
 </div>
