@@ -81,11 +81,11 @@ if (!gradle.includes('splits {')) {
   gradle = gradle.replace(/android\s*\{/, `android {${abiAndSigning}`);
 }
 
-// Wire signingConfig onto release buildType when keystore env var exists
-if (!gradle.includes('signingConfigs.release')) {
+// Wire signingConfig onto buildTypes.release (NOT signingConfigs.release!) when keystore env var exists
+if (!gradle.includes('signingConfig signingConfigs.release')) {
   gradle = gradle.replace(
-    /release\s*\{/,
-    `release {\n            if (System.getenv("ANDROID_KEYSTORE_PATH")) {\n                signingConfig signingConfigs.release\n            }`
+    /(buildTypes\s*\{\s*release\s*\{)/,
+    `$1\n            if (System.getenv("ANDROID_KEYSTORE_PATH")) {\n                signingConfig signingConfigs.release\n            }`
   );
 }
 
