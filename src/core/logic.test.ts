@@ -5445,8 +5445,8 @@ test('multi-platform config invariants: Tauri 2.0 detection/CSP, Cloudflare head
   assert.ok(fs.readFileSync(path.resolve('public/_headers'), 'utf8').includes('microphone=(self)'));
 
   const patchScript = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
-  for (const abi of ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'universalApk true']) {
-    assert.ok(patchScript.includes(abi), `Android patch script missing ${abi}`);
+  for (const needle of ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'universalApk = true', 'ic_stat_voidcat.xml', 'disableAbiSplits']) {
+    assert.ok(patchScript.includes(needle), `Android patch script missing ${needle}`);
   }
 });
 
