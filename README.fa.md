@@ -54,7 +54,8 @@
     <a href="#science">علم (۲۴ محور)</a> ·
     <a href="#faq">سوالات متداول</a> ·
     <a href="#architecture">معماری</a> ·
-    <a href="#quick-start">اجرای محلی</a>
+    <a href="#quick-start">اجرای محلی</a> ·
+    <a href="#downloads">دانلودها</a>
   </sub>
 </p>
 
@@ -437,12 +438,31 @@ npm run build                                             # بیلد تولید�
 
 ---
 
+<a id="downloads"></a>
+
+## دانلود و نسخه‌های آماده
+
+فایل‌های نصبی مستقیم و بدون نیاز به لاگین در **[صفحهٔ Releases گیت‌هاب](https://github.com/mbndCoder/VoidCat/releases)** منتشر می‌شوند. وضعیت دقیق امضای هر پلتفرم:
+
+| پلتفرم | معماری‌ها / فرمت‌ها | وضعیت امضا | توضیح |
+|---|---|---|---|
+| **Web / PWA** | `VoidCat-web-pwa.zip` (آمادهٔ Cloudflare) | HTTPS | پیکربندی آماده برای Cloudflare Workers Static Assets (`wrangler.jsonc`). |
+| **Android** | `arm64-v8a`، `armeabi-v7a`، `x86_64`، `universal` (`.apk` و `.aab`) | **امضاشده** | برای گوشی‌های جدید `arm64-v8a`، قدیمی `armeabi-v7a` و در صورت شک `universal`. |
+| **Windows** | `x64` و `arm64` (`.msi` و NSIS `.exe`) | **بدون امضا** | اگر SmartScreen هشدار داد: *More info → Run anyway*. |
+| **Linux** | `x86_64` و `arm64` (`.AppImage`، `.deb`، `.rpm`) | بستهٔ استاندارد | برای `.AppImage` دستور `chmod +x` بزنید یا `.deb`/`.rpm` نصب کنید. |
+| **macOS** | `arm64` (اپل سیلیکون) و `x64` (اینتل) `.dmg` | **بدون امضا / بدون Notarization** | اجرای اول: کلیک‌راست → *Open* یا دستور `xattr -cr /Applications/VoidCat.app`. |
+| **iOS** | `VoidCat-ios-unsigned.ipa` | **بدون امضا** | مستقیم از سافاری نصب نمی‌شود؛ با AltStore، Sideloadly، TrollStore یا امضای Xcode نصب کنید. |
+
+*(به‌خاطر رایگان و متن‌باز بودن پروژه بدون تبلیغات، گواهی پولی Apple Developer و EV Code Signing ویندوز خریداری نشده است.)*
+
+---
+
 ## نقشه راه
 
-- **PWA (آماده):** قابل نصب با کش آفلاین و تنظیمات آمادهٔ Cloudflare Pages (`public/_headers` و `public/_redirects`).
-- **Android (`Capacitor 9`):** بیلد خودکار GitHub Actions برای `arm64-v8a`، `armeabi-v7a`، `x86_64`، `universal` و فایل `.aab` (امضاشده هنگام تنظیم سکرت‌های مخزن).
-- **دسکتاپ (`Tauri 2.0`):** بیلد خودکار GitHub Actions برای لینوکس (`x86_64` و `arm64`: `.AppImage` / `.deb` / `.rpm`)، ویندوز (`x64` و `arm64`: `.msi` / NSIS `.exe`) و مک (`arm64` و `x64`: `.dmg`).
-- **iOS (`Capacitor 9`):** بررسی همگام‌سازی خودکار بدون امضا (ساخت `.ipa` قابل نصب نیازمند حساب Apple Developer است).
+- **PWA (آماده):** قابل نصب با کش آفلاین و تنظیمات Cloudflare Workers Static Assets (`wrangler.jsonc` و `public/_headers`).
+- **Android (`Capacitor 9`):** بیلد خودکار امضاشده برای `arm64-v8a`، `armeabi-v7a`، `x86_64`، `universal` و `.aab`.
+- **دسکتاپ (`Tauri 2.0`):** بیلد خودکار لینوکس (`x86_64` و `arm64`: `.AppImage` / `.deb` / `.rpm`)، ویندوز (`x64` و `arm64`: `.msi` / `.exe`) و مک (`arm64` و `x64`: `.dmg` **بدون امضا**).
+- **iOS (`Capacitor 9`):** ساخت خودکار **`VoidCat-ios-unsigned.ipa`** (بدون امضا، مخصوص سایدلود).
 - **وب‌اپ ایتا / تلگرام:** فاز جداگانهٔ بعدی.
 
 ---

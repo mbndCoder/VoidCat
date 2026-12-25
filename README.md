@@ -52,7 +52,8 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
     <a href="#science">Science (24 pillars)</a> ·
     <a href="#faq">FAQ</a> ·
     <a href="#architecture">Architecture</a> ·
-    <a href="#quick-start">Quick Start</a>
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#downloads">Downloads</a>
   </sub>
 </p>
 
@@ -457,12 +458,31 @@ VoidCat ships with no API key (`.env.example` leaves `GEMINI_API_KEY=""`). If yo
 
 ---
 
+<a id="downloads"></a>
+
+## Downloads & Platform Builds
+
+Pre-built binaries are published on the **[GitHub Releases page](https://github.com/mbndCoder/VoidCat/releases)** (direct download, no login required). Every architecture and its exact signing status:
+
+| Platform | Architectures / Formats | Signing Status | Notes |
+|---|---|---|---|
+| **Web / PWA** | `VoidCat-web-pwa.zip` (Cloudflare-ready static bundle) | HTTPS | Ready for Cloudflare Workers Static Assets (`wrangler.jsonc`) or any static host. |
+| **Android** | `arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal` `.apk` + `.aab` | **Signed** | Pick `arm64-v8a` for modern phones, `armeabi-v7a` for older 32-bit devices, or `universal` if unsure. |
+| **Windows** | `x64` & `arm64` (`.msi`, NSIS `.exe`) | **Unsigned** | SmartScreen may show *Unknown publisher*; click *More info → Run anyway*. |
+| **Linux** | `x86_64` & `arm64` (`.AppImage`, `.deb`, `.rpm`) | Open package | Make `.AppImage` executable with `chmod +x` or install `.deb` / `.rpm`. |
+| **macOS** | `arm64` (Apple Silicon) & `x64` (Intel) `.dmg` | **Unsigned / Not notarized** | First launch: right-click → *Open*, or run `xattr -cr /Applications/VoidCat.app`. |
+| **iOS** | `VoidCat-ios-unsigned.ipa` | **Unsigned** | Cannot install straight from Safari; sideload via AltStore, Sideloadly, TrollStore, or Xcode re-signing. |
+
+*(VoidCat ships with zero Apple Developer or paid Windows EV code-signing certificates because it is a free, open-source project without ads or paywalls.)*
+
+---
+
 ## Roadmap
 
-- **PWA (ready):** Installable web app with offline cache and Cloudflare Pages configs (`public/_headers`, `public/_redirects`).
-- **Android (`Capacitor 9`):** Automated GitHub Actions builds for `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `universal` APKs plus Play-ready `.aab` (release-signed when repository secrets are configured).
-- **Desktop (`Tauri 2.0`):** Automated GitHub Actions builds for Linux (`x86_64` & `arm64`: `.AppImage`, `.deb`, `.rpm`), Windows (`x64` & `arm64`: `.msi`, NSIS `.exe`), and macOS (`arm64` & `x64`: `.dmg`).
-- **iOS (`Capacitor 9`):** Automated unsigned Capacitor sync check (installable signed `.ipa` requires an Apple Developer account).
+- **PWA (ready):** Installable web app with offline cache and Cloudflare Workers Static Assets (`wrangler.jsonc`, `public/_headers`).
+- **Android (`Capacitor 9`):** Automated signed release APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`) + `.aab`.
+- **Desktop (`Tauri 2.0`):** Automated builds for Linux (`x86_64` & `arm64`: `.AppImage`, `.deb`, `.rpm`), Windows (`x64` & `arm64`: `.msi`, NSIS `.exe`), and macOS (`arm64` & `x64`: `.dmg`, **unsigned / not notarized**).
+- **iOS (`Capacitor 9`):** Automated **unsigned** sideloadable `.ipa` (`VoidCat-ios-unsigned.ipa`).
 - **Eitaa / Telegram Mini App:** Lightweight WebApp packaging planned next.
 
 ---

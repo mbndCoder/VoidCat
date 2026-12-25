@@ -158,8 +158,8 @@ jobs:
           name: VoidCat-${{ matrix.label }}
           path: ${{ matrix.artifacts }}
 
-  ios-sync-check:
-    name: iOS Capacitor Sync Check (Unsigned)
+  ios-unsigned:
+    name: iOS Unsigned IPA (Sideload)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -169,23 +169,73 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: |
+      - name: Generate iOS project, add icons & voice permissions
+        run: |
           CAP_VER=$(node -p "require('./node_modules/@capacitor/core/package.json').version")
           npm install --no-save "@capacitor/ios@${CAP_VER}"
           npx cap add ios
+          if [ -f src-tauri/icons/ios/AppIcon-512@2x.png ]; then
+            cp src-tauri/icons/ios/AppIcon-512@2x.png ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          fi
+          python3 - <<'PY'
+          import plistlib
+          p = "ios/App/App/Info.plist"
+          with open(p, "rb") as f:
+              data = plistlib.load(f)
+          data["CFBundleDisplayName"] = "VoidCat"
+          data["NSMicrophoneUsageDescription"] = "VoidCat uses the microphone only when you tap voice input (offline tinyasr or browser speech)."
+          data["NSSpeechRecognitionUsageDescription"] = "VoidCat transcribes your voice input into text when you dictate tasks or messages."
+          with open(p, "wb") as f:
+              plistlib.dump(data, f)
+          PY
           npx cap sync ios
+      - name: Build unsigned iOS IPA (AltStore / Sideloadly / TrollStore)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/ios-unsigned \
+            MARKETING_VERSION="${VERSION}" \
+            CURRENT_PROJECT_VERSION=1 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p build/ipa/Payload release-ios
+          cp -r build/ios-unsigned/Build/Products/Release-iphoneos/App.app build/ipa/Payload/
+          (cd build/ipa && zip -r ../../release-ios/VoidCat-ios-unsigned.ipa Payload)
+          ls -lh release-ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoidCat-ios-unsigned
+          path: release-ios/VoidCat-ios-unsigned.ipa
 
   github-release:
     name: Publish GitHub Release (Tags Only)
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [web-pwa, android, desktop]
+    needs: [web-pwa, android, desktop, ios-unsigned]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      - name: List release assets
+        run: ls -lh artifacts
       - uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
+          body: |
+            ### Build Signing Status
+            - **Android (`.apk` / `.aab`):** Release-signed (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`, plus Play-ready `.aab`).
+            - **Windows (`x64` / `arm64` `.msi`, `.exe`):** Unsigned (Windows SmartScreen may show "Unknown publisher" — click *More info → Run anyway*).
+            - **Linux (`x86_64` / `arm64` `.AppImage`, `.deb`, `.rpm`):** Standard open packages.
+            - **macOS (`arm64` / `x64` `.dmg`):** **Unsigned / Not notarized** (on first launch: right-click → *Open*, or run `xattr -cr /Applications/VoidCat.app`).
+            - **iOS (`VoidCat-ios-unsigned.ipa`):** **Unsigned** (cannot install directly from Safari; sideload using AltStore, Sideloadly, TrollStore, or your own Xcode signing).
+            - **Web / PWA (`VoidCat-web-pwa.zip`):** Ready for Cloudflare Workers Static Assets / static hosting.
           files: artifacts/*

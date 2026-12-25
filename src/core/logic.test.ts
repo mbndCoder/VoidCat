@@ -5441,8 +5441,13 @@ test('multi-platform config invariants: Tauri 2.0 detection/CSP, Cloudflare head
   assert.ok(fs.existsSync(path.resolve('src-tauri/icons/icon.ico')));
   assert.ok(fs.existsSync(path.resolve('src-tauri/icons/icon.icns')));
 
-  assert.ok(fs.readFileSync(path.resolve('public/_redirects'), 'utf8').includes('/index.html  200'));
+  assert.ok(!fs.existsSync(path.resolve('public/_redirects')), 'public/_redirects loop rule must be removed for Cloudflare Workers Assets');
+  const wranglerConf = fs.readFileSync(path.resolve('wrangler.jsonc'), 'utf8');
+  assert.ok(wranglerConf.includes('"single-page-application"'), 'wrangler.jsonc must enable SPA asset handling');
   assert.ok(fs.readFileSync(path.resolve('public/_headers'), 'utf8').includes('microphone=(self)'));
+
+  const releaseYml = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
+  assert.ok(releaseYml.includes('VoidCat-ios-unsigned.ipa'), 'release.yml must build unsigned iOS IPA');
 
   const patchScript = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
   for (const needle of ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'universalApk = true', 'ic_stat_voidcat.xml', 'disableAbiSplits', 'buildTypes\\s*\\{\\s*release\\s*\\{']) {
