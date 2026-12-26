@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "Primero ingresa un ID de modelo y vuelve a probar.",
   "tutorial.optionalCoffeeNote": "Una última nota: esto es totalmente opcional. Cuando te apetezca, puedes invitarme a un café desde Ajustes.",
-  "settings.freeApiKeyHelp": "¿No tienes clave API? Guía gratuita →"
+  "settings.freeApiKeyHelp": "¿No tienes clave API? Guía gratuita →",
+  "settings.confirmPassPlaceholder": "Confirmar código...",
+  "settings.passMismatch": "Los códigos no coinciden.",
+  "settings.passMinLen": "Usa al menos 4 caracteres.",
+  "settings.lockActiveBadge": "Bloqueo activo",
+  "settings.changeLockBtn": "Actualizar código",
+  "settings.uiScaleLabel": "Tamaño de texto",
+  "settings.uiScaleNormal": "Normal",
+  "settings.uiScaleLarge": "Grande",
+  "settings.uiScaleXLarge": "Extra grande",
+  "settings.biometricActiveBadge": "Biometría activa"
 }

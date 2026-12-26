@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "Önce bir model kimliği gir, sonra tekrar test et.",
   "tutorial.optionalCoffeeNote": "Son bir not: bu tamamen isteğe bağlı. Ne zaman istersen Ayarlar’dan bana bir kahve ısmarlayabilirsin.",
-  "settings.freeApiKeyHelp": "API anahtarın yok mu? Ücretsiz rehber →"
+  "settings.freeApiKeyHelp": "API anahtarın yok mu? Ücretsiz rehber →",
+  "settings.confirmPassPlaceholder": "Parolayı doğrula...",
+  "settings.passMismatch": "Parolalar eşleşmiyor.",
+  "settings.passMinLen": "En az 4 karakter girin.",
+  "settings.lockActiveBadge": "Kilit Etkin",
+  "settings.changeLockBtn": "Parolayı Güncelle",
+  "settings.uiScaleLabel": "Metin Boyutu",
+  "settings.uiScaleNormal": "Normal",
+  "settings.uiScaleLarge": "Büyük",
+  "settings.uiScaleXLarge": "Çok Büyük",
+  "settings.biometricActiveBadge": "Biyometrik Kilit Etkin"
 }

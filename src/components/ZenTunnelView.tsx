@@ -405,19 +405,28 @@ export const ZenTunnelView: React.FC = () => {
     if (!pointerStart.current) return;
     const dx = e.clientX - pointerStart.current.x;
     const dy = e.clientY - pointerStart.current.y;
+    const dt = Math.max(16, Date.now() - pointerStart.current.time);
+    const vx = dx / dt;
+    const vy = dy / dt;
     const didMove = movedRef.current;
     resetPointerDrag(e);
 
-    const THRESHOLD = 80;
-    if (dx > THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
+    const swipeRight =
+      Math.abs(dx) > Math.abs(dy) && (dx > 64 || (dx > 36 && vx > 0.42));
+    const swipeLeft =
+      Math.abs(dx) > Math.abs(dy) && (dx < -64 || (dx < -36 && vx < -0.42));
+    const swipeDown =
+      dy > Math.abs(dx) && (dy > 68 || (dy > 42 && vy > 0.45));
+
+    if (swipeRight) {
       await triggerAnimatedDone();
       return;
     }
-    if (dx < -THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
+    if (swipeLeft) {
       await triggerAnimatedVoid();
       return;
     }
-    if (dy > THRESHOLD && dy > Math.abs(dx)) {
+    if (swipeDown) {
       await triggerAnimatedShred();
       return;
     }
@@ -758,16 +767,17 @@ export const ZenTunnelView: React.FC = () => {
                 onPointerCancel={(e) => resetPointerDrag(e)}
                 style={{
                   touchAction: editingCard ? 'auto' : 'none',
+                  willChange: dragging ? 'transform' : undefined,
                   transform:
                     exitAnim === null && !redlineSpitback && !editingCard
-                      ? `translate3d(${dragOffset.x * 0.48}px, ${dragOffset.y * 0.38}px, 0) rotate(${dragOffset.x * 0.015}deg)`
+                      ? `translate3d(${dragOffset.x * 0.9}px, ${dragOffset.y * 0.72}px, 0) rotate(${dragOffset.x * 0.025}deg)`
                       : undefined,
                   transition: dragging
                     ? 'none'
-                    : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 150ms ease, background-color 150ms ease',
+                    : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background-color 160ms ease',
                 }}
-                className={`relative w-full select-none cursor-pointer rounded-3xl border p-7 sm:p-9 bg-[var(--vc-surface)] ${
-                  exitAnim === null && !redlineSpitback ? 'vc-card-enter' : ''
+                className={`relative w-full select-none cursor-pointer rounded-3xl border p-6 sm:p-9 bg-[var(--vc-surface)] ${
+                  exitAnim === null && !redlineSpitback && !dragging ? 'vc-card-enter' : ''
                 } ${redlineSpitback ? 'vc-card-spitback border-[var(--vc-redline)]' : ''} ${
                   exitAnim === 'done'
                     ? 'vc-card-done-seal border-[var(--vc-done)] bg-[var(--vc-done-subtle)]'
@@ -854,7 +864,7 @@ export const ZenTunnelView: React.FC = () => {
                       }}
                       aria-label={translate(lang, 'catPopup.quickEdit')}
                       title={translate(lang, 'catPopup.quickEdit')}
-                      className="min-h-[36px] min-w-[36px] -m-1.5 flex items-center justify-center rounded-lg text-[var(--vc-text-faint)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-bg)] transition-colors"
+                      className="min-h-[44px] min-w-[44px] -m-2 flex items-center justify-center rounded-xl text-[var(--vc-text-faint)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-bg)] transition-colors"
                     >
                       {editingCard ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
                     </button>
@@ -964,7 +974,7 @@ export const ZenTunnelView: React.FC = () => {
                   <div
                     dir="ltr"
                     data-testid="card-action-row"
-                    className="mt-7 pt-4 border-t border-[var(--vc-border)] flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2"
+                    className="mt-7 pt-4 border-t border-[var(--vc-border)] flex flex-nowrap items-center justify-between gap-1 sm:gap-2"
                   >
                     <button
                       type="button"
@@ -974,7 +984,7 @@ export const ZenTunnelView: React.FC = () => {
                         void triggerAnimatedVoid();
                       }}
                       aria-label={translate(lang, 'hud.void')}
-                      className="min-h-[40px] px-2 sm:px-3 rounded-lg text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:bg-[var(--vc-bg)] flex items-center gap-1 sm:gap-1.5 transition-colors max-w-full"
+                      className="min-h-[46px] min-w-0 px-2 sm:px-3 rounded-xl text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:bg-[var(--vc-bg)] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap"
                     >
                       <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                       <span dir="auto" className="truncate">{translate(lang, 'hud.void')}</span>
@@ -988,7 +998,7 @@ export const ZenTunnelView: React.FC = () => {
                         void triggerAnimatedShred();
                       }}
                       aria-label={translate(lang, 'hud.shred')}
-                      className="min-h-[40px] px-2 sm:px-3 rounded-lg text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] hover:bg-[var(--vc-bg)] flex items-center gap-1 sm:gap-1.5 transition-colors max-w-full"
+                      className="min-h-[46px] min-w-0 px-2 sm:px-3 rounded-xl text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] hover:bg-[var(--vc-bg)] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap"
                     >
                       <ArrowDown className="w-3.5 h-3.5 shrink-0" />
                       <span dir="auto" className="truncate">{translate(lang, 'hud.shred')}</span>
@@ -1002,7 +1012,7 @@ export const ZenTunnelView: React.FC = () => {
                         void triggerAnimatedDone();
                       }}
                       aria-label={translate(lang, 'hud.done')}
-                      className="min-h-[40px] px-2 sm:px-3 rounded-lg text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-done)] hover:bg-[var(--vc-bg)] flex items-center gap-1 sm:gap-1.5 transition-colors max-w-full"
+                      className="min-h-[46px] min-w-0 px-2 sm:px-3 rounded-xl text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-done)] hover:bg-[var(--vc-bg)] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap"
                     >
                       <span dir="auto" className="truncate">{translate(lang, 'hud.done')}</span>
                       <ArrowRight className="w-3.5 h-3.5 shrink-0" />

@@ -4335,6 +4335,8 @@ export function filterHallucinatedSuggestedActions(params: {
   mutations?: AITaskMutation[];
   hasActiveTaskAfterMutations: boolean;
   isActiveCriticalAfterMutations: boolean;
+  verifiedDeepWorkMinutes?: number;
+  rootDoneCount?: number;
 }): import('../types/voidcat').SuggestedVoidAction[] {
   const {
     actions,
@@ -4343,6 +4345,8 @@ export function filterHallucinatedSuggestedActions(params: {
     mutations = [],
     hasActiveTaskAfterMutations,
     isActiveCriticalAfterMutations,
+    verifiedDeepWorkMinutes,
+    rootDoneCount,
   } = params;
   if (!Array.isArray(actions) || actions.length === 0) return [];
 
@@ -4409,11 +4413,20 @@ export function filterHallucinatedSuggestedActions(params: {
       continue;
     }
 
-    // 3. Never suggest rest out of nowhere right after a task deletion/deferral unless user explicitly mentioned rest/fatigue
+    // 3. Never suggest rest out of nowhere right after a task deletion/deferral OR on zero real work (e.g. headache complaint) unless user explicitly asked for rest
     if (
       (action.kind === 'start_rest' || action.kind === 'harm_reduction_break') &&
       (userAskedDelete || mutatedDeferOrSchedule) &&
       !userAskedRest
+    ) {
+      continue;
+    }
+    if (
+      action.kind === 'start_rest' &&
+      !userAskedRest &&
+      typeof verifiedDeepWorkMinutes === 'number' &&
+      verifiedDeepWorkMinutes < 15 &&
+      (rootDoneCount ?? 0) === 0
     ) {
       continue;
     }
@@ -4750,6 +4763,63 @@ export function computeSessionChatLoopSignal(params: {
       rootDoneCount === 0 &&
       !params.hasActiveWorkTimer,
   };
+}
+
+/**
+ * Prevents internal status words ("void", "voided") from leaking into non-English user dialogue.
+ * Leaves brand name "VoidCat" and standalone English prose untouched.
+ */
+export function sanitizeLeakedVoidTerms(text: string, lang: string): string {
+  if (!text) return text;
+  const base = (lang || 'en').toLowerCase().split('-')[0];
+  if (base === 'en') return text;
+  if (base === 'fa') {
+    return text
+      .replace(/\bvoided\b/gi, 'حذف‌شده')
+      .replace(/\bvoid\s*شده(?:‌اند|اند| است| بود)?/gi, (m) =>
+        m.replace(/\bvoid\s*/i, 'حذف ')
+      )
+      .replace(/\bvoid\s*کرد[ین]/gi, (m) => m.replace(/\bvoid\s*/i, 'حذف '))
+      .replace(/\bvoid\s*می[\u200c ]?کن[یمد]/gi, (m) => m.replace(/\bvoid\s*/i, 'حذف '));
+  }
+  if (base === 'ar') {
+    return text
+      .replace(/\bvoided\b/gi, 'محذوف')
+      .replace(/(^|\s)void(\s|$)/gi, '$1حذف$2');
+  }
+  return text.replace(/\bvoided\b/gi, 'dropped');
+}
+
+/**
+ * Renames internal `voidedTitles` key to plain `droppedTitles` before sending telemetry to the LLM,
+ * eliminating the root cause of models parroting the English word "void" into localized replies.
+ */
+export function toPromptSafeTelemetry<T extends { voidedTitles?: string[] }>(
+  telemetry: T
+): Omit<T, 'voidedTitles'> & { droppedTitles: string[] } {
+  const { voidedTitles, ...rest } = telemetry;
+  return {
+    ...rest,
+    droppedTitles: Array.isArray(voidedTitles) ? voidedTitles : [],
+  };
+}
+
+/**
+ * Automatic local-calendar-day rollover check:
+ * Prevents users from staying stuck inside an old session for days/months with zero stars plotted
+ * when they forget to press Sleep / End Day. Waits at least 3 hours past session start AND never
+ * rolls over while a work timer is actively running.
+ */
+export function shouldAutoRolloverSession(params: {
+  sessionStartedAt: number | null | undefined;
+  hasRunningWorkTimer: boolean;
+  nowMs?: number;
+}): boolean {
+  if (!params.sessionStartedAt || !Number.isFinite(params.sessionStartedAt)) return false;
+  if (params.hasRunningWorkTimer) return false;
+  const now = params.nowMs ?? Date.now();
+  if (now - params.sessionStartedAt < 3 * 60 * 60 * 1000) return false;
+  return getLocalDateKey(params.sessionStartedAt) !== getLocalDateKey(now);
 }
 
 

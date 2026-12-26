@@ -8,14 +8,17 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Fingerprint,
   Monitor,
   Moon,
   Pencil,
   Play,
   RotateCcw,
   Shield,
+  ShieldCheck,
   Sun,
   Trash2,
+  Type,
   Upload,
   X,
 } from 'lucide-react';
@@ -40,6 +43,12 @@ import {
   sendTestSilentNotification,
   type VoidNotificationPermissionState,
 } from '../services/platformBridge';
+import {
+  checkBiometricAvailability,
+  enrollWebAuthnPasskey,
+  verifyNativeBiometric,
+  type BiometricAvailability,
+} from '../services/biometricService';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { NumericStepper } from './NumericStepper';
 import { ErrorActionBanner } from './ErrorActionBanner';
@@ -153,6 +162,10 @@ export const SettingsModal: React.FC = () => {
 
   // Appearance, Notifications & Privacy Lock states
   const [passInput, setPassInput] = useState('');
+  const [passConfirmInput, setPassConfirmInput] = useState('');
+  const [passError, setPassError] = useState<string | null>(null);
+  const [passSavedFeedback, setPassSavedFeedback] = useState(false);
+  const [bioAvail, setBioAvail] = useState<BiometricAvailability | null>(null);
   const [biometricStatus, setBiometricStatus] = useState<string | null>(null);
   const [notifStatus, setNotifStatus] = useState<string | null>(null);
   const [notifPermState, setNotifPermState] = useState<VoidNotificationPermissionState | null>(null);
@@ -235,6 +248,10 @@ export const SettingsModal: React.FC = () => {
       setNotifPermState(null);
       setShowApiKey(false);
       setHighlightedTarget(null);
+      setPassInput('');
+      setPassConfirmInput('');
+      setPassError(null);
+      setPassSavedFeedback(false);
       return;
     }
 
@@ -242,6 +259,7 @@ export const SettingsModal: React.FC = () => {
       previousFocusRef.current = document.activeElement;
     }
     setTab(settingsInitialTab);
+    void checkBiometricAvailability().then(setBioAvail).catch(() => setBioAvail({ available: false, backend: 'none' }));
     if (settingsFocusTarget) {
       focusSettingsField(settingsFocusTarget);
       clearSettingsFocusTarget();
@@ -391,48 +409,53 @@ export const SettingsModal: React.FC = () => {
   };
 
   const handleSetPasscode = async () => {
-    if (!passInput.trim()) return;
-    const hashed = await hashPasscode(passInput);
+    const clean = passInput.trim();
+    const confirm = passConfirmInput.trim();
+    setPassError(null);
+    setPassSavedFeedback(false);
+    if (clean.length < 4) {
+      setPassError(translate(lang, 'settings.passMinLen'));
+      return;
+    }
+    if (clean !== confirm) {
+      setPassError(translate(lang, 'settings.passMismatch'));
+      return;
+    }
+    const hashed = await hashPasscode(clean);
     await updateSettings({ privacyLockEnabled: true, passcodeHash: hashed });
     setPassInput('');
+    setPassConfirmInput('');
+    setPassSavedFeedback(true);
+    setTimeout(() => setPassSavedFeedback(false), 2600);
   };
 
   const handleSetupBiometrics = async () => {
     setBiometricStatus(null);
-    if (typeof window === 'undefined' || !navigator.credentials?.create) {
+    const avail = bioAvail ?? (await checkBiometricAvailability());
+    setBioAvail(avail);
+    if (!avail.available || avail.backend === 'none') {
       setBiometricStatus(translate(lang, 'lock.biometricUnavailable'));
       return;
     }
-    try {
-      const challenge = new Uint8Array(32);
-      const userId = new Uint8Array(16);
-      crypto.getRandomValues(challenge);
-      crypto.getRandomValues(userId);
-      const cred = (await navigator.credentials.create({
-        publicKey: {
-          challenge,
-          rp: { name: 'VoidCat' },
-          user: { id: userId, name: 'voidcat-local', displayName: 'VoidCat' },
-          pubKeyCredParams: [{ alg: -7, type: 'public-key' }],
-          authenticatorSelection: {
-            authenticatorAttachment: 'platform',
-            userVerification: 'preferred',
-          },
-          timeout: 45_000,
-        },
-      })) as PublicKeyCredential | null;
-      if (cred?.rawId) {
-        const bytes = new Uint8Array(cred.rawId);
-        let binary = '';
-        bytes.forEach((b) => {
-          binary += String.fromCharCode(b);
-        });
-        await updateSettings({ webAuthnCredentialId: btoa(binary) });
+    if (avail.backend === 'native') {
+      const ok = await verifyNativeBiometric(
+        'VoidCat',
+        translate(lang, 'lock.biometric'),
+        translate(lang, 'hud.cancel')
+      );
+      if (ok) {
+        await updateSettings({ nativeBiometricEnabled: true });
         setBiometricStatus(translate(lang, 'settings.biometricReady'));
       } else {
         setBiometricStatus(translate(lang, 'lock.biometricFailed'));
       }
-    } catch {
+      return;
+    }
+    const credId = await enrollWebAuthnPasskey();
+    if (credId) {
+      await updateSettings({ webAuthnCredentialId: credId });
+      setBiometricStatus(translate(lang, 'settings.biometricReady'));
+    } else {
       setBiometricStatus(translate(lang, 'lock.biometricFailed'));
     }
   };
@@ -550,10 +573,10 @@ export const SettingsModal: React.FC = () => {
               aria-selected={tab === item.id}
               data-testid={`settings-tab-${item.id}`}
               onClick={() => setTab(item.id)}
-              className={`min-h-[40px] px-2.5 rounded-lg text-xs text-center truncate transition-colors ${
+              className={`min-h-[44px] px-2.5 rounded-lg text-xs text-center truncate transition-all duration-150 ${
                 tab === item.id
-                  ? 'bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium border border-[var(--vc-amber)]'
-                  : 'text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] border border-transparent'
+                  ? 'bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium border border-[var(--vc-amber)]'
+                  : 'text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-bg)]/50 border border-transparent'
               }`}
             >
               {item.label}
@@ -562,7 +585,8 @@ export const SettingsModal: React.FC = () => {
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6 text-sm min-w-0">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-sm min-w-0">
+          <div key={tab} className="vc-tab-enter space-y-6">
           {/* TAB 1: AI Provider & Connection */}
           {tab === 'ai' && (
             <section className="space-y-4">
@@ -1441,6 +1465,46 @@ export const SettingsModal: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Text Size Scale (Normal / Large / XL) */}
+                <div>
+                  <span className="flex items-center gap-1.5 text-xs text-[var(--vc-text-muted)] mb-2">
+                    <Type className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{translate(lang, 'settings.uiScaleLabel')}</span>
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-label={translate(lang, 'settings.uiScaleLabel')}
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {(
+                      [
+                        { id: 'normal' as const, key: 'settings.uiScaleNormal', sample: 'text-xs' },
+                        { id: 'large' as const, key: 'settings.uiScaleLarge', sample: 'text-sm' },
+                        { id: 'xlarge' as const, key: 'settings.uiScaleXLarge', sample: 'text-base' },
+                      ]
+                    ).map(({ id, key, sample }) => {
+                      const active = (settings.uiScale ?? 'normal') === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          data-testid={`settings-uiscale-${id}`}
+                          onClick={() => void updateSettings({ uiScale: id })}
+                          className={`min-h-[46px] px-3 py-2 rounded-xl border flex items-center justify-center gap-1.5 transition-colors ${sample} ${
+                            active
+                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
+                              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
+                          }`}
+                        >
+                          <span>{translate(lang, key)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Custom Matte Language Dropdown with Country Flags */}
                 <div className="relative">
                   <span className="block text-xs text-[var(--vc-text-muted)] mb-1.5">
@@ -1520,73 +1584,165 @@ export const SettingsModal: React.FC = () => {
 
               {/* Privacy Lock */}
               <section className="space-y-3 pt-4 border-t border-[var(--vc-border)]">
-                <h3 className="text-xs font-medium text-[var(--vc-text-muted)]">
-                  {translate(lang, 'settings.privacyLock')}
-                </h3>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-medium text-[var(--vc-text-muted)]">
+                    {translate(lang, 'settings.privacyLock')}
+                  </h3>
+                  {settings.privacyLockEnabled && (
+                    <span
+                      data-testid="settings-lock-active-badge"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--vc-done)]/45 bg-[var(--vc-done)]/10 text-[11px] font-medium text-[var(--vc-done)]"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{translate(lang, 'settings.lockActiveBadge')}</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
                     type="password"
+                    inputMode="text"
+                    autoComplete="new-password"
                     value={passInput}
-                    aria-label={translate(lang, 'settings.privacyLock')}
-                    onChange={(e) => setPassInput(e.target.value)}
+                    data-testid="settings-pass-input"
+                    aria-label={translate(lang, 'settings.setPassPlaceholder')}
+                    onChange={(e) => {
+                      setPassInput(e.target.value);
+                      if (passError) setPassError(null);
+                    }}
                     placeholder={translate(lang, 'settings.setPassPlaceholder')}
-                    className="flex-1 min-w-[180px] min-h-[44px] px-3 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs"
+                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-sm text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]"
                   />
+                  <input
+                    type="password"
+                    inputMode="text"
+                    autoComplete="new-password"
+                    value={passConfirmInput}
+                    data-testid="settings-pass-confirm-input"
+                    aria-label={translate(lang, 'settings.confirmPassPlaceholder')}
+                    onChange={(e) => {
+                      setPassConfirmInput(e.target.value);
+                      if (passError) setPassError(null);
+                    }}
+                    placeholder={translate(lang, 'settings.confirmPassPlaceholder')}
+                    className="w-full min-h-[46px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-sm text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]"
+                  />
+                </div>
+
+                {passError && (
+                  <ErrorActionBanner
+                    message={passError}
+                    hideSettingsButton
+                    compact
+                    onDismiss={() => setPassError(null)}
+                    testId="settings-pass-error"
+                  />
+                )}
+
+                {passSavedFeedback && (
+                  <p
+                    data-testid="settings-pass-saved"
+                    className="text-xs text-[var(--vc-done)] flex items-center gap-1.5"
+                  >
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>{translate(lang, 'settings.lockActiveBadge')}</span>
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    data-testid="settings-save-pass-btn"
                     onClick={() => void handleSetPasscode()}
-                    className="vc-btn min-h-[44px] px-4 rounded-xl text-xs"
+                    className="vc-btn vc-btn-primary min-h-[46px] px-4 rounded-xl text-xs font-medium"
                   >
-                    {translate(lang, 'settings.enableLock')}
+                    {settings.privacyLockEnabled
+                      ? translate(lang, 'settings.changeLockBtn')
+                      : translate(lang, 'settings.enableLock')}
                   </button>
                   {settings.privacyLockEnabled && (
                     <button
                       type="button"
+                      data-testid="settings-disable-lock-btn"
                       onClick={() => {
                         setBiometricStatus(null);
+                        setPassError(null);
+                        setPassSavedFeedback(false);
+                        setPassInput('');
+                        setPassConfirmInput('');
                         void updateSettings({
                           privacyLockEnabled: false,
                           passcodeHash: null,
                           webAuthnCredentialId: null,
+                          nativeBiometricEnabled: false,
                         });
                       }}
-                      className="min-h-[44px] px-3 text-xs text-[var(--vc-redline)]"
+                      className="min-h-[46px] px-3.5 rounded-xl text-xs text-[var(--vc-redline)] hover:bg-[var(--vc-redline)]/10 transition-colors"
                     >
                       {translate(lang, 'settings.disableLock')}
                     </button>
                   )}
                 </div>
 
-                {settings.privacyLockEnabled &&
-                  typeof window !== 'undefined' &&
-                  'PublicKeyCredential' in window && (
-                    <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleSetupBiometrics()}
-                        className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs text-[var(--vc-text-muted)]"
-                      >
-                        {settings.webAuthnCredentialId
-                          ? translate(lang, 'settings.biometricReady')
-                          : translate(lang, 'settings.setupBiometric')}
-                      </button>
-                      {biometricStatus &&
-                        (biometricStatus === translate(lang, 'settings.biometricReady') ? (
-                          <p className="text-[11px] text-[var(--vc-done)] leading-5">
-                            {biometricStatus}
-                          </p>
-                        ) : (
-                          <ErrorActionBanner
-                            message={biometricStatus}
-                            hideSettingsButton
-                            compact
-                            onRetry={() => void handleSetupBiometrics()}
-                            onDismiss={() => setBiometricStatus(null)}
-                            testId="settings-biometric-error"
-                          />
-                        ))}
-                    </div>
-                  )}
+                {settings.privacyLockEnabled && bioAvail && (
+                  <div className="space-y-2 pt-1">
+                    {bioAvail.available ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          data-testid="settings-biometric-btn"
+                          onClick={() => void handleSetupBiometrics()}
+                          className="vc-btn min-h-[44px] px-3.5 rounded-xl text-xs text-[var(--vc-text)] flex items-center gap-2"
+                        >
+                          <Fingerprint className="w-4 h-4 text-[var(--vc-amber)] shrink-0" />
+                          <span>
+                            {(bioAvail.backend === 'native' && settings.nativeBiometricEnabled) ||
+                            (bioAvail.backend === 'webauthn' && settings.webAuthnCredentialId)
+                              ? translate(lang, 'settings.biometricActiveBadge')
+                              : translate(lang, 'settings.biometricSetup')}
+                          </span>
+                        </button>
+                        {((bioAvail.backend === 'native' && settings.nativeBiometricEnabled) ||
+                          (bioAvail.backend === 'webauthn' && settings.webAuthnCredentialId)) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBiometricStatus(null);
+                              void updateSettings({
+                                nativeBiometricEnabled: false,
+                                webAuthnCredentialId: null,
+                              });
+                            }}
+                            className="min-h-[44px] px-3 text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)]"
+                          >
+                            {translate(lang, 'hud.delete')}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+                        {translate(lang, 'lock.biometricUnavailable')}
+                      </p>
+                    )}
+
+                    {biometricStatus &&
+                      (biometricStatus === translate(lang, 'settings.biometricReady') ? (
+                        <p className="text-[11px] text-[var(--vc-done)] leading-5">
+                          {biometricStatus}
+                        </p>
+                      ) : (
+                        <ErrorActionBanner
+                          message={biometricStatus}
+                          hideSettingsButton
+                          compact
+                          onRetry={() => void handleSetupBiometrics()}
+                          onDismiss={() => setBiometricStatus(null)}
+                          testId="settings-biometric-error"
+                        />
+                      ))}
+                  </div>
+                )}
               </section>
 
               {/* App Usage Guide, Privacy, GitHub, Coffee & PWA Install */}
@@ -1699,6 +1855,7 @@ export const SettingsModal: React.FC = () => {
               )}
             </>
           )}
+          </div>
         </div>
       </div>
     </div>

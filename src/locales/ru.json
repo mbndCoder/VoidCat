@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "Сначала укажи ID модели, затем повтори тест.",
   "tutorial.optionalCoffeeNote": "И напоследок: это полностью необязательно. Если когда-нибудь будет настроение, можно угостить меня кофе в настройках.",
-  "settings.freeApiKeyHelp": "Нет API-ключа? Бесплатная инструкция →"
+  "settings.freeApiKeyHelp": "Нет API-ключа? Бесплатная инструкция →",
+  "settings.confirmPassPlaceholder": "Повторите код...",
+  "settings.passMismatch": "Коды не совпадают.",
+  "settings.passMinLen": "Минимум 4 символа.",
+  "settings.lockActiveBadge": "Блокировка активна",
+  "settings.changeLockBtn": "Изменить код",
+  "settings.uiScaleLabel": "Размер текста",
+  "settings.uiScaleNormal": "Обычный",
+  "settings.uiScaleLarge": "Крупный",
+  "settings.uiScaleXLarge": "Очень крупный",
+  "settings.biometricActiveBadge": "Биометрия активна"
 }

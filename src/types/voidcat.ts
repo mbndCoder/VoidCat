@@ -124,6 +124,8 @@ export interface AppSettings {
   privacyLockEnabled: boolean;
   passcodeHash: string | null;
   webAuthnCredentialId: string | null;
+  nativeBiometricEnabled?: boolean;
+  uiScale?: 'normal' | 'large' | 'xlarge';
   storagePersisted: boolean;
   onboardingCompleted: boolean;
   lastStagnationCheckAt: number;

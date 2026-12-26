@@ -488,9 +488,9 @@ class TinyAsrRuntime implements SttProvider {
     if (this.pendingInit) return this.pendingInit;
 
     this.pendingInit = (async () => {
-      const wasm =
-        (await getCachedBuffer(TINYASR_WASM_RELAXED)) ??
-        (await getCachedBuffer(TINYASR_WASM_PLAIN));
+      const wasmRelaxed = await getCachedBuffer(TINYASR_WASM_RELAXED);
+      const wasmPlain = await getCachedBuffer(TINYASR_WASM_PLAIN);
+      const wasm = wasmRelaxed ?? wasmPlain;
       const vadGz = await getCachedBuffer(TINYASR_VAD_FILE);
       if (!wasm || !vadGz) {
         throw new Error('TINYASR_NOT_DOWNLOADED');
@@ -499,23 +499,72 @@ class TinyAsrRuntime implements SttProvider {
       const paraGz = await getCachedBuffer(TINYASR_PARA_FILE);
       const para = paraGz ? await gunzipIfNeeded(paraGz) : null;
 
-      const worker = new Worker(new URL('./tinyAsrWorker.ts', import.meta.url), {
-        type: 'module',
-      });
-      this.worker = worker;
-      worker.onmessage = (ev) => this.handleWorkerMessage(ev.data);
-      worker.onerror = (ev) => {
-        const err = new Error(ev.message || 'tinyasr worker crashed');
-        this.waitReady?.reject(err);
-        this.waitReady = null;
+      const bootWorker = async (wasmBuf: ArrayBuffer, vadBuf: ArrayBuffer, paraBuf: ArrayBuffer | null) => {
+        if (this.worker) {
+          try {
+            this.worker.terminate();
+          } catch {
+            // ignore
+          }
+          this.worker = null;
+        }
+        const worker = new Worker(new URL('./tinyAsrWorker.ts', import.meta.url), {
+          type: 'module',
+        });
+        this.worker = worker;
+        worker.onmessage = (ev) => this.handleWorkerMessage(ev.data);
+        worker.onerror = (ev) => {
+          const err = new Error(ev.message || 'tinyasr worker crashed');
+          this.waitReady?.reject(err);
+          this.waitReady = null;
+        };
+
+        await new Promise<void>((resolve, reject) => {
+          const timeoutId = setTimeout(() => {
+            if (this.waitReady) {
+              this.waitReady = null;
+              reject(new Error('TINYASR_INIT_TIMEOUT'));
+            }
+          }, 15_000);
+          this.waitReady = {
+            resolve: () => {
+              clearTimeout(timeoutId);
+              resolve();
+            },
+            reject: (e) => {
+              clearTimeout(timeoutId);
+              reject(e);
+            },
+          };
+          const transfer: Transferable[] = [wasmBuf, vadBuf];
+          if (paraBuf) transfer.push(paraBuf);
+          worker.postMessage({ type: 'init', wasm: wasmBuf, vad: vadBuf, para: paraBuf }, transfer);
+        });
       };
 
-      await new Promise<void>((resolve, reject) => {
-        this.waitReady = { resolve, reject };
-        const transfer: Transferable[] = [wasm, vad];
-        if (para) transfer.push(para);
-        worker.postMessage({ type: 'init', wasm, vad, para }, transfer);
-      });
+      try {
+        await bootWorker(wasm.slice(0), vad.slice(0), para ? para.slice(0) : null);
+      } catch (firstErr) {
+        // If relaxed-SIMD WASM passed validate() but crashed at runtime on mobile WebView, retry plain WASM
+        if (wasmRelaxed) {
+          let fallbackPlain = wasmPlain;
+          if (!fallbackPlain) {
+            const fetched = await fetchAssetWithProgress(
+              [`${TINYASR_GH_WEB_BASE}${TINYASR_WASM_PLAIN}`],
+              () => undefined
+            );
+            const cache = await caches.open(CACHE_NAME);
+            await putCachedBytes(cache, TINYASR_WASM_PLAIN, fetched.bytes, 'application/wasm');
+            await cache.delete(keyFor(TINYASR_WASM_RELAXED));
+            const plainCopy = new ArrayBuffer(fetched.bytes.byteLength);
+            new Uint8Array(plainCopy).set(fetched.bytes);
+            fallbackPlain = plainCopy;
+          }
+          await bootWorker(fallbackPlain.slice(0), vad.slice(0), para ? para.slice(0) : null);
+        } else {
+          throw firstErr;
+        }
+      }
     })();
 
     try {
@@ -589,14 +638,32 @@ class TinyAsrRuntime implements SttProvider {
   }
 
   private async openAudioPipeline(): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-      },
-      video: false,
-    });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        video: false,
+      });
+    } catch (firstErr) {
+      const name = firstErr instanceof Error ? firstErr.name : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        throw new Error('MIC_PERMISSION_DENIED');
+      }
+      // Mobile WebViews can reject strict audio constraints; retry default audio stream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (secondErr) {
+        const n2 = secondErr instanceof Error ? secondErr.name : '';
+        if (n2 === 'NotAllowedError' || n2 === 'PermissionDeniedError') {
+          throw new Error('MIC_PERMISSION_DENIED');
+        }
+        throw secondErr;
+      }
+    }
     if (!this.isListening) {
       stream.getTracks().forEach((t) => t.stop());
       return;
@@ -735,6 +802,18 @@ class TinyAsrRuntime implements SttProvider {
             isFa
               ? 'بسته صوتی آفلاین هنوز دانلود نشده است. از تنظیمات دانلودش کنید.'
               : 'Offline voice pack is not downloaded yet. Download it in Settings.'
+          );
+        } else if (msg === 'MIC_PERMISSION_DENIED') {
+          opts.onError(
+            isFa
+              ? 'دسترسی میکروفون داده نشده. از تنظیمات گوشی/مرورگر اجازه میکروفون را برای VoidCat روشن کن.'
+              : 'Microphone permission denied. Enable microphone access for VoidCat in device/browser settings.'
+          );
+        } else if (msg === 'TINYASR_INIT_TIMEOUT') {
+          opts.onError(
+            isFa
+              ? 'راه‌اندازی موتور صوتی آفلاین زمان برد و متوقف شد. دوباره بزن یا بسته را از تنظیمات حذف و مجدد دانلود کن.'
+              : 'Offline voice engine timed out starting. Try again or re-download the pack in Settings.'
           );
         } else {
           opts.onError(isFa ? `خطای افزونه صوتی آفلاین: ${msg}` : `Offline voice error: ${msg}`);

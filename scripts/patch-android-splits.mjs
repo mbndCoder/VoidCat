@@ -22,6 +22,9 @@ const requiredPermissions = [
   'android.permission.SCHEDULE_EXACT_ALARM',
   'android.permission.RECEIVE_BOOT_COMPLETED',
   'android.permission.WAKE_LOCK',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+  'android.permission.USE_BIOMETRIC',
 ];
 for (const perm of requiredPermissions) {
   if (!manifest.includes(perm)) {
@@ -37,6 +40,33 @@ if (!manifest.includes('android:usesCleartextTraffic')) {
   manifest = manifest.replace(
     '<application',
     '<application\n        android:usesCleartextTraffic="true"'
+  );
+}
+
+// Keep keyboard resizing smooth (prevent cards jumping awkwardly behind soft keyboard)
+if (!manifest.includes('android:windowSoftInputMode')) {
+  manifest = manifest.replace(
+    'android:name=".MainActivity"',
+    'android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"'
+  );
+}
+
+// Register Android 14+ specialUse Foreground Service for active focus/rest timer keep-alive
+if (!manifest.includes('AndroidForegroundService')) {
+  manifest = manifest.replace(
+    '</application>',
+    `        <receiver
+            android:name="io.capawesome.capacitorjs.plugins.foregroundservice.NotificationActionBroadcastReceiver"
+            android:exported="false" />
+        <service
+            android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started focus timer and active break session keep-alive" />
+        </service>
+    </application>`
   );
 }
 fs.writeFileSync(manifestPath, manifest, 'utf8');
@@ -128,11 +158,11 @@ const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimal monochrome cat-head silhouette for Android status bar -->
+    <!-- Clean monochrome VoidCat silhouette: pointed ears, rounded cheeks, calm half-lidded eyes -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M4,4 L8.8,7.6 A8.2,7.2 0 0 1 15.2,7.6 L20,4 L19.4,12.2 A8.2,7.4 0 0 1 12,19.8 A8.2,7.4 0 0 1 4.6,12.2 Z M9,11.8 A1.3,1.3 0 1 0 9,14.4 A1.3,1.3 0 1 0 9,11.8 Z M15,11.8 A1.3,1.3 0 1 0 15,14.4 A1.3,1.3 0 1 0 15,11.8 Z"
-        android:fillType="evenOdd" />
+        android:fillType="evenOdd"
+        android:pathData="M3.5,3.5 L8.6,6.8 C9.7,6.3 10.8,6.0 12.0,6.0 C13.2,6.0 14.3,6.3 15.4,6.8 L20.5,3.5 C20.8,3.3 21.1,3.5 21.0,3.9 L19.8,11.8 C19.5,16.5 16.2,20.2 12.0,20.2 C7.8,20.2 4.5,16.5 4.2,11.8 L3.0,3.9 C2.9,3.5 3.2,3.3 3.5,3.5 Z M7.0,11.2 L10.6,11.2 C10.6,12.5 9.8,13.4 8.8,13.4 C7.8,13.4 7.0,12.5 7.0,11.2 Z M13.4,11.2 L17.0,11.2 C17.0,12.5 16.2,13.4 15.2,13.4 C14.2,13.4 13.4,12.5 13.4,11.2 Z" />
 </vector>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_voidcat.xml'), notifIconXml, 'utf8');

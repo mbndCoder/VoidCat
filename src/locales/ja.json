@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "先にモデルIDを入力してから再テストしてください。",
   "tutorial.optionalCoffeeNote": "最後にひとつ：これは完全に任意です。気が向いたときに設定からコーヒーをおごってくれたら嬉しいです。",
-  "settings.freeApiKeyHelp": "APIキーがありませんか？無料取得ガイド →"
+  "settings.freeApiKeyHelp": "APIキーがありませんか？無料取得ガイド →",
+  "settings.confirmPassPlaceholder": "パスコードを再入力...",
+  "settings.passMismatch": "パスコードが一致しません。",
+  "settings.passMinLen": "4文字以上で入力してください。",
+  "settings.lockActiveBadge": "ロック有効",
+  "settings.changeLockBtn": "パスコードを変更",
+  "settings.uiScaleLabel": "文字サイズ",
+  "settings.uiScaleNormal": "標準",
+  "settings.uiScaleLarge": "大",
+  "settings.uiScaleXLarge": "特大",
+  "settings.biometricActiveBadge": "生体認証が有効"
 }

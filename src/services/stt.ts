@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import {
   computeVoiceLevelFromRms,
   decideSttReconnect,
@@ -526,8 +527,8 @@ class PatchedWebSpeechProvider implements SttProvider {
       if (err === 'not-allowed' || err === 'service-not-allowed') {
         opts.onError(
           isFa
-            ? 'دسترسی میکروفون داده نشد. از تنظیمات مرورگر اجازه میکروفون را فعال کنید.'
-            : 'Microphone permission was denied. Enable mic access in your browser settings.'
+            ? 'دسترسی میکروفون داده نشد. از تنظیمات گوشی/مرورگر اجازه میکروفون را برای VoidCat فعال کن.'
+            : 'Microphone permission was denied. Enable mic access for VoidCat in device/browser settings.'
         );
         return;
       }
@@ -651,11 +652,19 @@ class PatchedWebSpeechProvider implements SttProvider {
   start(opts: SttSessionOptions): void {
     this.stop();
 
-    if (!this.isSupported()) {
+    const isNativeAndroid = (() => {
+      try {
+        return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+      } catch {
+        return false;
+      }
+    })();
+
+    if (!this.isSupported() || (isNativeAndroid && !getSpeechCtor())) {
       opts.onError(
         (opts.lang || '').toLowerCase().startsWith('fa')
-          ? 'مرورگر شما از تبدیل گفتار به متن پشتیبانی نمی‌کند. می‌تونی بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا دانلود کنی.'
-          : 'Voice dictation is not supported in this browser. You can download the offline voice pack (tinyasr) in Voice Settings.'
+          ? 'سرویس تبدیل گفتار مرورگر روی این گوشی فعال نیست. بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا دانلود کن تا آفلاین و بدون قطع‌شدن کار کنه.'
+          : 'Browser voice dictation is unavailable on this device. Download the offline voice pack (tinyasr) in Voice Settings for reliable hands-free capture.'
       );
       opts.onStateChange(false);
       return;

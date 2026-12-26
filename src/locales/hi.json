@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "पहले मॉडल आईडी दर्ज करें, फिर दोबारा टेस्ट करें।",
   "tutorial.optionalCoffeeNote": "एक आखिरी बात: यह पूरी तरह वैकल्पिक है। जब भी मन हो, आप सेटिंग्स से एक कॉफी गिफ्ट कर सकते हैं।",
-  "settings.freeApiKeyHelp": "API कुंजी नहीं है? निःशुल्क गाइड →"
+  "settings.freeApiKeyHelp": "API कुंजी नहीं है? निःशुल्क गाइड →",
+  "settings.confirmPassPlaceholder": "पासकोड की पुष्टि करें...",
+  "settings.passMismatch": "दोनों पासकोड मेल नहीं खाते।",
+  "settings.passMinLen": "कम से कम 4 अक्षर लिखें।",
+  "settings.lockActiveBadge": "लॉक सक्रिय है",
+  "settings.changeLockBtn": "पासकोड बदलें",
+  "settings.uiScaleLabel": "टेक्स्ट का आकार",
+  "settings.uiScaleNormal": "सामान्य",
+  "settings.uiScaleLarge": "बड़ा",
+  "settings.uiScaleXLarge": "बहुत बड़ा",
+  "settings.biometricActiveBadge": "बायोमेट्रिक सक्रिय है"
 }

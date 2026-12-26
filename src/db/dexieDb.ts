@@ -129,6 +129,8 @@ export function createDefaultSettings(): AppSettings {
     privacyLockEnabled: false,
     passcodeHash: null,
     webAuthnCredentialId: null,
+    nativeBiometricEnabled: false,
+    uiScale: 'normal',
     storagePersisted: false,
     onboardingCompleted: false,
     lastStagnationCheckAt: now,

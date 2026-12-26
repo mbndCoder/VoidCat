@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "أدخل اسم النموذج أولاً ثم أعد الاختبار.",
   "tutorial.optionalCoffeeNote": "ملاحظة أخيرة: الأمر اختياري تماماً. متى ما رغبت يمكنك دعوتي إلى قهوة من الإعدادات.",
-  "settings.freeApiKeyHelp": "لا تملك مفتاح API؟ دليل الحصول على مفتاح مجاني ←"
+  "settings.freeApiKeyHelp": "لا تملك مفتاح API؟ دليل الحصول على مفتاح مجاني ←",
+  "settings.confirmPassPlaceholder": "تأكيد رمز المرور...",
+  "settings.passMismatch": "الرمزان غير متطابقين.",
+  "settings.passMinLen": "استخدم ٤ أحرف على الأقل.",
+  "settings.lockActiveBadge": "القفل نشط",
+  "settings.changeLockBtn": "تحديث الرمز",
+  "settings.uiScaleLabel": "حجم النص",
+  "settings.uiScaleNormal": "عادي",
+  "settings.uiScaleLarge": "كبير",
+  "settings.uiScaleXLarge": "كبير جداً",
+  "settings.biometricActiveBadge": "الفتح بالبصمة نشط"
 }

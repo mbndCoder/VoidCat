@@ -1,4 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SplashScreen } from '@capacitor/splash-screen';
 import { useVoidCatStore } from './store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from './locales';
 import {
@@ -188,12 +190,13 @@ export default function App() {
     preloadVoidCatAvatars();
   }, [hydrate]);
 
-  // Apply Void / Clay / Auto theme & RTL/LTR direction on <html>
+  // Apply Void / Clay / Auto theme, text scale & RTL/LTR direction on <html>
   useEffect(() => {
     const root = document.documentElement;
     const dir = getDirectionForLanguage(settings.uiLanguage);
     root.lang = settings.uiLanguage;
     root.dir = dir;
+    root.dataset.uiScale = settings.uiScale ?? 'normal';
 
     const applyTheme = () => {
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -210,7 +213,19 @@ export default function App() {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', applyTheme);
     return () => mq.removeEventListener('change', applyTheme);
-  }, [settings.theme, settings.uiLanguage]);
+  }, [settings.theme, settings.uiLanguage, settings.uiScale]);
+
+  // Dismiss native splash cleanly once local DB hydration completes
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (Capacitor.isNativePlatform()) {
+        void SplashScreen.hide().catch(() => undefined);
+      }
+    } catch {
+      // ignore on web
+    }
+  }, [hydrated]);
 
   // Sync visual viewport height & top offset so mobile virtual keyboards never clip modals or input bars
   useEffect(() => {
@@ -270,7 +285,15 @@ export default function App() {
   }, [hydrated, checkDueScheduledTasks, currentStation, settings.uiLanguage]);
 
   if (!hydrated) {
-    return <div className="min-h-[100dvh] w-full bg-[var(--vc-bg)]" />;
+    return (
+      <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center gap-3 bg-[var(--vc-bg)] text-[var(--vc-text-muted)]">
+        <img
+          src="/cat/voidcat_icon_192.png"
+          alt="VoidCat"
+          className="w-16 h-16 rounded-2xl vc-breathe select-none"
+        />
+      </div>
+    );
   }
 
   return (

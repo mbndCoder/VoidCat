@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "یه قهوه مهمونم کن!",
   "settings.modelRequired": "اول نام مدل را وارد کن، بعد دوباره تست بزن.",
   "tutorial.optionalCoffeeNote": "یه نکته آخر: این بخش کاملاً اختیاریه؛ اگه هر وقت تو حالش بودی می‌تونی از تنظیمات یه قهوه مهمونم کنی.",
-  "settings.freeApiKeyHelp": "کلید API نداری؟ راهنمای دریافت کلید رایگان ←"
+  "settings.freeApiKeyHelp": "کلید API نداری؟ راهنمای دریافت کلید رایگان ←",
+  "settings.confirmPassPlaceholder": "تکرار رمز عبور...",
+  "settings.passMismatch": "دو رمز وارد شده یکسان نیستند.",
+  "settings.passMinLen": "رمز باید حداقل ۴ کاراکتر باشد.",
+  "settings.lockActiveBadge": "قفل فعال است",
+  "settings.changeLockBtn": "تغییر رمز",
+  "settings.uiScaleLabel": "اندازه متن",
+  "settings.uiScaleNormal": "معمولی",
+  "settings.uiScaleLarge": "بزرگ",
+  "settings.uiScaleXLarge": "خیلی بزرگ",
+  "settings.biometricActiveBadge": "ورود بیومتریک فعال است"
 }

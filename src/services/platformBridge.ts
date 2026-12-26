@@ -1,5 +1,57 @@
+import { Capacitor } from '@capacitor/core';
+import { ForegroundService } from '@capawesome-team/capacitor-android-foreground-service';
 import type { PlatformBridge } from '../types/voidcat';
 import { playVoidSoundCue } from './soundEffects';
+
+const FOREGROUND_NOTIF_ID = 7801;
+let foregroundServiceRunning = false;
+
+export async function startOrUpdateForegroundTimer(title: string, body: string): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+    await ForegroundService.createNotificationChannel({
+      id: 'voidcat_active_session',
+      name: 'VoidCat Active Timer',
+      description: 'Keeps active focus and break timers alive in the background',
+      importance: 2,
+    }).catch(() => undefined);
+
+    if (!foregroundServiceRunning) {
+      await ForegroundService.startForegroundService({
+        id: FOREGROUND_NOTIF_ID,
+        title,
+        body,
+        smallIcon: 'ic_stat_voidcat',
+        silent: true,
+        notificationChannelId: 'voidcat_active_session',
+      });
+      foregroundServiceRunning = true;
+    } else {
+      await ForegroundService.updateForegroundService({
+        id: FOREGROUND_NOTIF_ID,
+        title,
+        body,
+        smallIcon: 'ic_stat_voidcat',
+        silent: true,
+        notificationChannelId: 'voidcat_active_session',
+      });
+    }
+  } catch {
+    // non-Android or missing notification permission — fail quietly without breaking timer
+  }
+}
+
+export async function stopForegroundTimer(): Promise<void> {
+  if (typeof window === 'undefined' || !foregroundServiceRunning) return;
+  foregroundServiceRunning = false;
+  try {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+    await ForegroundService.stopForegroundService();
+  } catch {
+    // ignore
+  }
+}
 
 const STANDBY_STORAGE_KEY = 'voidcat_standby_ping_schedule_v1';
 const TASK_REMINDERS_STORAGE_KEY = 'voidcat_task_reminders_v1';
@@ -290,6 +342,7 @@ async function dispatchGentleNotification(
             title,
             body,
             channelId: 'voidcat_reminders',
+            smallIcon: 'ic_stat_voidcat',
             schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
           },
         ],
@@ -579,10 +632,12 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     armStandbyTimerFromStorage();
 
     // Also register with native Capacitor LocalNotifications if running as native mobile wrapper
+    // Always cancel previous ID first so reschedules never stack or fire at stale earlier times.
     const capNotif = getCapacitorLocalNotifications();
     if (capNotif) {
       try {
         await ensureAndroidNotificationChannel(capNotif);
+        await capNotif.cancel?.({ notifications: [{ id: 7701 }] }).catch(() => undefined);
         await capNotif.requestPermissions?.();
         await capNotif.schedule({
           notifications: [
@@ -591,6 +646,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
               title: 'VoidCat',
               body,
               channelId: 'voidcat_reminders',
+              smallIcon: 'ic_stat_voidcat',
               schedule: { at: new Date(safeTriggerAt), allowWhileIdle: true },
             },
           ],
@@ -667,6 +723,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     if (capNotif) {
       try {
         await ensureAndroidNotificationChannel(capNotif);
+        await capNotif.cancel?.({ notifications: [{ id: notifId }] }).catch(() => undefined);
         await capNotif.requestPermissions?.();
         await capNotif.schedule({
           notifications: [
@@ -675,6 +732,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
               title,
               body,
               channelId: 'voidcat_reminders',
+              smallIcon: 'ic_stat_voidcat',
               schedule: { at: new Date(triggerAtMs), allowWhileIdle: true },
             },
           ],
@@ -737,14 +795,17 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     if (capNotif) {
       try {
         await ensureAndroidNotificationChannel(capNotif);
+        const taskNotifId = stableTaskNotifId(taskId);
+        await capNotif.cancel?.({ notifications: [{ id: taskNotifId }] }).catch(() => undefined);
         await capNotif.requestPermissions?.();
         await capNotif.schedule({
           notifications: [
             {
-              id: stableTaskNotifId(taskId),
+              id: taskNotifId,
               title: title || 'VoidCat',
               body: cleanBody,
               channelId: 'voidcat_reminders',
+              smallIcon: 'ic_stat_voidcat',
               schedule: { at: new Date(safeTrigger), allowWhileIdle: true },
             },
           ],

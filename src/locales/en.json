@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "Enter a Model ID first, then test again.",
   "tutorial.optionalCoffeeNote": "One last note: this is completely optional. Whenever you feel like it, you can buy me a coffee from Settings.",
-  "settings.freeApiKeyHelp": "No API key? Free setup guide →"
+  "settings.freeApiKeyHelp": "No API key? Free setup guide →",
+  "settings.confirmPassPlaceholder": "Confirm passcode...",
+  "settings.passMismatch": "Passcodes do not match.",
+  "settings.passMinLen": "Use at least 4 characters.",
+  "settings.lockActiveBadge": "Lock Active",
+  "settings.changeLockBtn": "Update Passcode",
+  "settings.uiScaleLabel": "Text Size",
+  "settings.uiScaleNormal": "Normal",
+  "settings.uiScaleLarge": "Large",
+  "settings.uiScaleXLarge": "XL",
+  "settings.biometricActiveBadge": "Biometric Unlock Active"
 }

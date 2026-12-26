@@ -91,10 +91,12 @@ import {
   resolveSuggestedActionRoute,
   resolveWakeDestination,
   rollingMergeCompactedMemory,
+  sanitizeLeakedVoidTerms,
   sanitizeLocalizedNumericInput,
   sanitizeRawTaskMutations,
   scoreTaskForBattery,
   selectBacklogCandidatesForPrompt,
+  shouldAutoRolloverSession,
   shouldOfferPostTaskRest,
   shouldExecuteUndoFromDispatch,
   shouldRunWeeklyAutopsy,
@@ -104,6 +106,7 @@ import {
   stripInternalMemoryTags,
   supplementMissingBrainDumpTasks,
   syncDurableEntriesToCoreMemory,
+  toPromptSafeTelemetry,
   validateAndApplyTaskMutations,
   validateBackupPayload,
 } from './logic';
@@ -2563,9 +2566,14 @@ test('all default toggle checkboxes are OFF and notifications allow user/OS soun
     assert.ok(dexieSrc.includes(field), `Default setting must be OFF: ${field}`);
   }
 
-  // Notifications must NOT hardcode silent: true or sound: null so user can mute via OS/browser settings
-  assert.equal(bridgeSrc.includes('silent: true'), false, 'Notifications must not force silent: true');
-  assert.equal(bridgeSrc.includes('sound: null'), false, 'Capacitor notifications must not force sound: null');
+  // Regular notifications must NOT hardcode silent: true or sound: null so user can mute via OS/browser settings
+  // (The silent ongoing Android ForegroundService keep-alive notification is explicitly scoped out.)
+  const reminderBridgeSrc = bridgeSrc.replace(
+    /export async function startOrUpdateForegroundTimer[\s\S]*?export async function stopForegroundTimer/,
+    ''
+  );
+  assert.equal(reminderBridgeSrc.includes('silent: true'), false, 'Notifications must not force silent: true');
+  assert.equal(reminderBridgeSrc.includes('sound: null'), false, 'Capacitor notifications must not force sound: null');
   assert.ok(bridgeSrc.includes("'gentle_ping'"), 'Gentle non-stressful in-app chime fallback should be wired');
   assert.ok(soundSrc.includes("case 'gentle_ping':"), 'soundEffects.ts must define gentle_ping cue');
 });
@@ -5458,6 +5466,109 @@ test('multi-platform config invariants: Tauri 2.0 detection/CSP, Cloudflare head
     promptSrc.includes('HONEST UNCERTAINTY & NO LIVE WEB ACCESS'),
     'masterPrompt must explicitly forbid hallucinating live/unknown facts without web access'
   );
+});
+
+test('mobile hardening: void-leak sanitizer, telemetry rename, day rollover, headache non-rest rule, swipe animation, and Android assets', () => {
+  // 1. Leaked English "void" terms sanitized in non-English dialogues without touching brand name VoidCat
+  assert.equal(
+    sanitizeLeakedVoidTerms('فقط یه مورد کوچک void شده و VoidCat هنوز بازه.', 'fa'),
+    'فقط یه مورد کوچک حذف شده و VoidCat هنوز بازه.'
+  );
+  assert.equal(
+    sanitizeLeakedVoidTerms('مهمة تم voided اليوم', 'ar'),
+    'مهمة تم محذوف اليوم'
+  );
+  assert.equal(
+    sanitizeLeakedVoidTerms('One task was voided today.', 'en'),
+    'One task was voided today.'
+  );
+
+  // 2. Telemetry payload sent to LLM renames voidedTitles -> droppedTitles
+  const safeTel = toPromptSafeTelemetry({ rootDoneCount: 1, voidedTitles: ['Desk'] });
+  assert.deepEqual(safeTel, { rootDoneCount: 1, droppedTitles: ['Desk'] });
+  assert.equal('voidedTitles' in safeTel, false);
+
+  // 3. Automatic day rollover fires only on a newer local calendar day >=3h idle with no active timer
+  const yesterdayMorning = new Date(2026, 11, 25, 10, 0, 0).getTime();
+  const sameDayNight = new Date(2026, 11, 25, 22, 0, 0).getTime();
+  const nextDayTooSoon = new Date(2026, 11, 26, 0, 30, 0).getTime();
+  const lateYesterday = new Date(2026, 11, 25, 23, 0, 0).getTime();
+  const nextDayMorning = new Date(2026, 11, 26, 9, 0, 0).getTime();
+  assert.equal(
+    shouldAutoRolloverSession({ sessionStartedAt: yesterdayMorning, hasRunningWorkTimer: false, nowMs: sameDayNight }),
+    false
+  );
+  assert.equal(
+    shouldAutoRolloverSession({ sessionStartedAt: lateYesterday, hasRunningWorkTimer: false, nowMs: nextDayTooSoon }),
+    false
+  );
+  assert.equal(
+    shouldAutoRolloverSession({ sessionStartedAt: yesterdayMorning, hasRunningWorkTimer: true, nowMs: nextDayMorning }),
+    false
+  );
+  assert.equal(
+    shouldAutoRolloverSession({ sessionStartedAt: yesterdayMorning, hasRunningWorkTimer: false, nowMs: nextDayMorning }),
+    true
+  );
+
+  // 4. Master prompt guards against pushing rest on headache and removes today_voided_titles leak source
+  const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.ok(promptSrc.includes('I have a headache'));
+  assert.equal(promptSrc.includes('today_voided_titles'), false);
+
+  // 5. Card entrance CSS must NOT use forwards fill-mode (otherwise it overrides inline drag transform)
+  const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  const cardEnterBlock = cssSrc.match(/\.vc-card-enter\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.ok(cardEnterBlock.length > 0, '.vc-card-enter rule must exist');
+  assert.equal(/\bforwards\b/.test(cardEnterBlock), false, '.vc-card-enter must not lock transform with forwards');
+  assert.ok(cssSrc.includes("html[data-ui-scale='large']"));
+  assert.ok(cssSrc.includes("html[data-ui-scale='xlarge']"));
+
+  // 6. Android adaptive icon background matches dark VoidCat backdrop, and native patcher wires FGS + biometrics + resize
+  const icBg = fs.readFileSync(
+    path.resolve('src-tauri/icons/android/values/ic_launcher_background.xml'),
+    'utf8'
+  );
+  assert.ok(icBg.includes('#1E2228'));
+  assert.equal(icBg.toUpperCase().includes('#FFFFFF'), false);
+
+  const patchSrc = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
+  for (const needle of [
+    'FOREGROUND_SERVICE_SPECIAL_USE',
+    'USE_BIOMETRIC',
+    'adjustResize',
+    'AndroidForegroundService',
+  ]) {
+    assert.ok(patchSrc.includes(needle), `patch-android-splits.mjs missing ${needle}`);
+  }
+  const capConf = fs.readFileSync(path.resolve('capacitor.config.ts'), 'utf8');
+  assert.ok(capConf.includes('SplashScreen'));
+
+  // 7. Unsolicited start_rest chip is blocked when user reports headache with 0 work done,
+  //    but allowed when user explicitly asks for a break
+  const blockedRest = filterHallucinatedSuggestedActions({
+    actions: [{ id: 'r1', kind: 'start_rest', label: 'Break', duration_minutes: 10 }],
+    intent: 'chat_reply',
+    userMessage: 'سردرد دارم',
+    mutations: [],
+    hasActiveTaskAfterMutations: true,
+    isActiveCriticalAfterMutations: false,
+    verifiedDeepWorkMinutes: 0,
+    rootDoneCount: 0,
+  });
+  assert.equal(blockedRest.length, 0, 'unsolicited start_rest must be stripped on 0 work');
+
+  const explicitRest = filterHallucinatedSuggestedActions({
+    actions: [{ id: 'r2', kind: 'start_rest', label: 'Break', duration_minutes: 10 }],
+    intent: 'rest_request',
+    userMessage: 'میخوام ۱۰ دقیقه استراحت کنم',
+    mutations: [],
+    hasActiveTaskAfterMutations: true,
+    isActiveCriticalAfterMutations: false,
+    verifiedDeepWorkMinutes: 0,
+    rootDoneCount: 0,
+  });
+  assert.equal(explicitRest.length, 1, 'explicit rest request must keep start_rest chip');
 });
 
 

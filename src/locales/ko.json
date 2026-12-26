@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "먼저 모델 ID를 입력한 뒤 다시 테스트하세요.",
   "tutorial.optionalCoffeeNote": "마지막으로, 이것은 완전히 선택 사항입니다. 언제든 내킬 때 설정에서 커피 한 잔 사주실 수 있어요.",
-  "settings.freeApiKeyHelp": "API 키가 없나요? 무료 발급 가이드 →"
+  "settings.freeApiKeyHelp": "API 키가 없나요? 무료 발급 가이드 →",
+  "settings.confirmPassPlaceholder": "비밀번호 다시 입력...",
+  "settings.passMismatch": "비밀번호가 일치하지 않습니다.",
+  "settings.passMinLen": "4자 이상 입력해 주세요.",
+  "settings.lockActiveBadge": "잠금 활성화됨",
+  "settings.changeLockBtn": "비밀번호 변경",
+  "settings.uiScaleLabel": "글자 크기",
+  "settings.uiScaleNormal": "보통",
+  "settings.uiScaleLarge": "크게",
+  "settings.uiScaleXLarge": "아주 크게",
+  "settings.biometricActiveBadge": "생체 인증 활성화됨"
 }

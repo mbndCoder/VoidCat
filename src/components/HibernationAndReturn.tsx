@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Sparkles } from 'lucide-react';
+import { Fingerprint, Lock, Sparkles } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
 import { hashPasscode } from '../services/platformBridge';
+import {
+  isNativeMobilePlatform,
+  verifyNativeBiometric,
+  verifyWebAuthnPasskey,
+} from '../services/biometricService';
 import { resolveReturnGateDestination } from '../core/logic';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { BatteryGauge } from './BatteryGauge';
@@ -15,11 +20,15 @@ export const PrivacyLockView: React.FC = () => {
 
   const [input, setInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
 
-  const canUseBiometrics =
+  const canUseNativeBio = Boolean(settings.nativeBiometricEnabled) && isNativeMobilePlatform();
+  const canUseWebAuthn =
+    !canUseNativeBio &&
     Boolean(settings.webAuthnCredentialId) &&
     typeof window !== 'undefined' &&
     Boolean(navigator.credentials?.get);
+  const canUseBiometrics = canUseNativeBio || canUseWebAuthn;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,38 +42,50 @@ export const PrivacyLockView: React.FC = () => {
   };
 
   const handleBiometricUnlock = async () => {
-    if (!settings.webAuthnCredentialId || !navigator.credentials?.get) {
-      setErrorMsg(translate(lang, 'lock.biometricUnavailable'));
-      return;
-    }
+    if (biometricBusy) return;
+    setBiometricBusy(true);
+    setErrorMsg(null);
     try {
-      const rawId = Uint8Array.from(atob(settings.webAuthnCredentialId), (c) => c.charCodeAt(0));
-      const challenge = new Uint8Array(32);
-      crypto.getRandomValues(challenge);
-      const assertion = await navigator.credentials.get({
-        publicKey: {
-          challenge,
-          allowCredentials: [{ id: rawId, type: 'public-key' }],
-          userVerification: 'preferred',
-          timeout: 45_000,
-        },
-      });
-      if (assertion) {
-        setErrorMsg(null);
-        await unlockPrivacyLock();
-      } else {
+      if (canUseNativeBio) {
+        const ok = await verifyNativeBiometric(
+          translate(lang, 'lock.title'),
+          translate(lang, 'lock.biometric'),
+          translate(lang, 'hud.cancel')
+        );
+        if (ok) {
+          await unlockPrivacyLock();
+          return;
+        }
         setErrorMsg(translate(lang, 'lock.biometricFailed'));
+        return;
       }
-    } catch {
-      setErrorMsg(translate(lang, 'lock.biometricFailed'));
+      if (canUseWebAuthn && settings.webAuthnCredentialId) {
+        const ok = await verifyWebAuthnPasskey(settings.webAuthnCredentialId);
+        if (ok) {
+          await unlockPrivacyLock();
+          return;
+        }
+        setErrorMsg(translate(lang, 'lock.biometricFailed'));
+        return;
+      }
+      setErrorMsg(translate(lang, 'lock.biometricUnavailable'));
+    } finally {
+      setBiometricBusy(false);
     }
   };
+
+  // Gently auto-trigger native biometric prompt once when opening the lock screen on mobile
+  useEffect(() => {
+    if (canUseNativeBio) {
+      void handleBiometricUnlock();
+    }
+  }, []);
 
   return (
     <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-10">
       <div className="w-full max-w-sm flex flex-col items-center text-center">
         <VoidCatAvatar state="privacy_lock" size={140} className="mb-6" />
-        <div className="flex items-center gap-2 text-sm text-[var(--vc-text-muted)] mb-5">
+        <div className="flex items-center gap-2 text-base font-medium text-[var(--vc-text-muted)] mb-5">
           <Lock className="w-4 h-4" />
           <h1>{translate(lang, 'lock.title')}</h1>
         </div>
@@ -78,7 +99,7 @@ export const PrivacyLockView: React.FC = () => {
             }}
             placeholder={translate(lang, 'lock.placeholder')}
             aria-label={translate(lang, 'lock.title')}
-            className="w-full min-h-[48px] px-4 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] text-[var(--vc-text)] text-sm focus:outline-none focus:border-[var(--vc-amber)]"
+            className="w-full min-h-[50px] px-4 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] text-[var(--vc-text)] text-base focus:outline-none focus:border-[var(--vc-amber)]"
           />
           {errorMsg && (
             <ErrorActionBanner
@@ -94,17 +115,19 @@ export const PrivacyLockView: React.FC = () => {
           )}
           <button
             type="submit"
-            className="vc-btn w-full min-h-[48px] rounded-xl text-sm font-medium"
+            className="vc-btn vc-btn-primary w-full min-h-[50px] rounded-xl text-sm font-medium"
           >
             {translate(lang, 'lock.unlock')}
           </button>
           {canUseBiometrics && (
             <button
               type="button"
+              disabled={biometricBusy}
               onClick={() => void handleBiometricUnlock()}
-              className="vc-btn w-full min-h-[46px] rounded-xl text-xs text-[var(--vc-text-muted)]"
+              className="vc-btn w-full min-h-[48px] rounded-xl text-sm text-[var(--vc-text)] flex items-center justify-center gap-2"
             >
-              {translate(lang, 'lock.biometric')}
+              <Fingerprint className="w-4 h-4 text-[var(--vc-amber)]" />
+              <span>{translate(lang, 'lock.biometric')}</span>
             </button>
           )}
         </form>

@@ -571,5 +571,15 @@
   "settings.coffeeBtn": "Buy Me a Coffee",
   "settings.modelRequired": "请先填写模型 ID，然后再测试。",
   "tutorial.optionalCoffeeNote": "最后补充一句：这完全是自愿的，哪天心情好时可以在设置里请我喝杯咖啡。",
-  "settings.freeApiKeyHelp": "没有 API 密钥？免费获取指南 →"
+  "settings.freeApiKeyHelp": "没有 API 密钥？免费获取指南 →",
+  "settings.confirmPassPlaceholder": "确认密码...",
+  "settings.passMismatch": "两次输入的密码不一致。",
+  "settings.passMinLen": "请至少输入 4 个字符。",
+  "settings.lockActiveBadge": "锁定已启用",
+  "settings.changeLockBtn": "更新密码",
+  "settings.uiScaleLabel": "文字大小",
+  "settings.uiScaleNormal": "标准",
+  "settings.uiScaleLarge": "大",
+  "settings.uiScaleXLarge": "超大",
+  "settings.biometricActiveBadge": "生物识别已启用"
 }

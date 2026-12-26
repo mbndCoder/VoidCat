@@ -10,8 +10,15 @@ const config = {
   plugins: {
     LocalNotifications: {
       smallIcon: 'ic_stat_voidcat',
-      iconColor: '#D97706',
+      iconColor: '#E59A46',
       sound: undefined, // Strictly silent 12-18h standby ping
+    },
+    SplashScreen: {
+      launchShowDuration: 350,
+      launchAutoHide: true,
+      launchFadeOutDuration: 220,
+      backgroundColor: '#0D0C0B',
+      showSpinner: false,
     },
   },
 };
