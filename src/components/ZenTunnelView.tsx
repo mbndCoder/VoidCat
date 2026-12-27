@@ -30,7 +30,7 @@ import {
   isCriticalDescendant,
   resolveSafePomodoroBaselineMs,
 } from '../core/logic';
-import { platformBridge } from '../services/platformBridge';
+import { platformBridge, setImmersiveFullscreen } from '../services/platformBridge';
 import { playVoidSoundCue } from '../services/soundEffects';
 import { voiceStt } from '../services/stt';
 import { VoidCatAvatar } from './VoidCatAvatar';
@@ -142,59 +142,125 @@ export const ZenTunnelView: React.FC = () => {
       (!lastDialogueTaskId || lastDialogueTaskId === activeTask?.id)
   );
 
+  const resetPointerDrag = useCallback((e?: React.PointerEvent<HTMLDivElement>) => {
+    pointerStart.current = null;
+    movedRef.current = false;
+    setDragging(false);
+    setDragOffset({ x: 0, y: 0 });
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore if capture already released
+      }
+    }
+  }, []);
+
   useEffect(() => {
     setEditingCard(false);
     setCriticalRemoveOpen(false);
     setCriticalRemoveReason('');
-  }, [activeTask?.id]);
+    setExitAnim(null);
+    setRedlineSpitback(false);
+    setAwaitingAiTransition(false);
+    animBusyRef.current = false;
+    resetPointerDrag();
+  }, [activeTask?.id, resetPointerDrag]);
+
+  // Safety net: clear stuck touch drag whenever Android steals focus, blurs window, or backgrounds app
+  useEffect(() => {
+    const clearStuck = () => resetPointerDrag();
+    window.addEventListener('blur', clearStuck);
+    document.addEventListener('visibilitychange', clearStuck);
+    return () => {
+      window.removeEventListener('blur', clearStuck);
+      document.removeEventListener('visibilitychange', clearStuck);
+    };
+  }, [resetPointerDrag]);
+
+  // True immersive fullscreen in Stealth / Calm Mode (hides phone status + nav bars like a video player)
+  useEffect(() => {
+    const wantFullscreen =
+      stealth &&
+      (currentStation === 'zen_tunnel' || currentStation === 'rest_active') &&
+      !settingsOpen &&
+      !catPopupOpen &&
+      !privacyModalOpen &&
+      !skyOverlayOpen &&
+      !pendingTimerCheck;
+    void setImmersiveFullscreen(wantFullscreen);
+    return () => {
+      if (wantFullscreen) {
+        void setImmersiveFullscreen(false);
+      }
+    };
+  }, [
+    stealth,
+    currentStation,
+    settingsOpen,
+    catPopupOpen,
+    privacyModalOpen,
+    skyOverlayOpen,
+    pendingTimerCheck,
+  ]);
 
   const triggerAnimatedDone = useCallback(async () => {
     if (!activeTask || animBusyRef.current) return;
+    resetPointerDrag();
     animBusyRef.current = true;
     try {
       setExitAnim('done');
-      await new Promise((r) => setTimeout(r, 440));
+      await new Promise((r) => setTimeout(r, 420));
       setExitAnim(null);
       setAwaitingAiTransition(true);
       await swipeRightDone();
     } finally {
       setAwaitingAiTransition(false);
       setExitAnim(null);
+      resetPointerDrag();
       animBusyRef.current = false;
     }
-  }, [activeTask, swipeRightDone]);
+  }, [activeTask, swipeRightDone, resetPointerDrag]);
 
   const triggerAnimatedVoid = useCallback(async () => {
     if (!activeTask || animBusyRef.current) return;
+    resetPointerDrag();
     if (isCriticalDescendant(activeTask, tasks)) {
       animBusyRef.current = true;
-      const res = await swipeLeftVoid();
-      if (res === 'redline_blocked') {
-        setRedlineSpitback(true);
-        await new Promise((r) => setTimeout(r, 740));
-        setRedlineSpitback(false);
+      try {
+        const res = await swipeLeftVoid();
+        if (res === 'redline_blocked') {
+          setRedlineSpitback(true);
+          await new Promise((r) => setTimeout(r, 720));
+          setRedlineSpitback(false);
+        }
+      } finally {
+        resetPointerDrag();
+        animBusyRef.current = false;
       }
-      animBusyRef.current = false;
       return;
     }
     animBusyRef.current = true;
     try {
       setExitAnim('void');
-      await new Promise((r) => setTimeout(r, 470));
+      await new Promise((r) => setTimeout(r, 450));
       await swipeLeftVoid();
     } finally {
       setExitAnim(null);
+      resetPointerDrag();
       animBusyRef.current = false;
     }
-  }, [activeTask, tasks, swipeLeftVoid]);
+  }, [activeTask, tasks, swipeLeftVoid, resetPointerDrag]);
 
   const triggerAnimatedShred = useCallback(async () => {
     if (!activeTask || animBusyRef.current) return;
+    resetPointerDrag();
     animBusyRef.current = true;
     try {
       setExitAnim('shred');
-      await new Promise((r) => setTimeout(r, 460));
-      setExitAnim(null);
+      await new Promise((r) => setTimeout(r, 430));
       if (!isOfflineDumbMode) {
         setAwaitingAiTransition(true);
       }
@@ -202,9 +268,10 @@ export const ZenTunnelView: React.FC = () => {
     } finally {
       setAwaitingAiTransition(false);
       setExitAnim(null);
+      resetPointerDrag();
       animBusyRef.current = false;
     }
-  }, [activeTask, isOfflineDumbMode, swipeDownShred]);
+  }, [activeTask, isOfflineDumbMode, swipeDownShred, resetPointerDrag]);
 
   // Escape & cleanup for Timer Stop modal
   useEffect(() => {
@@ -382,23 +449,12 @@ export const ZenTunnelView: React.FC = () => {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pointerStart.current || animBusyRef.current) return;
-    const dx = e.clientX - pointerStart.current.x;
-    const dy = e.clientY - pointerStart.current.y;
+    const rawDx = e.clientX - pointerStart.current.x;
+    const rawDy = e.clientY - pointerStart.current.y;
+    const dx = Math.max(-180, Math.min(180, rawDx));
+    const dy = Math.max(0, Math.min(140, rawDy));
     if (Math.hypot(dx, dy) > 10) movedRef.current = true;
-    setDragOffset({ x: dx, y: Math.max(0, dy) });
-  };
-
-  const resetPointerDrag = (e?: React.PointerEvent<HTMLDivElement>) => {
-    pointerStart.current = null;
-    setDragging(false);
-    setDragOffset({ x: 0, y: 0 });
-    if (e) {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // ignore if capture already released
-      }
-    }
+    setDragOffset({ x: dx, y: dy });
   };
 
   const handlePointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
@@ -412,11 +468,11 @@ export const ZenTunnelView: React.FC = () => {
     resetPointerDrag(e);
 
     const swipeRight =
-      Math.abs(dx) > Math.abs(dy) && (dx > 64 || (dx > 36 && vx > 0.42));
+      Math.abs(dx) > Math.abs(dy) * 1.15 && (dx > 64 || (dx > 36 && vx > 0.42));
     const swipeLeft =
-      Math.abs(dx) > Math.abs(dy) && (dx < -64 || (dx < -36 && vx < -0.42));
+      Math.abs(dx) > Math.abs(dy) * 1.15 && (dx < -64 || (dx < -36 && vx < -0.42));
     const swipeDown =
-      dy > Math.abs(dx) && (dy > 68 || (dy > 42 && vy > 0.45));
+      dy > Math.abs(dx) * 1.15 && (dy > 68 || (dy > 42 && vy > 0.45));
 
     if (swipeRight) {
       await triggerAnimatedDone();
@@ -436,7 +492,7 @@ export const ZenTunnelView: React.FC = () => {
   };
 
   const dragIntent: 'done' | 'void' | 'redline' | 'shred' | null =
-    Math.abs(dragOffset.x) > Math.abs(dragOffset.y)
+    Math.abs(dragOffset.x) > Math.abs(dragOffset.y) * 1.15
       ? dragOffset.x > 40
         ? 'done'
         : dragOffset.x < -40
@@ -444,7 +500,7 @@ export const ZenTunnelView: React.FC = () => {
           ? 'redline'
           : 'void'
         : null
-      : dragOffset.y > 40
+      : dragOffset.y > Math.abs(dragOffset.x) * 1.15 && dragOffset.y > 42
       ? 'shred'
       : null;
 
@@ -765,6 +821,7 @@ export const ZenTunnelView: React.FC = () => {
                 onPointerMove={handlePointerMove}
                 onPointerUp={(e) => void handlePointerUp(e)}
                 onPointerCancel={(e) => resetPointerDrag(e)}
+                onLostPointerCapture={(e) => resetPointerDrag(e)}
                 style={{
                   touchAction: editingCard ? 'auto' : 'none',
                   willChange: dragging ? 'transform' : undefined,
@@ -852,6 +909,7 @@ export const ZenTunnelView: React.FC = () => {
                     <button
                       type="button"
                       data-testid="card-inline-edit-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (!editingCard) {
@@ -979,6 +1037,7 @@ export const ZenTunnelView: React.FC = () => {
                     <button
                       type="button"
                       data-testid="card-void-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         void triggerAnimatedVoid();
@@ -993,6 +1052,7 @@ export const ZenTunnelView: React.FC = () => {
                     <button
                       type="button"
                       data-testid="card-shred-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         void triggerAnimatedShred();
@@ -1007,6 +1067,7 @@ export const ZenTunnelView: React.FC = () => {
                     <button
                       type="button"
                       data-testid="card-done-btn"
+                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         void triggerAnimatedDone();
@@ -1119,11 +1180,11 @@ export const ZenTunnelView: React.FC = () => {
           role="dialog"
           aria-modal="true"
           onClick={() => setCriticalRemoveOpen(false)}
-          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4 vc-backdrop-enter"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-redline)]/50 bg-[var(--vc-surface)] p-5 sm:p-6 space-y-4"
+            className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-redline)]/50 bg-[var(--vc-surface)] p-5 sm:p-6 space-y-4 shadow-2xl vc-sheet-enter"
           >
             <h2 className="text-base font-semibold text-[var(--vc-text)]">
               {translate(lang, 'tunnel.removeCriticalTitle')}
@@ -1171,11 +1232,11 @@ export const ZenTunnelView: React.FC = () => {
           role="dialog"
           aria-modal="true"
           onClick={dismissTimerCheck}
-          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4 vc-backdrop-enter"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-5 sm:p-6 space-y-4"
+            className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-5 sm:p-6 space-y-4 shadow-2xl vc-sheet-enter"
           >
             <h2 className="text-base font-semibold text-[var(--vc-text)]">
               {pendingTimerCheck.isZombie
@@ -1472,9 +1533,16 @@ export const UrgeSurfingView: React.FC = () => {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    setNowMs(Date.now());
-    const id = setInterval(() => setNowMs(Date.now()), 500);
-    return () => clearInterval(id);
+    const sync = () => setNowMs(Date.now());
+    sync();
+    const id = setInterval(sync, 500);
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [urgeStartedAt]);
 
   const elapsed = urgeStartedAt ? calcElapsedMs(urgeStartedAt, nowMs) : 0;
@@ -1579,8 +1647,16 @@ export const RestActiveAndOvertimeView: React.FC = () => {
       void stopRestEarly();
       return;
     }
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
+    const sync = () => setNowMs(Date.now());
+    sync();
+    const id = setInterval(sync, 1000);
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [rt, stopRestEarly]);
 
   const { remainingMs, overtimeMs, isOvertime, inGracePeriod } = calcRestRemainingAndOvertime(
@@ -1717,7 +1793,7 @@ export const RestActiveAndOvertimeView: React.FC = () => {
             </div>
 
             {editing && (
-              <div className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 flex items-center justify-between gap-3">
+              <div className="vc-menu-enter rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 flex items-center justify-between gap-3">
                 <NumericStepper
                   value={editMinValue}
                   onChange={(v) => setEditMinValue(v)}

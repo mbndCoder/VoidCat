@@ -300,7 +300,7 @@ export default function App() {
     <AppErrorBoundary>
       <div
         data-station={currentStation}
-        className="min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
+        className="vc-app-fade-in min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
       >
         <FixedHud />
         {isTauriDesktop() && <CompactFocusBar />}

@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "Normal",
   "settings.uiScaleLarge": "Grand",
   "settings.uiScaleXLarge": "Très grand",
-  "settings.biometricActiveBadge": "Biométrie active"
+  "settings.biometricActiveBadge": "Biométrie active",
+  "notifications.workBlockDone": "Bloc de {{min}} min sur « {{title}} » terminé.",
+  "notifications.workBlockDoneNoTask": "Bloc de focus ({{min}} min) terminé. Note le bilan.",
+  "notifications.breakDone": "Pause de {{min}} min terminée. Tâche ouverte : « {{title}} ».",
+  "notifications.breakDoneNoTask": "Pause de {{min}} min terminée.",
+  "notifications.standbyWithTask": "« {{title}} » est encore ouverte. {{dur}} depuis ta pause.",
+  "notifications.standbyWithTaskQueue": "« {{title}} » est encore ouverte ({{count}} en attente). {{dur}} depuis ta pause.",
+  "notifications.standbyQueue": "{{count}} tâches en attente. {{dur}} depuis ta pause.",
+  "notifications.standbyIdle": "{{dur}} depuis ta dernière pause.",
+  "notifications.durHM": "{{h}} h {{m}} min",
+  "notifications.durH": "{{h}} h",
+  "notifications.durM": "{{m}} min",
+  "notifications.timerRunning": "Chrono en cours",
+  "notifications.breakRunning": "Pause en cours",
+  "settings.standbyMinUnit": "min"
 }

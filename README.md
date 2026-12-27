@@ -14,7 +14,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-93%2F93%20passing-18181b?style=flat-square" alt="Tests: 93/93 Passing" />
+  <img src="https://img.shields.io/badge/tests-96%2F96%20passing-18181b?style=flat-square" alt="Tests: 96/96 Passing" />
 </p>
 
 <p>
@@ -157,7 +157,7 @@ VoidCat is built as a **temporary cast, not a permanent cage**. The goal is clar
 | **My Sky (Zero Numbers)** | Each closed day becomes a calm star on a scrollable night horizon (`1,200+` stars with viewport culling). No scores, no streaks, no red gaps. | Shows continuity without punishing a missed day. |
 | **Unified Living Memory** | Stores enduring name, constraints, goals, and `[REMIND:YYYY-MM-DDTHH:mm]` reminders. User manual lines are locked read-only; jokes are filtered out. | Stops the assistant from forgetting your context or fabricating absurd traits. |
 | **Deadlock-Free Offline Mode + Ghost Sync** | Direct manual queue, shredder, add, critical defer, and urge pause with zero network dependency. Syncs a quiet summary when AI returns. | Bad internet or missing keys never trap you mid-day. |
-| **Optional `tinyasr` Offline Speech** | One-time downloadable quantized WASM speech model (`~30–38 MiB`) covering all 13 UI languages inside Settings. | Reliable on-device dictation without browser cloud-speech failures or audio uploads. |
+| **Optional `tinyasr` Offline Speech & Native Android STT** | On Android, uses native system `SpeechRecognition` before Web Speech fallback; optional one-time quantized `tinyasr` v10 WASM packs (`~30–38 MiB`) cover all 13 UI languages inside Settings. | Reliable on-device dictation without cloud-speech failures or audio uploads. |
 | **Live Multi-Calendar Clock** | Reads exact device clock, timezone, and weekday across Gregorian, Shamsi (Solar Hijri), and Qamari (Lunar Hijri) when relevant. | Makes "push to Thursday 5pm" or "in 3 days at 17:00" mathematically exact. |
 | **Three-Strike Mirror & Minimalist Trap** | Detects cards skipped/deferred 3+ times or tiny low-stakes tasks shielding a stalled `CRITICAL` item, then names the friction directly without mockery. | Exposes chronic procrastination patterns hidden inside "busy" days. |
 | **20-Day Stagnant Project Review & Analysis-Loop Signal** | Flags projects untouched for 20+ days (keep, archive, or delete) and spots 5+ chat turns with zero verified work during ordinary avoidance. | Clears dead commitments and breaks endless talking-instead-of-starting loops. |
@@ -167,6 +167,9 @@ VoidCat is built as a **temporary cast, not a permanent cage**. The goal is clar
 | **Hidden Eisenhower × 80/20 & Parked Critical** | Silently scores tasks by energy and impact, and safely parks `CRITICAL` items across nights instead of letting them vanish. | Keeps priority logic out of your face while protecting urgent commitments. |
 | **Zombie Timer (`>180m`) & Return Recalibration (`35m+`)** | Flags timers left running past 3 hours to ask real worked minutes; offers a calm energy check and 2-minute bridge step after extended leisure. | Keeps logged effort honest without penalizing real life interruptions. |
 | **Custom Style Firewall, Localized Digits & Voice Polish** | Adjusts Void's linguistic tone without weakening honesty/safety; normalizes Persian/Arabic/Latin digits; deduplicates Android STT chunks with silence-gated RMS waveforms; includes a one-tap free API key guide link in Settings. | Smooth everyday ergonomics across languages, devices, and accents. |
+| **Readable Text Scale, 2-Step Lock & Biometrics** | Offers `Normal / Large / XL` app text scale, two-step confirmed local passcode (no forgot-password backdoor), and native fingerprint/face unlock on supported devices. | Accessible reading on small phones and safer local privacy without accounts. |
+| **Live Background Timer, Instant Alerts & True Fullscreen** | Android keeps a silent ticking timer notification alive in the background, delivers immediate heads-up test/reminder alerts (`voidcat_reminders_v2`, full-color expanded `largeIcon` + OS-mandated monochrome `smallIcon`), supports hours+minutes standby intervals, and hides system bars in Stealth Focus Mode. | Accurate focus tracking, reliable reminders across all 13 locales, and distraction-free full-screen execution. |
+| **Chat-Aware Next Step & Auto Day Rollover** | Asking Void for the next task reads recent conversation turns instead of stale morning dump text; sessions left open overnight without a running timer roll cleanly into a fresh day. | Prevents looping back to morning notes and keeps each morning clean. |
 
 ---
 
@@ -414,7 +417,7 @@ flowchart LR
 - **SSRF-hardened proxy (`server.ts`):** blocks private LAN IPs, cloud metadata endpoints, embedded URL credentials, and DNS-alias wildcards while permitting DNS-resolved TUN fake-IP VPN routes. Sets `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api`, forces non-HTML/SVG responses on `/api/ai/proxy`, and redacts leaked secrets from errors.
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
 - **Bundle efficiency:** Main app JS bundle is `~459 kB` (`~120 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `93/93` automated unit and regression tests (`src/core/logic.test.ts`), and `vite build` clean with `60` precached PWA entries.
+- **Quality gate:** `tsc --noEmit` (0 errors), `96/96` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---
 
@@ -437,7 +440,7 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 
 ```bash
 npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 93 unit & regression tests
+./node_modules/.bin/tsx --test src/core/logic.test.ts   # 96 unit & regression tests
 npm run build                                     # Production Vite + PWA build
 ```
 
@@ -467,7 +470,7 @@ Pre-built binaries are published on the **[GitHub Releases page](https://github.
 | Platform | Architectures / Formats | Signing Status | Notes |
 |---|---|---|---|
 | **Web / PWA** | `VoidCat-web-pwa.zip` (Cloudflare-ready static bundle) | HTTPS | Ready for Cloudflare Workers Static Assets (`wrangler.jsonc`) or any static host. |
-| **Android** | `arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal` `.apk` + `.aab` | **Signed** | Pick `arm64-v8a` for modern phones, `armeabi-v7a` for older 32-bit devices, or `universal` if unsure. |
+| **Android** | `VoidCat-android-universal-release.apk` | **Signed** | Single universal release-signed APK (works on modern `arm64-v8a`, older `armeabi-v7a`, and `x86_64` emulators without duplicate split files). |
 | **Windows** | `x64` & `arm64` (`.msi`, NSIS `.exe`) | **Unsigned** | SmartScreen may show *Unknown publisher*; click *More info → Run anyway*. |
 | **Linux** | `x86_64` & `arm64` (`.AppImage`, `.deb`, `.rpm`) | Open package | Make `.AppImage` executable with `chmod +x` or install `.deb` / `.rpm`. |
 | **macOS** | `arm64` (Apple Silicon) & `x64` (Intel) `.dmg` | **Unsigned / Not notarized** | First launch: right-click → *Open*, or run `xattr -cr /Applications/VoidCat.app`. |
@@ -480,7 +483,7 @@ Pre-built binaries are published on the **[GitHub Releases page](https://github.
 ## Roadmap
 
 - **PWA (ready):** Installable web app with offline cache and Cloudflare Workers Static Assets (`wrangler.jsonc`, `public/_headers`).
-- **Android (`Capacitor 9`):** Automated signed release APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`) + `.aab`.
+- **Android (`Capacitor 9`):** Automated single universal signed release APK (`VoidCat-android-universal-release.apk`) with live background timer service, native speech recognition, biometric unlock, and immersive Stealth fullscreen.
 - **Desktop (`Tauri 2.0`):** Automated builds for Linux (`x86_64` & `arm64`: `.AppImage`, `.deb`, `.rpm`), Windows (`x64` & `arm64`: `.msi`, NSIS `.exe`), and macOS (`arm64` & `x64`: `.dmg`, **unsigned / not notarized**).
 - **iOS (`Capacitor 9`):** Automated **unsigned** sideloadable `.ipa` (`VoidCat-ios-unsigned.ipa`).
 - **Eitaa / Telegram Mini App:** Lightweight WebApp packaging planned next.

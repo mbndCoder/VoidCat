@@ -1,4 +1,5 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import {
   computeVoiceLevelFromRms,
   decideSttReconnect,
@@ -758,6 +759,176 @@ class PatchedWebSpeechProvider implements SttProvider {
 
 export const webSpeechProvider: SttProvider = new PatchedWebSpeechProvider();
 
+/**
+ * Native Android speech-recognition provider backed by @capacitor-community/speech-recognition
+ * (Android SpeechRecognizer API). Avoids broken/stubbed WebView webkitSpeechRecognition.
+ */
+class NativeAndroidSpeechProvider implements SttProvider {
+  private isListening = false;
+  private isUserStopped = true;
+  private basePrefix = '';
+  private committedSegments: string[] = [];
+  private activeOpts: SttSessionOptions | null = null;
+  private partialListener: PluginListenerHandle | null = null;
+  private stateListener: PluginListenerHandle | null = null;
+  private latestPartial = '';
+
+  isSupported(): boolean {
+    try {
+      return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+    } catch {
+      return false;
+    }
+  }
+
+  private emit(partial: string): void {
+    const parts = [this.basePrefix, ...this.committedSegments, partial.trim()].filter(
+      (p) => p.length > 0
+    );
+    this.activeOpts?.onChunk(parts.join(' ').replace(/\s+/g, ' ').trim());
+  }
+
+  private async cleanupListeners(): Promise<void> {
+    const p = this.partialListener;
+    const s = this.stateListener;
+    this.partialListener = null;
+    this.stateListener = null;
+    await Promise.all([
+      p?.remove().catch(() => undefined),
+      s?.remove().catch(() => undefined),
+    ]);
+  }
+
+  start(opts: SttSessionOptions): void {
+    this.cancel();
+    this.activeOpts = opts;
+    this.isUserStopped = false;
+    this.isListening = true;
+    this.basePrefix = (opts.initialText ?? '').trim();
+    this.committedSegments = [];
+    this.latestPartial = '';
+    opts.onStateChange(true);
+    opts.onLevel?.(0);
+
+    const isFa = (opts.lang || '').toLowerCase().startsWith('fa');
+    void (async () => {
+      try {
+        const avail = await SpeechRecognition.available();
+        if (!avail.available) {
+          throw new Error('SPEECH_UNAVAILABLE');
+        }
+        const perm = await SpeechRecognition.checkPermissions();
+        if (perm.speechRecognition !== 'granted') {
+          const req = await SpeechRecognition.requestPermissions();
+          if (req.speechRecognition !== 'granted') {
+            throw new Error('PERMISSION_DENIED');
+          }
+        }
+        if (this.isUserStopped) return;
+
+        this.partialListener = await SpeechRecognition.addListener('partialResults', (data) => {
+          if (this.isUserStopped || !this.isListening) return;
+          const match = sanitizeSttTranscriptChunk(data.matches?.[0] ?? '');
+          if (match) {
+            this.latestPartial = match;
+            this.emit(match);
+            this.activeOpts?.onLevel?.(0.55);
+          }
+        });
+
+        this.stateListener = await SpeechRecognition.addListener('listeningState', (ev) => {
+          if (this.isUserStopped) return;
+          if (ev.status === 'stopped') {
+            if (this.latestPartial.trim()) {
+              this.committedSegments.push(this.latestPartial.trim());
+              this.latestPartial = '';
+              this.emit('');
+            }
+            this.isListening = false;
+            this.isUserStopped = true;
+            const curOpts = this.activeOpts;
+            this.activeOpts = null;
+            void this.cleanupListeners();
+            curOpts?.onLevel?.(0);
+            curOpts?.onStateChange(false);
+          }
+        });
+
+        const res = await SpeechRecognition.start({
+          language: LANG_BCP47_MAP[opts.lang] ?? opts.lang ?? 'en-US',
+          maxResults: 1,
+          partialResults: true,
+          popup: false,
+        });
+        if (!this.isUserStopped && res?.matches?.[0]) {
+          const finalText = sanitizeSttTranscriptChunk(res.matches[0]);
+          if (finalText) {
+            this.latestPartial = '';
+            this.committedSegments.push(finalText);
+            this.emit('');
+          }
+        }
+      } catch (err) {
+        if (this.isUserStopped) return;
+        this.isListening = false;
+        this.isUserStopped = true;
+        const curOpts = this.activeOpts;
+        this.activeOpts = null;
+        void this.cleanupListeners();
+        curOpts?.onLevel?.(0);
+        curOpts?.onStateChange(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg === 'PERMISSION_DENIED') {
+          curOpts?.onError(
+            isFa
+              ? 'دسترسی میکروفون داده نشد. از تنظیمات گوشی اجازه میکروفون را برای VoidCat فعال کن.'
+              : 'Microphone permission was denied. Enable mic access for VoidCat in Android Settings.'
+          );
+        } else if (msg === 'SPEECH_UNAVAILABLE') {
+          curOpts?.onError(
+            isFa
+              ? 'سرویس گفتار گوگل روی این گوشی در دسترس نیست. بسته صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن.'
+              : 'Device speech recognition service is unavailable. Download the offline voice pack (tinyasr) in Voice Settings.'
+          );
+        } else {
+          curOpts?.onError(
+            isFa
+              ? `ضبط صوتی سیستم متوقف شد (${msg}). می‌تونی از بسته صوتی آفلاین (tinyasr) استفاده کنی.`
+              : `Voice input stopped (${msg}). You can switch to the offline voice pack (tinyasr) in Voice Settings.`
+          );
+        }
+      }
+    })();
+  }
+
+  stop(): void {
+    const curOpts = this.activeOpts;
+    this.isUserStopped = true;
+    this.isListening = false;
+    this.activeOpts = null;
+    void SpeechRecognition.stop().catch(() => undefined);
+    void this.cleanupListeners();
+    curOpts?.onLevel?.(0);
+    curOpts?.onStateChange(false);
+  }
+
+  cancel(): void {
+    const curOpts = this.activeOpts;
+    this.isUserStopped = true;
+    this.isListening = false;
+    this.activeOpts = null;
+    this.basePrefix = '';
+    this.committedSegments = [];
+    this.latestPartial = '';
+    void SpeechRecognition.stop().catch(() => undefined);
+    void this.cleanupListeners();
+    curOpts?.onLevel?.(0);
+    curOpts?.onStateChange(false);
+  }
+}
+
+export const nativeAndroidSpeechProvider: SttProvider = new NativeAndroidSpeechProvider();
+
 export interface VoiceSttConfig {
   engine: STTEngine;
   modelPack: string | null;
@@ -785,17 +956,23 @@ function selectActiveProvider(): SttProvider {
     tinyAsrRuntime.setConfiguredModelFile(cfg.modelPack);
     return tinyAsrProvider;
   }
+  if (nativeAndroidSpeechProvider.isSupported()) {
+    return nativeAndroidSpeechProvider;
+  }
   return webSpeechProvider;
 }
 
 let activeDelegatedProvider: SttProvider | null = null;
 
 /**
- * Unified STT router across Web Speech and optional downloaded offline tinyasr WASM plugin.
+ * Unified STT router across Web Speech, native Android SpeechRecognizer, and optional downloaded offline tinyasr WASM plugin.
  * Calling stop() always stops whichever engine was started so no mic stays stuck open.
  */
 export const voiceStt: SttProvider = {
-  isSupported: () => selectActiveProvider().isSupported() || webSpeechProvider.isSupported(),
+  isSupported: () =>
+    selectActiveProvider().isSupported() ||
+    nativeAndroidSpeechProvider.isSupported() ||
+    webSpeechProvider.isSupported(),
   start: (opts) => {
     activeDelegatedProvider?.cancel?.();
     const chosen = selectActiveProvider();
@@ -807,6 +984,7 @@ export const voiceStt: SttProvider = {
       activeDelegatedProvider.stop();
       activeDelegatedProvider = null;
     } else {
+      nativeAndroidSpeechProvider.stop();
       webSpeechProvider.stop();
       tinyAsrProvider.stop();
     }
@@ -816,6 +994,7 @@ export const voiceStt: SttProvider = {
       activeDelegatedProvider.cancel?.();
       activeDelegatedProvider = null;
     } else {
+      nativeAndroidSpeechProvider.cancel?.();
       webSpeechProvider.cancel?.();
       tinyAsrProvider.cancel?.();
     }

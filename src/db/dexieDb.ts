@@ -119,6 +119,7 @@ export function createDefaultSettings(): AppSettings {
     soundEffectsEnabled: false,
     silentStandbyPingEnabled: false,
     standbyPingHours: 12,
+    standbyPingMinutes: 0,
     breakEndNudgeEnabled: false,
     stealthModeEnabled: false,
     desktopMiniPillEnabled: false,
@@ -208,6 +209,10 @@ export async function initializeLocalDatabase(): Promise<{
     }
     if (typeof next.standbyPingHours !== 'number' || !Number.isFinite(next.standbyPingHours)) {
       next.standbyPingHours = 12;
+      dirty = true;
+    }
+    if (typeof next.standbyPingMinutes !== 'number' || !Number.isFinite(next.standbyPingMinutes)) {
+      next.standbyPingMinutes = 0;
       dirty = true;
     }
     // Upgrade only obsolete model alias cleanly; preserve explicit user-selected chips like gemini-3.5-flash-lite

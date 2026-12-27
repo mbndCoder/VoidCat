@@ -31,7 +31,7 @@ jobs:
           path: VoidCat-web-pwa.zip
 
   android:
-    name: Android APKs (arm64-v8a, armeabi-v7a, x86_64, universal)
+    name: Android Universal APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +43,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/patch-android-splits.mjs') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - run: npm ci
       - run: npm run build
       - name: Generate and patch Android project
@@ -64,7 +72,7 @@ jobs:
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: Build Android APKs (all ABIs + universal)
+      - name: Build Android Universal APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.ks.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -76,16 +84,10 @@ jobs:
           mkdir -p ../release-android
           if [ "${{ steps.ks.outputs.signed }}" = "true" ]; then
             ./gradlew assembleRelease --no-daemon
-            for f in app/build/outputs/apk/release/*.apk; do
-              cp "$f" "../release-android/VoidCat-$(basename "$f")"
-            done
-            ./gradlew bundleRelease -PdisableAbiSplits=true --no-daemon
-            cp app/build/outputs/bundle/release/*.aab ../release-android/VoidCat-android-release.aab || true
+            cp app/build/outputs/apk/release/*.apk ../release-android/VoidCat-android-universal-release.apk
           else
             ./gradlew assembleDebug --no-daemon
-            for f in app/build/outputs/apk/debug/*.apk; do
-              cp "$f" "../release-android/VoidCat-debug-$(basename "$f")"
-            done
+            cp app/build/outputs/apk/debug/*.apk ../release-android/VoidCat-android-universal-debug.apk
           fi
           ls -lh ../release-android
       - uses: actions/upload-artifact@v4
@@ -145,6 +147,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: ${{ matrix.label }}
       - name: Install Linux Tauri dependencies
         if: runner.os == 'Linux'
         run: |
@@ -235,7 +241,7 @@ jobs:
           generate_release_notes: true
           body: |
             ### Build Signing Status
-            - **Android (`.apk` / `.aab`):** Release-signed (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`, plus Play-ready `.aab`).
+            - **Android (`.apk`):** Single release-signed universal APK (`VoidCat-android-universal-release.apk`).
             - **Windows (`x64` / `arm64` `.msi`, `.exe`):** Unsigned (Windows SmartScreen may show "Unknown publisher" — click *More info → Run anyway*).
             - **Linux (`x86_64` / `arm64` `.AppImage`, `.deb`, `.rpm`):** Standard open packages.
             - **macOS (`arm64` / `x64` `.dmg`):** **Unsigned / Not notarized** (on first launch: right-click → *Open*, or run `xattr -cr /Applications/VoidCat.app`).

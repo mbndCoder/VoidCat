@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "标准",
   "settings.uiScaleLarge": "大",
   "settings.uiScaleXLarge": "超大",
-  "settings.biometricActiveBadge": "生物识别已启用"
+  "settings.biometricActiveBadge": "生物识别已启用",
+  "notifications.workBlockDone": "「{{title}}」的 {{min}} 分钟专注已结束。",
+  "notifications.workBlockDoneNoTask": "{{min}} 分钟专注已结束，请记录进展。",
+  "notifications.breakDone": "{{min}} 分钟休息已结束。当前任务：「{{title}}」。",
+  "notifications.breakDoneNoTask": "{{min}} 分钟休息已结束。",
+  "notifications.standbyWithTask": "「{{title}}」仍未完成，距暂停已过 {{dur}}。",
+  "notifications.standbyWithTaskQueue": "「{{title}}」仍未完成（队列共 {{count}} 项），已过 {{dur}}。",
+  "notifications.standbyQueue": "还有 {{count}} 项待办未完成，距暂停已过 {{dur}}。",
+  "notifications.standbyIdle": "距离上次暂停已过 {{dur}}。",
+  "notifications.durHM": "{{h}}小时{{m}}分钟",
+  "notifications.durH": "{{h}}小时",
+  "notifications.durM": "{{m}}分钟",
+  "notifications.timerRunning": "计时进行中",
+  "notifications.breakRunning": "休息进行中",
+  "settings.standbyMinUnit": "分钟"
 }

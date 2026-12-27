@@ -786,7 +786,8 @@ class TinyAsrRuntime implements SttProvider {
       try {
         await this.ensureModelLoaded(modelFile);
         if (!this.isListening || this.sessionGen !== myGen) return;
-        this.worker?.postMessage({ type: 'start', file: modelFile, langs, startLang, gen: myGen });
+        const singleLang = (startLang || langs.split(',')[0] || '').trim();
+        this.worker?.postMessage({ type: 'start', file: modelFile, lang: singleLang, gen: myGen });
         await this.openAudioPipeline();
       } catch (err) {
         if (!this.isListening || this.sessionGen !== myGen) return;

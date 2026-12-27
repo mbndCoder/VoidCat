@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "सामान्य",
   "settings.uiScaleLarge": "बड़ा",
   "settings.uiScaleXLarge": "बहुत बड़ा",
-  "settings.biometricActiveBadge": "बायोमेट्रिक सक्रिय है"
+  "settings.biometricActiveBadge": "बायोमेट्रिक सक्रिय है",
+  "notifications.workBlockDone": "«{{title}}» पर {{min}} मिनट का सत्र पूरा हुआ।",
+  "notifications.workBlockDoneNoTask": "{{min}} मिनट का फोकस सत्र पूरा हुआ। परिणाम दर्ज करें।",
+  "notifications.breakDone": "{{min}} मिनट का विराम पूरा हुआ। खुला कार्य: «{{title}}»।",
+  "notifications.breakDoneNoTask": "{{min}} मिनट का विराम पूरा हुआ।",
+  "notifications.standbyWithTask": "«{{title}}» अभी बाकी है। रुके हुए {{dur}} बीत गए।",
+  "notifications.standbyWithTaskQueue": "«{{title}}» अभी बाकी है ({{count}} कतार में)। {{dur}} बीत गए।",
+  "notifications.standbyQueue": "{{count}} कार्य प्रतीक्षा में हैं। {{dur}} बीत गए।",
+  "notifications.standbyIdle": "पिछले विराम को {{dur}} हो गए।",
+  "notifications.durHM": "{{h}} घं {{m}} मि",
+  "notifications.durH": "{{h}} घं",
+  "notifications.durM": "{{m}} मि",
+  "notifications.timerRunning": "टाइमर चल रहा है",
+  "notifications.breakRunning": "विराम चल रहा है",
+  "settings.standbyMinUnit": "मि"
 }

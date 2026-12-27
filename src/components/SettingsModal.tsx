@@ -497,9 +497,14 @@ export const SettingsModal: React.FC = () => {
     const current = getCurrentNotificationPermission();
     const perm = current === 'granted' ? 'granted' : await requestNotificationPermissionSafe();
     applyNotifPermFeedback(perm);
-    await sendTestSilentNotification('VoidCat', translate(lang, 'notifications.standbyPing'));
-    if (perm === 'granted') {
+    const delivered = await sendTestSilentNotification(
+      'VoidCat',
+      translate(lang, 'notifications.standbyPing')
+    );
+    if (perm === 'granted' && delivered) {
       setNotifStatus(translate(lang, 'settings.notifTestSent'));
+    } else if (perm === 'granted' && !delivered) {
+      setNotifStatus(translate(lang, 'settings.notifWebNote'));
     }
   };
 
@@ -615,7 +620,7 @@ export const SettingsModal: React.FC = () => {
                   <div
                     role="listbox"
                     data-testid="provider-dropdown-menu"
-                    className="mt-1.5 w-full rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] p-1 space-y-1 z-20"
+                    className="vc-menu-enter mt-1.5 w-full rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] p-1 space-y-1 z-20"
                   >
                     {PROVIDER_MODES.map((mode) => {
                       const selected = settings.aiAdapter === mode.adapter;
@@ -1061,12 +1066,35 @@ export const SettingsModal: React.FC = () => {
                         id="vc-standby-hours"
                         testId="standby-hours-input"
                         value={settings.standbyPingHours ?? 12}
-                        onChange={(v) => void updateSettings({ standbyPingHours: v })}
-                        min={1}
+                        onChange={(v) => {
+                          const curMin = settings.standbyPingMinutes ?? 0;
+                          void updateSettings({
+                            standbyPingHours: v,
+                            ...(v === 0 && curMin === 0 ? { standbyPingMinutes: 15 } : {}),
+                          });
+                        }}
+                        min={0}
                         max={72}
                         maxDigits={2}
                         unit={translate(lang, 'catPopup.deferHoursUnit')}
                         ariaLabel={translate(lang, 'settings.standbyDelayLabel')}
+                        compact
+                      />
+                      <NumericStepper
+                        id="vc-standby-minutes"
+                        testId="standby-minutes-input"
+                        value={settings.standbyPingMinutes ?? 0}
+                        onChange={(v) => {
+                          const curHr = settings.standbyPingHours ?? 12;
+                          void updateSettings({
+                            standbyPingMinutes: curHr === 0 && v === 0 ? 1 : v,
+                          });
+                        }}
+                        min={0}
+                        max={59}
+                        maxDigits={2}
+                        unit={translate(lang, 'settings.standbyMinUnit')}
+                        ariaLabel={translate(lang, 'settings.standbyMinUnit')}
                         compact
                       />
                     </div>
@@ -1473,6 +1501,7 @@ export const SettingsModal: React.FC = () => {
                   </span>
                   <div
                     role="radiogroup"
+                    data-testid="settings-uiscale-group"
                     aria-label={translate(lang, 'settings.uiScaleLabel')}
                     className="grid grid-cols-3 gap-2"
                   >
@@ -1541,7 +1570,7 @@ export const SettingsModal: React.FC = () => {
                           <div
                             role="listbox"
                             data-testid="settings-language-menu"
-                            className="mt-1.5 w-full max-h-60 overflow-y-auto rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1 z-20"
+                            className="vc-menu-enter mt-1.5 w-full max-h-60 overflow-y-auto rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1 z-20"
                           >
                             {AVAILABLE_LANGUAGES.map((l) => {
                               const selected = settings.uiLanguage === l.code;
@@ -1583,7 +1612,10 @@ export const SettingsModal: React.FC = () => {
               </section>
 
               {/* Privacy Lock */}
-              <section className="space-y-3 pt-4 border-t border-[var(--vc-border)]">
+              <section
+                data-testid="settings-lock-section"
+                className="space-y-3 pt-4 border-t border-[var(--vc-border)]"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-medium text-[var(--vc-text-muted)]">
                     {translate(lang, 'settings.privacyLock')}

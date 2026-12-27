@@ -14,6 +14,7 @@ import {
   calcPausedAwareElapsedMs,
   calcPostTaskOfflineBreakMinutes,
   calcRestRemainingAndOvertime,
+  calcStandbyDelayMs,
   calcSuggestedBreakMinutes,
   calcTaskAccumulatedWorkMs,
   capChatMessages,
@@ -111,7 +112,7 @@ import {
   registerNotificationServiceWorker,
   requestNotificationPermissionSafe,
   resumePersistedStandbyPing,
-  startOrUpdateForegroundTimer,
+  startLiveForegroundTimer,
   stopForegroundTimer,
 } from '../services/platformBridge';
 import { playVoidSoundCue } from '../services/soundEffects';
@@ -155,6 +156,59 @@ import type {
 
 const BROADCAST_CHANNEL_NAME = 'voidcat_state_sync';
 const TAB_ID = createId();
+
+function launchLiveForegroundTimerForState(
+  state: VoidCatStore,
+  nowMs: number = Date.now()
+): void {
+  const lang = state.settings.uiLanguage;
+  const activeRest = state.activeRestTimerId
+    ? state.timerSessions.find((t) => t.id === state.activeRestTimerId) ?? null
+    : null;
+  if (activeRest && activeRest.restStartedAt && activeRest.restAgreedMinutes) {
+    void startLiveForegroundTimer({
+      mode: 'rest',
+      title: translate(lang, 'restActive.title'),
+      label: translate(lang, 'notifications.breakRunning'),
+      anchorMs: activeRest.restStartedAt + activeRest.restAgreedMinutes * 60_000,
+    });
+    return;
+  }
+  const activeTimer = state.activeTimerId
+    ? state.timerSessions.find((t) => t.id === state.activeTimerId) ?? null
+    : null;
+  if (!activeTimer || activeTimer.pausedAt || !activeTimer.workStartedAt) return;
+  const activeTask = state.tasks.find((t) => t.id === activeTimer.taskId) ?? null;
+  const taskTitle = activeTask?.title ?? 'VoidCat';
+  const priorElapsedMs = calcTaskAccumulatedWorkMs({
+    taskId: activeTask?.id ?? null,
+    sessionId: activeTask?.sessionId ?? state.activeSessionId,
+    timerSessions: state.timerSessions,
+    activeTimerId: activeTimer.id,
+    nowMs,
+  });
+  if (state.settings.timerMode === 'pomodoro') {
+    const targetMs =
+      ((state.settings.pomodoroConfig?.workMinutes ?? 25) + (state.pomodoroExtraMinutes ?? 0)) *
+      60_000;
+    const safeBase = resolveSafePomodoroBaselineMs(priorElapsedMs, state.pomodoroCycleBaselineMs);
+    const cycleElapsed = Math.max(0, priorElapsedMs - safeBase);
+    void startLiveForegroundTimer({
+      mode: 'work_pomo',
+      title: taskTitle,
+      label: translate(lang, 'notifications.timerRunning'),
+      anchorMs: nowMs + Math.max(0, targetMs - cycleElapsed),
+    });
+    return;
+  }
+  void startLiveForegroundTimer({
+    mode: 'work_asc',
+    title: taskTitle,
+    label: translate(lang, 'notifications.timerRunning'),
+    anchorMs: nowMs,
+    baseAccumulatedMs: priorElapsedMs,
+  });
+}
 
 async function rolloverStaleSessionRecord(params: {
   openSession: DailySession;
@@ -1243,7 +1297,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
               t.sessionId === effectiveOpenSession.id &&
               (t.status === 'active' || t.status === 'hidden_queue' || t.status === 'deferred')
           );
-          if (activeOrQueued.length === 0 && state.currentStation === 'boot_dump') {
+          if (activeOrQueued.length === 0 && state.currentStation === 'hibernation') {
+            nextStation = 'hibernation';
+          } else if (activeOrQueued.length === 0 && state.currentStation === 'boot_dump') {
             nextStation = 'boot_dump';
           } else if (activeOrQueued.length === 0 && state.currentStation === 'boot_battery') {
             nextStation = 'boot_battery';
@@ -1370,16 +1426,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           { timerStartedAt: effectiveRunningTimer?.workStartedAt ?? effectiveRunningRest?.restStartedAt ?? null }
         );
         if (effectiveRunningTimer && !effectiveRunningTimer.pausedAt) {
-          const activeTaskObj = effectiveTasks.find((t) => t.id === effectiveRunningTimer.taskId);
-          void startOrUpdateForegroundTimer(
-            activeTaskObj?.title ?? 'VoidCat',
-            translate(settings.uiLanguage, 'tunnel.timerRunning')
-          );
+          launchLiveForegroundTimerForState(get(), now);
         } else if (effectiveRunningRest) {
-          void startOrUpdateForegroundTimer(
-            translate(settings.uiLanguage, 'restActive.title'),
-            `${effectiveRunningRest.restAgreedMinutes ?? 5} ${translate(settings.uiLanguage, 'restPrompt.minutesLabel')}`
-          );
+          launchLiveForegroundTimerForState(get(), now);
         } else {
           void stopForegroundTimer();
         }
@@ -1568,13 +1617,26 @@ export const useVoidCatStore = create<VoidCatStore>()(
         await db.settings.put(next);
         if (
           patch.silentStandbyPingEnabled !== undefined ||
-          patch.standbyPingHours !== undefined
+          patch.standbyPingHours !== undefined ||
+          patch.standbyPingMinutes !== undefined
         ) {
           if (next.silentStandbyPingEnabled) {
-            const hours = Math.max(1, Math.min(72, next.standbyPingHours ?? 12));
+            const { hours, minutes, delayMs } = calcStandbyDelayMs(next);
             await platformBridge.scheduleStandbyPing(
-              Date.now() + hours * 60 * 60 * 1000,
-              buildDynamicNotificationBody({ kind: 'standby_ping', lang: next.uiLanguage, taskTitle: get().getActiveTask()?.title, hours: next.standbyPingHours || 12, remainingCount: get().tasks.filter((t) => t.status === 'active' || t.status === 'hidden_queue' || t.status === 'parked_for_tomorrow').length })
+              Date.now() + delayMs,
+              buildDynamicNotificationBody({
+                kind: 'standby_ping',
+                lang: next.uiLanguage,
+                taskTitle: get().getActiveTask()?.title,
+                hours,
+                minutes,
+                remainingCount: get().tasks.filter(
+                  (t) =>
+                    t.status === 'active' ||
+                    t.status === 'hidden_queue' ||
+                    t.status === 'parked_for_tomorrow'
+                ).length,
+              })
             );
           } else {
             cancelStandbyPing();
@@ -1635,8 +1697,19 @@ export const useVoidCatStore = create<VoidCatStore>()(
           );
           if (!hasOpenTasks) {
             const hadAnyTasks = sessionTasks.length > 0;
+            const prevStation = state.currentStation;
+            const restored =
+              prevStation === 'boot_dump' ||
+              prevStation === 'boot_battery' ||
+              prevStation === 'dumb_mode' ||
+              prevStation === 'hibernation' ||
+              prevStation === 'queue_clear'
+                ? prevStation
+                : hadAnyTasks
+                ? 'queue_clear'
+                : 'boot_dump';
             set({
-              currentStation: hadAnyTasks ? 'queue_clear' : 'boot_dump',
+              currentStation: restored,
               lastActiveInteractionAt: now,
             });
             return;
@@ -2896,10 +2969,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             lastActiveInteractionAt: now,
           });
           await platformBridge.syncWidgetState('active_timer', { timerStartedAt: now });
-          void startOrUpdateForegroundTimer(
-            activeTask.title,
-            translate(state.settings.uiLanguage, 'tunnel.timerRunning')
-          );
+          launchLiveForegroundTimerForState(get(), now);
           syncPomodoroEndNotification(get(), now);
           broadcastChange('timer_start');
         } else if (running.pausedAt) {
@@ -2947,10 +3017,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         await platformBridge.syncWidgetState('active_timer', {
           timerStartedAt: resumed.workStartedAt,
         });
-        void startOrUpdateForegroundTimer(
-          state.getActiveTask()?.title ?? 'VoidCat',
-          translate(state.settings.uiLanguage, 'tunnel.timerRunning')
-        );
+        launchLiveForegroundTimerForState(get(), now);
         syncPomodoroEndNotification(get(), now);
         broadcastChange('timer_resume');
       },
@@ -2968,6 +3035,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const running = state.getActiveTimer();
         if (running && !running.pausedAt) {
           syncPomodoroEndNotification(state, now);
+          launchLiveForegroundTimerForState(state, now);
         }
       },
 
@@ -3574,10 +3642,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           lastActiveInteractionAt: now,
         });
         await platformBridge.syncWidgetState('active_timer', { timerStartedAt: now });
-        void startOrUpdateForegroundTimer(
-          translate(state.settings.uiLanguage, 'restActive.title'),
-          `${mins} ${translate(state.settings.uiLanguage, 'restPrompt.minutesLabel')}`
-        );
+        launchLiveForegroundTimerForState(get(), now);
         platformBridge.cancelTimedNotification?.('voidcat-pomodoro-end');
         if (state.settings.breakEndNudgeEnabled) {
           void platformBridge.scheduleTimedNotification?.(
@@ -3642,6 +3707,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         let newlyLoggedMinutes = 0;
         let newlyLoggedMs = 0;
         if (state.activeTimerId) {
+          void stopForegroundTimer();
           const running = state.timerSessions.find((t) => t.id === state.activeTimerId);
           if (running) {
             stoppedTimerState = { ...running };
@@ -4124,6 +4190,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         let updatedTimers = state.timerSessions;
         let stoppedTimerState: Partial<TimerSession> | null = null;
         if (state.activeTimerId) {
+          void stopForegroundTimer();
           const running = state.timerSessions.find((t) => t.id === state.activeTimerId);
           if (running) {
             stoppedTimerState = { ...running };
@@ -4232,6 +4299,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         let updatedTimers = state.timerSessions;
         let stoppedTimerState: Partial<TimerSession> | null = null;
         if (state.activeTimerId) {
+          void stopForegroundTimer();
           const running = state.timerSessions.find((t) => t.id === state.activeTimerId);
           if (running) {
             stoppedTimerState = { ...running };
@@ -6663,8 +6731,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
             'VoidCat',
             buildDynamicNotificationBody({ kind: 'break_ended', lang: state.settings.uiLanguage, taskTitle: state.getActiveTask()?.title, minutes: clamped })
           );
+          launchLiveForegroundTimerForState(get(), now);
         } else {
           platformBridge.cancelTimedNotification?.('voidcat-break-end');
+          if (isOvertime) {
+            void stopForegroundTimer();
+          } else {
+            launchLiveForegroundTimerForState(get(), now);
+          }
         }
       },
 
@@ -6876,10 +6950,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
         await platformBridge.syncWidgetState('hibernation');
         void stopForegroundTimer();
         if (state.settings.silentStandbyPingEnabled) {
-          const hours = Math.max(1, Math.min(72, state.settings.standbyPingHours ?? 12));
+          const { hours, minutes, delayMs } = calcStandbyDelayMs(state.settings);
           await platformBridge.scheduleStandbyPing(
-            now + hours * 60 * 60 * 1000,
-            buildDynamicNotificationBody({ kind: 'standby_ping', lang: state.settings.uiLanguage, taskTitle: state.getActiveTask()?.title, hours: state.settings.standbyPingHours || 12, remainingCount: state.tasks.filter((t) => t.status === 'active' || t.status === 'hidden_queue' || t.status === 'parked_for_tomorrow').length })
+            now + delayMs,
+            buildDynamicNotificationBody({
+              kind: 'standby_ping',
+              lang: state.settings.uiLanguage,
+              taskTitle: state.getActiveTask()?.title,
+              hours,
+              minutes,
+              remainingCount: state.tasks.filter(
+                (t) =>
+                  t.status === 'active' ||
+                  t.status === 'hidden_queue' ||
+                  t.status === 'parked_for_tomorrow'
+              ).length,
+            })
           );
         }
       },
@@ -7028,10 +7114,19 @@ export const useVoidCatStore = create<VoidCatStore>()(
             now - t.createdAt < 24 * 60 * 60_000
         );
 
+        const memEpoch = state.memory.memoryEpochAt ?? 0;
+        const previousChatTurns = (state.chatMessages ?? [])
+          .filter((m) => memEpoch === 0 || m.timestamp >= memEpoch)
+          .slice(-10)
+          .map((m) => ({ role: m.role, text: m.text }));
+        // Never re-inject the stale morning brainDumpRaw once the user has already talked to Void in chat
+        const effectiveBrainDumpForNext =
+          previousChatTurns.length > 0 ? '' : state.currentSession?.brainDumpRaw ?? '';
+
         const evalCtx = evaluateNextTaskContext({
           sessionTasks,
           allTodayTasks,
-          brainDumpRaw: state.currentSession?.brainDumpRaw ?? '',
+          brainDumpRaw: effectiveBrainDumpForNext,
           activeProjects: state.activeProjects,
           coreGoals: state.coreGoals,
           archiveBacklog: state.archiveBacklog,
@@ -7076,6 +7171,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               available_backlog: evalCtx.availableBacklogTitles.slice(0, 6),
               core_goals: state.coreGoals.map((g) => g.title),
               battery_percent: battery,
+              previous_chat_turns: previousChatTurns,
               previous_void_message: previousVoidMessage,
             }),
             validate: (obj) =>
@@ -7105,7 +7201,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           const created: TaskItem[] = [];
           const blockedTitles = [...evalCtx.excludedTitles];
           const urgencyContextText = [
-            state.currentSession?.brainDumpRaw ?? '',
+            effectiveBrainDumpForNext,
             ...evalCtx.unworkedBrainDumpTitles,
             ...evalCtx.availableBacklogTitles,
             state.memory.coreMemoryText ?? '',
@@ -7392,10 +7488,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
         await platformBridge.syncWidgetState('hibernation');
         void stopForegroundTimer();
         if (state.settings.silentStandbyPingEnabled) {
-          const hours = Math.max(1, Math.min(72, state.settings.standbyPingHours ?? 12));
+          const { hours, minutes, delayMs } = calcStandbyDelayMs(state.settings);
           await platformBridge.scheduleStandbyPing(
-            now + hours * 60 * 60 * 1000,
-            buildDynamicNotificationBody({ kind: 'standby_ping', lang: state.settings.uiLanguage, taskTitle: state.getActiveTask()?.title, hours: state.settings.standbyPingHours || 12, remainingCount: state.tasks.filter((t) => t.status === 'active' || t.status === 'hidden_queue' || t.status === 'parked_for_tomorrow').length })
+            now + delayMs,
+            buildDynamicNotificationBody({
+              kind: 'standby_ping',
+              lang: state.settings.uiLanguage,
+              taskTitle: state.getActiveTask()?.title,
+              hours,
+              minutes,
+              remainingCount: state.tasks.filter(
+                (t) =>
+                  t.status === 'active' ||
+                  t.status === 'hidden_queue' ||
+                  t.status === 'parked_for_tomorrow'
+              ).length,
+            })
           );
         }
         broadcastChange('empty_wake_sleep');
@@ -7459,10 +7567,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
         await platformBridge.syncWidgetState('hibernation');
         void stopForegroundTimer();
         if (state.settings.silentStandbyPingEnabled) {
-          const hours = Math.max(1, Math.min(72, state.settings.standbyPingHours ?? 12));
+          const { hours, minutes, delayMs } = calcStandbyDelayMs(state.settings);
           await platformBridge.scheduleStandbyPing(
-            now + hours * 60 * 60 * 1000,
-            buildDynamicNotificationBody({ kind: 'standby_ping', lang: state.settings.uiLanguage, taskTitle: state.getActiveTask()?.title, hours: state.settings.standbyPingHours || 12, remainingCount: state.tasks.filter((t) => t.status === 'active' || t.status === 'hidden_queue' || t.status === 'parked_for_tomorrow').length })
+            now + delayMs,
+            buildDynamicNotificationBody({
+              kind: 'standby_ping',
+              lang: state.settings.uiLanguage,
+              taskTitle: state.getActiveTask()?.title,
+              hours,
+              minutes,
+              remainingCount: state.tasks.filter(
+                (t) =>
+                  t.status === 'active' ||
+                  t.status === 'hidden_queue' ||
+                  t.status === 'parked_for_tomorrow'
+              ).length,
+            })
           );
         }
         broadcastChange('temporary_nap');
@@ -8018,10 +8138,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
         await platformBridge.syncWidgetState('hibernation');
         void stopForegroundTimer();
         if (state.settings.silentStandbyPingEnabled) {
-          const hours = Math.max(1, Math.min(72, state.settings.standbyPingHours ?? 12));
+          const { hours, minutes, delayMs } = calcStandbyDelayMs(state.settings);
           await platformBridge.scheduleStandbyPing(
-            now + hours * 60 * 60 * 1000,
-            buildDynamicNotificationBody({ kind: 'standby_ping', lang: state.settings.uiLanguage, taskTitle: state.getActiveTask()?.title, hours: state.settings.standbyPingHours || 12, remainingCount: state.tasks.filter((t) => t.status === 'active' || t.status === 'hidden_queue' || t.status === 'parked_for_tomorrow').length })
+            now + delayMs,
+            buildDynamicNotificationBody({
+              kind: 'standby_ping',
+              lang: state.settings.uiLanguage,
+              taskTitle: state.getActiveTask()?.title,
+              hours,
+              minutes,
+              remainingCount: state.tasks.filter(
+                (t) =>
+                  t.status === 'active' ||
+                  t.status === 'hidden_queue' ||
+                  t.status === 'parked_for_tomorrow'
+              ).length,
+            })
           );
         }
       },

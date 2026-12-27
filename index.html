@@ -33,6 +33,8 @@
           document.documentElement.classList.toggle('dark', prefersDark);
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', prefersDark ? '#0D0C0B' : '#DFD5C0');
+          document.documentElement.style.setProperty('--vc-vvh', window.innerHeight + 'px');
+          document.documentElement.style.setProperty('--vc-vvt', '0px');
         } catch (e) {}
       })();
     </script>

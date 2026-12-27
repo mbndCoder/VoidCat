@@ -38,11 +38,11 @@ export const PrivacyModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-modal-title"
-      className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
+      className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4 vc-backdrop-enter"
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-xl max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-5 sm:p-6 text-[var(--vc-text)]"
+        className="w-full max-w-xl max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-5 sm:p-6 text-[var(--vc-text)] shadow-2xl vc-sheet-enter"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--vc-border)]">

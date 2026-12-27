@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "Normal",
   "settings.uiScaleLarge": "Büyük",
   "settings.uiScaleXLarge": "Çok Büyük",
-  "settings.biometricActiveBadge": "Biyometrik Kilit Etkin"
+  "settings.biometricActiveBadge": "Biyometrik Kilit Etkin",
+  "notifications.workBlockDone": "«{{title}}» için {{min}} dk tamamlandı.",
+  "notifications.workBlockDoneNoTask": "{{min}} dk odak bloğu bitti. Nasıl geçtiğini kaydet.",
+  "notifications.breakDone": "{{min}} dk mola bitti. Açık görev: «{{title}}».",
+  "notifications.breakDoneNoTask": "{{min}} dk mola bitti.",
+  "notifications.standbyWithTask": "«{{title}}» hâlâ açık. {{dur}} geçti.",
+  "notifications.standbyWithTaskQueue": "«{{title}}» hâlâ açık ({{count}} bekliyor). {{dur}} geçti.",
+  "notifications.standbyQueue": "{{count}} açık görev bekliyor. {{dur}} geçti.",
+  "notifications.standbyIdle": "Son aradan bu yana {{dur}} geçti.",
+  "notifications.durHM": "{{h}} sa {{m}} dk",
+  "notifications.durH": "{{h}} sa",
+  "notifications.durM": "{{m}} dk",
+  "notifications.timerRunning": "Zamanlayıcı çalışıyor",
+  "notifications.breakRunning": "Mola sürüyor",
+  "settings.standbyMinUnit": "dk"
 }

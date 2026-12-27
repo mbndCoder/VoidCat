@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "Обычный",
   "settings.uiScaleLarge": "Крупный",
   "settings.uiScaleXLarge": "Очень крупный",
-  "settings.biometricActiveBadge": "Биометрия активна"
+  "settings.biometricActiveBadge": "Биометрия активна",
+  "notifications.workBlockDone": "{{min}} мин по задаче «{{title}}» завершены.",
+  "notifications.workBlockDoneNoTask": "Фокус-блок ({{min}} мин) завершён. Запиши итог.",
+  "notifications.breakDone": "Перерыв {{min}} мин окончен. Открытая задача: «{{title}}».",
+  "notifications.breakDoneNoTask": "Перерыв {{min}} мин окончен.",
+  "notifications.standbyWithTask": "«{{title}}» ещё открыта. Прошло {{dur}}.",
+  "notifications.standbyWithTaskQueue": "«{{title}}» ещё открыта (в очереди: {{count}}). Прошло {{dur}}.",
+  "notifications.standbyQueue": "Открытых задач: {{count}}. Прошло {{dur}}.",
+  "notifications.standbyIdle": "Прошло {{dur}} с последней паузы.",
+  "notifications.durHM": "{{h}} ч {{m}} мин",
+  "notifications.durH": "{{h}} ч",
+  "notifications.durM": "{{m}} мин",
+  "notifications.timerRunning": "Таймер идёт",
+  "notifications.breakRunning": "Идёт перерыв",
+  "settings.standbyMinUnit": "мин"
 }

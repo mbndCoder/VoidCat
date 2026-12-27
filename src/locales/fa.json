@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "معمولی",
   "settings.uiScaleLarge": "بزرگ",
   "settings.uiScaleXLarge": "خیلی بزرگ",
-  "settings.biometricActiveBadge": "ورود بیومتریک فعال است"
+  "settings.biometricActiveBadge": "ورود بیومتریک فعال است",
+  "notifications.workBlockDone": "{{min}} دقیقه روی «{{title}}» تموم شد.",
+  "notifications.workBlockDoneNoTask": "بازه {{min}} دقیقه‌ای تموم شد. وضعیتش رو ثبت کن.",
+  "notifications.breakDone": "استراحت {{min}} دقیقه‌ای تموم شد. کار باز: «{{title}}».",
+  "notifications.breakDoneNoTask": "استراحت {{min}} دقیقه‌ای تموم شد.",
+  "notifications.standbyWithTask": "«{{title}}» هنوز بازه. {{dur}} گذشته.",
+  "notifications.standbyWithTaskQueue": "«{{title}}» هنوز بازه ({{count}} کار در صف). {{dur}} گذشته.",
+  "notifications.standbyQueue": "{{count}} کار باز در صف مونده. {{dur}} گذشته.",
+  "notifications.standbyIdle": "{{dur}} از آخرین مکث گذشته.",
+  "notifications.durHM": "{{h}} ساعت و {{m}} دقیقه",
+  "notifications.durH": "{{h}} ساعت",
+  "notifications.durM": "{{m}} دقیقه",
+  "notifications.timerRunning": "تایمر فعال",
+  "notifications.breakRunning": "استراحت فعال",
+  "settings.standbyMinUnit": "دقیقه"
 }

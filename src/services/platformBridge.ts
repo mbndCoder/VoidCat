@@ -5,17 +5,48 @@ import { playVoidSoundCue } from './soundEffects';
 
 const FOREGROUND_NOTIF_ID = 7801;
 let foregroundServiceRunning = false;
+let fgsChannelReady = false;
+let fgTickerHandle: ReturnType<typeof setInterval> | null = null;
+let fgPermChecked = false;
+
+function formatClockMMSS(totalMs: number): string {
+  const safe = Math.max(0, Math.floor(totalMs / 1000));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+async function ensureAndroidNotifPermissionForFgs(): Promise<void> {
+  if (fgPermChecked || typeof window === 'undefined') return;
+  fgPermChecked = true;
+  try {
+    const capNotif = getCapacitorLocalNotifications();
+    if (!capNotif) return;
+    const perm = await capNotif.checkPermissions?.();
+    if (perm?.display !== 'granted') {
+      await capNotif.requestPermissions?.();
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export async function startOrUpdateForegroundTimer(title: string, body: string): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
-    await ForegroundService.createNotificationChannel({
-      id: 'voidcat_active_session',
-      name: 'VoidCat Active Timer',
-      description: 'Keeps active focus and break timers alive in the background',
-      importance: 2,
-    }).catch(() => undefined);
+    await ensureAndroidNotifPermissionForFgs();
+    if (!fgsChannelReady) {
+      await ForegroundService.createNotificationChannel({
+        id: 'voidcat_active_session',
+        name: 'VoidCat Active Timer',
+        description: 'Keeps active focus and break timers alive in the background',
+        importance: 2,
+      }).catch(() => undefined);
+      fgsChannelReady = true;
+    }
 
     if (!foregroundServiceRunning) {
       await ForegroundService.startForegroundService({
@@ -42,7 +73,52 @@ export async function startOrUpdateForegroundTimer(title: string, body: string):
   }
 }
 
+export interface LiveForegroundTimerParams {
+  mode: 'work_asc' | 'work_pomo' | 'rest';
+  title: string;
+  label: string;
+  /** For work_asc: base accumulated ms before current startAtMs; for work_pomo/rest: target end timestamp ms */
+  anchorMs: number;
+  baseAccumulatedMs?: number;
+}
+
+/**
+ * Starts a persistent Android ForegroundService notification whose body updates with
+ * exact wall-clock MM:SS every second (silent/onlyAlertOnce so it never buzzes).
+ * Never stopped when the app moves to background — only on explicit pause, stop, or sleep.
+ */
+export async function startLiveForegroundTimer(params: LiveForegroundTimerParams): Promise<void> {
+  if (fgTickerHandle) {
+    clearInterval(fgTickerHandle);
+    fgTickerHandle = null;
+  }
+  const renderBody = () => {
+    const now = Date.now();
+    let displayMs = 0;
+    if (params.mode === 'work_asc') {
+      displayMs = Math.max(0, (params.baseAccumulatedMs ?? 0) + (now - params.anchorMs));
+    } else {
+      displayMs = Math.max(0, params.anchorMs - now);
+    }
+    return `${formatClockMMSS(displayMs)} · ${params.label}`;
+  };
+  await startOrUpdateForegroundTimer(params.title, renderBody());
+  if (typeof window === 'undefined') return;
+  try {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  } catch {
+    return;
+  }
+  fgTickerHandle = setInterval(() => {
+    void startOrUpdateForegroundTimer(params.title, renderBody());
+  }, 1000);
+}
+
 export async function stopForegroundTimer(): Promise<void> {
+  if (fgTickerHandle) {
+    clearInterval(fgTickerHandle);
+    fgTickerHandle = null;
+  }
   if (typeof window === 'undefined' || !foregroundServiceRunning) return;
   foregroundServiceRunning = false;
   try {
@@ -50,6 +126,40 @@ export async function stopForegroundTimer(): Promise<void> {
     await ForegroundService.stopForegroundService();
   } catch {
     // ignore
+  }
+}
+
+/**
+ * True sticky-immersive fullscreen helper for Stealth / Calm focus mode:
+ * - On native Android, invokes VoidCatFullscreen.setFullscreen() injected into MainActivity
+ *   to hide BOTH the status bar and bottom navigation bar (like a video player).
+ * - On web/PWA/desktop browsers, falls back to standard Fullscreen API cleanly.
+ */
+export async function setImmersiveFullscreen(enabled: boolean): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const nativeFs = (
+    window as unknown as {
+      VoidCatFullscreen?: { setFullscreen?: (flag: boolean) => void };
+    }
+  ).VoidCatFullscreen;
+  if (nativeFs?.setFullscreen) {
+    try {
+      nativeFs.setFullscreen(enabled);
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    if (enabled) {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+      }
+    } else if (document.fullscreenElement && document.exitFullscreen) {
+      await document.exitFullscreen().catch(() => undefined);
+    }
+  } catch {
+    // ignore unsupported fullscreen API
   }
 }
 
@@ -149,10 +259,10 @@ async function ensureAndroidNotificationChannel(
   if (androidNotifChannelReady || !plugin.createChannel) return;
   try {
     await plugin.createChannel({
-      id: 'voidcat_reminders',
+      id: 'voidcat_reminders_v2',
       name: 'VoidCat Reminders',
       description: 'Break-end, timer, and scheduled task reminders',
-      importance: 3,
+      importance: 4,
       visibility: 1,
       vibration: false,
     });
@@ -329,25 +439,32 @@ async function dispatchGentleNotification(
     typeof document !== 'undefined' && document.visibilityState === 'visible';
   let osDelivered = false;
 
-  // Prefer native Capacitor LocalNotifications immediate dispatch when wrapped natively
-  // Let the user's phone/OS notification settings control audio or mute natively
+  // Prefer native Capacitor LocalNotifications immediate dispatch when wrapped natively.
+  // Omit `schedule` so Android posts instantaneously via NotificationManager.notify()
+  // instead of being delayed by AlarmManager exact-alarm batching.
   const capNotif = getCapacitorLocalNotifications();
   if (capNotif) {
     try {
       await ensureAndroidNotificationChannel(capNotif);
-      await capNotif.schedule({
-        notifications: [
-          {
-            id: tag === 'voidcat-standby-ping' ? 7701 : 7702,
-            title,
-            body,
-            channelId: 'voidcat_reminders',
-            smallIcon: 'ic_stat_voidcat',
-            schedule: { at: new Date(Date.now() + 250), allowWhileIdle: true },
-          },
-        ],
-      });
-      osDelivered = true;
+      const perm = await capNotif.checkPermissions?.();
+      const finalPerm =
+        perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
+      if (finalPerm?.display === 'granted') {
+        await capNotif.schedule({
+          notifications: [
+            {
+              id: tag === 'voidcat-standby-ping' ? 7701 : tag === 'voidcat-test-notification' ? 7709 : 7702,
+              title,
+              body,
+              channelId: 'voidcat_reminders_v2',
+              smallIcon: 'ic_stat_voidcat',
+              largeIcon: 'vc_notif_large',
+              iconColor: '#24272D',
+            },
+          ],
+        });
+        osDelivered = true;
+      }
     } catch {
       // fall through to Web Notification API
     }
@@ -638,19 +755,25 @@ class DefaultWebPlatformBridge implements PlatformBridge {
       try {
         await ensureAndroidNotificationChannel(capNotif);
         await capNotif.cancel?.({ notifications: [{ id: 7701 }] }).catch(() => undefined);
-        await capNotif.requestPermissions?.();
-        await capNotif.schedule({
-          notifications: [
-            {
-              id: 7701,
-              title: 'VoidCat',
-              body,
-              channelId: 'voidcat_reminders',
-              smallIcon: 'ic_stat_voidcat',
-              schedule: { at: new Date(safeTriggerAt), allowWhileIdle: true },
-            },
-          ],
-        });
+        const perm = await capNotif.checkPermissions?.();
+        const finalPerm =
+          perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
+        if (finalPerm?.display === 'granted') {
+          await capNotif.schedule({
+            notifications: [
+              {
+                id: 7701,
+                title: 'VoidCat',
+                body,
+                channelId: 'voidcat_reminders_v2',
+                smallIcon: 'ic_stat_voidcat',
+                largeIcon: 'vc_notif_large',
+                iconColor: '#24272D',
+                schedule: { at: new Date(safeTriggerAt), allowWhileIdle: true },
+              },
+            ],
+          });
+        }
       } catch {
         // ignore native plugin fallback
       }
@@ -724,19 +847,25 @@ class DefaultWebPlatformBridge implements PlatformBridge {
       try {
         await ensureAndroidNotificationChannel(capNotif);
         await capNotif.cancel?.({ notifications: [{ id: notifId }] }).catch(() => undefined);
-        await capNotif.requestPermissions?.();
-        await capNotif.schedule({
-          notifications: [
-            {
-              id: notifId,
-              title,
-              body,
-              channelId: 'voidcat_reminders',
-              smallIcon: 'ic_stat_voidcat',
-              schedule: { at: new Date(triggerAtMs), allowWhileIdle: true },
-            },
-          ],
-        });
+        const perm = await capNotif.checkPermissions?.();
+        const finalPerm =
+          perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
+        if (finalPerm?.display === 'granted') {
+          await capNotif.schedule({
+            notifications: [
+              {
+                id: notifId,
+                title,
+                body,
+                channelId: 'voidcat_reminders_v2',
+                smallIcon: 'ic_stat_voidcat',
+                largeIcon: 'vc_notif_large',
+                iconColor: '#24272D',
+                schedule: { at: new Date(triggerAtMs), allowWhileIdle: true },
+              },
+            ],
+          });
+        }
       } catch {
         // ignore native plugin fallback
       }
@@ -797,19 +926,25 @@ class DefaultWebPlatformBridge implements PlatformBridge {
         await ensureAndroidNotificationChannel(capNotif);
         const taskNotifId = stableTaskNotifId(taskId);
         await capNotif.cancel?.({ notifications: [{ id: taskNotifId }] }).catch(() => undefined);
-        await capNotif.requestPermissions?.();
-        await capNotif.schedule({
-          notifications: [
-            {
-              id: taskNotifId,
-              title: title || 'VoidCat',
-              body: cleanBody,
-              channelId: 'voidcat_reminders',
-              smallIcon: 'ic_stat_voidcat',
-              schedule: { at: new Date(safeTrigger), allowWhileIdle: true },
-            },
-          ],
-        });
+        const perm = await capNotif.checkPermissions?.();
+        const finalPerm =
+          perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
+        if (finalPerm?.display === 'granted') {
+          await capNotif.schedule({
+            notifications: [
+              {
+                id: taskNotifId,
+                title: title || 'VoidCat',
+                body: cleanBody,
+                channelId: 'voidcat_reminders_v2',
+                smallIcon: 'ic_stat_voidcat',
+                largeIcon: 'vc_notif_large',
+                iconColor: '#24272D',
+                schedule: { at: new Date(safeTrigger), allowWhileIdle: true },
+              },
+            ],
+          });
+        }
       } catch {
         // ignore native plugin fallback
       }

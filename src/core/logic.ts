@@ -1,3 +1,4 @@
+import { translate } from '../locales';
 import type {
   AITaskMutation,
   AITaskMutationOp,
@@ -3874,6 +3875,29 @@ export function resolveSafePomodoroBaselineMs(
   return safeBase <= safeTotal ? safeBase : 0;
 }
 
+export function calcStandbyDelayMs(settings: Pick<AppSettings, 'standbyPingHours' | 'standbyPingMinutes'>): {
+  hours: number;
+  minutes: number;
+  delayMs: number;
+} {
+  const rawHours =
+    typeof settings.standbyPingHours === 'number' && Number.isFinite(settings.standbyPingHours)
+      ? Math.max(0, Math.min(72, Math.round(settings.standbyPingHours)))
+      : 12;
+  const rawMinutes =
+    typeof settings.standbyPingMinutes === 'number' && Number.isFinite(settings.standbyPingMinutes)
+      ? Math.max(0, Math.min(59, Math.round(settings.standbyPingMinutes)))
+      : 0;
+  // Never allow a 0m standby reminder loop; fall back to 1 min if both are 0
+  const safeHours = rawHours === 0 && rawMinutes === 0 ? 0 : rawHours;
+  const safeMinutes = rawHours === 0 && rawMinutes === 0 ? 1 : rawMinutes;
+  return {
+    hours: safeHours,
+    minutes: safeMinutes,
+    delayMs: (safeHours * 60 + safeMinutes) * 60_000,
+  };
+}
+
 export function buildDynamicNotificationBody(params: {
   kind: 'work_block_ended' | 'break_ended' | 'standby_ping';
   lang: string;
@@ -3882,49 +3906,42 @@ export function buildDynamicNotificationBody(params: {
   hours?: number | null;
   remainingCount?: number | null;
 }): string {
-  const isFa = (params.lang || 'en').toLowerCase().startsWith('fa');
+  const lang = params.lang || 'en';
   const title = (params.taskTitle ?? '').trim().slice(0, 60);
-  const mins = Math.max(1, Math.round(params.minutes || 0));
-  const hrs = Math.max(1, Math.round(params.hours || 0));
+  const mins = Math.max(0, Math.round(params.minutes || 0));
+  const hrs = Math.max(0, Math.round(params.hours || 0));
   const rem = Math.max(0, Math.round(params.remainingCount || 0));
 
   if (params.kind === 'work_block_ended') {
-    if (isFa) {
-      return title
-        ? `${mins > 0 ? `${mins} دقیقه ` : ''}روی «${title}» تموم شد.`
-        : `بازه ${mins > 0 ? `${mins} دقیقه‌ای ` : ''}تموم شد. وضعیتش رو ثبت کن.`;
-    }
+    const safeMin = Math.max(1, mins);
     return title
-      ? `${mins > 0 ? `${mins}m ` : ''}block on "${title}" finished.`
-      : `${mins > 0 ? `${mins}m ` : ''}focus block finished. Log how it went.`;
+      ? translate(lang, 'notifications.workBlockDone', { min: safeMin, title })
+      : translate(lang, 'notifications.workBlockDoneNoTask', { min: safeMin });
   }
 
   if (params.kind === 'break_ended') {
-    if (isFa) {
-      return title
-        ? `استراحت ${mins > 0 ? `${mins} دقیقه‌ای ` : ''}تموم شد. کار باز: «${title}».`
-        : `استراحت ${mins > 0 ? `${mins} دقیقه‌ای ` : ''}تموم شد.`;
-    }
+    const safeMin = Math.max(1, mins);
     return title
-      ? `${mins > 0 ? `${mins}m ` : ''}break is up. Open task: "${title}".`
-      : `${mins > 0 ? `${mins}m ` : ''}break is up.`;
+      ? translate(lang, 'notifications.breakDone', { min: safeMin, title })
+      : translate(lang, 'notifications.breakDoneNoTask', { min: safeMin });
   }
 
-  // standby_ping
-  if (isFa) {
-    if (title) {
-      return `«${title}» هنوز بازه${rem > 1 ? ` (${rem} کار در صف)` : ''}. ${hrs} ساعت گذشته.`;
-    }
-    return rem > 0
-      ? `${rem} کار باز در صف مونده. ${hrs} ساعت گذشته.`
-      : `${hrs} ساعت از آخرین مکث گذشته.`;
-  }
+  // standby_ping: localized duration supporting both hours and minutes across all 13 languages
+  const dur =
+    hrs > 0 && mins > 0
+      ? translate(lang, 'notifications.durHM', { h: hrs, m: mins })
+      : hrs > 0
+      ? translate(lang, 'notifications.durH', { h: hrs })
+      : translate(lang, 'notifications.durM', { m: Math.max(1, mins) });
+
   if (title) {
-    return `"${title}" is still open${rem > 1 ? ` (${rem} queued)` : ''}. ${hrs}h since you paused.`;
+    return rem > 1
+      ? translate(lang, 'notifications.standbyWithTaskQueue', { title, count: rem, dur })
+      : translate(lang, 'notifications.standbyWithTask', { title, dur });
   }
   return rem > 0
-    ? `${rem} open task${rem > 1 ? 's' : ''} waiting. ${hrs}h since you paused.`
-    : `${hrs}h since your last pause.`;
+    ? translate(lang, 'notifications.standbyQueue', { count: rem, dur })
+    : translate(lang, 'notifications.standbyIdle', { dur });
 }
 
 /**

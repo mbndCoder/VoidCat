@@ -71,8 +71,8 @@ if (!manifest.includes('AndroidForegroundService')) {
 }
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 
-// 2. Patch android/app/build.gradle with ABI splits (arm64-v8a, armeabi-v7a, x86_64, universal)
-//    and env-based release signing when GitHub Secrets are configured.
+// 2. Patch android/app/build.gradle for a single clean Universal APK
+//    (eliminates 3 byte-identical ABI split APKs) and env-based release signing when secrets are configured.
 const gradlePath = path.join(root, 'android/app/build.gradle');
 if (!fs.existsSync(gradlePath)) {
   throw new Error(`build.gradle not found at ${gradlePath}`);
@@ -83,8 +83,8 @@ gradle = gradle
   .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
   .replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
 
-if (!gradle.includes('splits {')) {
-  const abiAndSigning = `
+if (!gradle.includes('signingConfigs {')) {
+  const signingBlock = `
     signingConfigs {
         release {
             def ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -96,19 +96,8 @@ if (!gradle.includes('splits {')) {
             }
         }
     }
-
-    if (!project.hasProperty('disableAbiSplits')) {
-        splits {
-            abi {
-                enable = true
-                reset()
-                include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
-                universalApk = true
-            }
-        }
-    }
 `;
-  gradle = gradle.replace(/android\s*\{/, `android {${abiAndSigning}`);
+  gradle = gradle.replace(/android\s*\{/, `android {${signingBlock}`);
 }
 
 // Wire signingConfig onto buildTypes.release (NOT signingConfigs.release!) when keystore env var exists
@@ -149,9 +138,79 @@ if (fs.existsSync(androidIconsSrc)) {
   }
 }
 
-// 4. Add monochrome status-bar notification icon (referenced by capacitor.config.ts smallIcon)
+// 4. Add monochrome status-bar notification icon (Android OS requires monochrome white alpha for smallIcon)
+//    AND copy full-color VoidCat icon as vc_notif_large.png for the expanded notification shade largeIcon.
 const drawableDir = path.join(resDir, 'drawable');
 fs.mkdirSync(drawableDir, { recursive: true });
+const roundLargeSrc = path.join(androidIconsSrc, 'mipmap-xxxhdpi/ic_launcher_round.png');
+if (fs.existsSync(roundLargeSrc)) {
+  fs.copyFileSync(roundLargeSrc, path.join(drawableDir, 'vc_notif_large.png'));
+} else if (fs.existsSync(fallbackIcon)) {
+  fs.copyFileSync(fallbackIcon, path.join(drawableDir, 'vc_notif_large.png'));
+}
+
+// 5. Inject true sticky-immersive fullscreen JavascriptInterface into MainActivity.java
+//    so Stealth/Calm Focus Mode hides BOTH Android status bar and bottom navigation bar.
+function findMainActivity(dir) {
+  if (!fs.existsSync(dir)) return null;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const hit = findMainActivity(full);
+      if (hit) return hit;
+    } else if (entry.name === 'MainActivity.java') {
+      return full;
+    }
+  }
+  return null;
+}
+
+const mainActivityPath = findMainActivity(path.join(root, 'android/app/src/main/java'));
+if (mainActivityPath) {
+  let java = fs.readFileSync(mainActivityPath, 'utf8');
+  if (!java.includes('VoidCatFullscreen')) {
+    java = java.replace(
+      /import com\.getcapacitor\.BridgeActivity;/,
+      `import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.BridgeActivity;`
+    );
+    java = java.replace(
+      /public class MainActivity extends BridgeActivity\s*\{/,
+      `public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            this.bridge.getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void setFullscreen(final boolean enabled) {
+                    runOnUiThread(() -> {
+                        WindowInsetsControllerCompat controller =
+                            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                        if (controller == null) return;
+                        controller.setSystemBarsBehavior(
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        );
+                        if (enabled) {
+                            controller.hide(WindowInsetsCompat.Type.systemBars());
+                        } else {
+                            controller.show(WindowInsetsCompat.Type.systemBars());
+                        }
+                    });
+                }
+            }, "VoidCatFullscreen");
+        }
+    }
+`
+    );
+    fs.writeFileSync(mainActivityPath, java, 'utf8');
+  }
+}
+
 const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -167,4 +226,4 @@ const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_voidcat.xml'), notifIconXml, 'utf8');
 
-console.log(`Patched Android project: versionName=${versionName}, versionCode=${versionCode}, ABIs=arm64-v8a,armeabi-v7a,x86_64,universal`);
+console.log(`Patched Android project: versionName=${versionName}, versionCode=${versionCode}, single universal APK + largeIcon + VoidCatFullscreen`);

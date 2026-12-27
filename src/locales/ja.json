@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "標準",
   "settings.uiScaleLarge": "大",
   "settings.uiScaleXLarge": "特大",
-  "settings.biometricActiveBadge": "生体認証が有効"
+  "settings.biometricActiveBadge": "生体認証が有効",
+  "notifications.workBlockDone": "「{{title}}」の{{min}}分ブロックが完了しました。",
+  "notifications.workBlockDoneNoTask": "{{min}}分の集中ブロックが完了しました。記録しましょう。",
+  "notifications.breakDone": "{{min}}分の休憩が終わりました。進行中：「{{title}}」",
+  "notifications.breakDoneNoTask": "{{min}}分の休憩が終わりました。",
+  "notifications.standbyWithTask": "「{{title}}」がまだ残っています。中断から{{dur}}経過。",
+  "notifications.standbyWithTaskQueue": "「{{title}}」が残っています（他{{count}}件）。中断から{{dur}}経過。",
+  "notifications.standbyQueue": "未完了のタスクが{{count}}件あります。{{dur}}経過。",
+  "notifications.standbyIdle": "前回の中断から{{dur}}が経過しました。",
+  "notifications.durHM": "{{h}}時間{{m}}分",
+  "notifications.durH": "{{h}}時間",
+  "notifications.durM": "{{m}}分",
+  "notifications.timerRunning": "タイマー計測中",
+  "notifications.breakRunning": "休憩中",
+  "settings.standbyMinUnit": "分"
 }

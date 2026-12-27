@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from '../locales';
-import { getGuideCopy } from '../data/guideCopy';
+import { getGuideCopy, loadGuideLocale } from '../data/guideCopy';
 import type { AppStation, SettingsTab, TaskPriority } from '../types/voidcat';
 
 interface LiveTourStep {
@@ -66,6 +66,8 @@ const AI_TOUR_STEPS: LiveTourStep[] = [
   { id: 'g_set_memory', selector: '[data-testid="living-memory-edit-btn"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'memory', catPopupOpen: false } },
   { id: 'g_set_lang', selector: '[data-testid="settings-language-trigger"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
   { id: 'g_set_theme', selector: '[data-testid="settings-theme-auto"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
+  { id: 'g_set_uiscale', selector: '[data-testid="settings-uiscale-group"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
+  { id: 'g_set_lock', selector: '[data-testid="settings-lock-section"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
   { id: 'g_set_privacy', selector: '[data-testid="settings-privacy-btn"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
   { id: 'g_set_coffee', selector: '[data-testid="settings-coffee-link"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
 ];
@@ -116,6 +118,17 @@ export const InteractiveTutorial: React.FC = () => {
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<RectBox | null>(null);
   const [vp, setVp] = useState({ w: 1024, h: 768 });
+  const [, setLocaleRev] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    void loadGuideLocale(lang).then(() => {
+      if (alive) setLocaleRev((r) => r + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [lang]);
 
   useEffect(() => {
     if (tourActive) {

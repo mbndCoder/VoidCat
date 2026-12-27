@@ -35,7 +35,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_dump_mic: {
     title: 'دکمه میکروفون',
-    body: 'اگر حوصله تایپ نداری بزن روش و حرف بزن. اگه مرورگرت سرویس گفتار نداشت، می‌تونی بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا یک‌بار دانلود کنی یا از میکروفون کیبورد گوشیت استفاده کنی.',
+    body: 'اگر حوصله تایپ نداری بزن روش و حرف بزن. روی اندروید از تشخیص گفتار بومی دستگاه استفاده می‌کنه و اگه سرویس گفتار در دسترس نبود، می‌تونی بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا یک‌بار دانلود کنی.',
   },
   g_dump_next: {
     title: 'ادامه به مرحله انرژی',
@@ -59,7 +59,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_timer: {
     title: 'تایمر کار',
-    body: 'روی همین عدد بزن تا شروع کنه یا مکث بده. تو حالت پومودورو کلاسیک معکوس می‌شماره.',
+    body: 'روی همین عدد بزن تا شروع کنه یا مکث بده. تو حالت پومودورو کلاسیک معکوس می‌شماره و روی اندروید حتی با بستن برنامه، تایمر زنده در نوار اعلان باقی می‌مونه.',
   },
   g_card_edit: {
     title: 'ویرایش مستقیم کارت',
@@ -79,7 +79,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_void_btn: {
     title: 'دکمه وُید (پایین صفحه)',
-    body: 'هر تغییری تو برنامه‌ت افتاد (جابه‌جایی کار، تأخیر چندروزه، پیشنهاد کار سبک یا شروع چرت/خواب) بزن اینجا و راحت به وُید بگو.',
+    body: 'هر تغییری تو برنامه‌ت افتاد (جابه‌جایی کار، تأخیر چندروزه، پیشنهاد کار بعدی بر اساس همین چت یا شروع چرت/خواب) بزن اینجا و راحت به وُید بگو.',
   },
   g_chat_input: {
     title: 'کادر گفت‌وگو با وُید',
@@ -87,7 +87,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_chat_mic: {
     title: 'ورودی صوتی داخل چت',
-    body: 'مستقیم با صدا پیامت رو توی کادر چت بیار. اگه مرورگرت پشتیبانی نکرد، افزونه صوتی آفلاین (tinyasr) توی تنظیمات صدا هست.',
+    body: 'مستقیم با صدا پیامت رو توی کادر چت بیار. روی اندروید از تشخیص گفتار بومی استفاده میشه و افزونه صوتی آفلاین (tinyasr) هم توی تنظیمات صدا هست.',
   },
   g_chat_send: {
     title: 'دکمه ارسال',
@@ -123,7 +123,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_shut_end: {
     title: 'پایان روز و خواب',
-    body: 'کارهای حیاتی برای فردا پارک میشن، یه بازبینی کوتاه و صادقانه انجام میشه و یک ستاره تازه توی آسمان من ثبت میشه.',
+    body: 'کارهای حیاتی برای فردا پارک میشن، یه بازبینی کوتاه و صادقانه انجام میشه و یک ستاره تازه توی آسمان من ثبت میشه. اگه اپ بدون تایمر فعال تا روز بعد باز بمونه، روز جدید خودکار شروع میشه.',
   },
   g_sky: {
     title: 'آسمان من',
@@ -155,11 +155,11 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_set_stealth: {
     title: 'حالت تمرکز آرام',
-    body: 'دکمه‌های فرعی و دکمه‌های پایین کارت رو کمرنگ و پنهان می‌کنه تا فقط کارت کار و سوایپ جلوی چشمت باشه.',
+    body: 'دکمه‌های فرعی رو پنهان می‌کنه و روی موبایل نوار وضعیت و دکمه‌های ناوبری رو هم تمام‌صفحه مخفی می‌کنه تا فقط کارت کار و سوایپ جلوی چشمت باشه.',
   },
   g_set_notif: {
     title: 'یادآور آماده‌باش',
-    body: 'اگه فعال باشه و مدت زیادی سر نزنی، یک اعلان کوتاه می‌فرسته. هر وقت خواستی از تنظیمات گوشی یا مرورگر بی‌صداش کن.',
+    body: 'ساعت و دقیقه دلخواهت رو تنظیم کن تا اگه مدت زیادی سر نزنی اعلان کوتاه بیاد. تست اعلان فوریه و تو نوار بازشده آیکون رنگی برنامه رو نشون میده؛ هر وقت خواستی از تنظیمات گوشی یا مرورگر بی‌صداش کن.',
   },
   g_set_break_nudge: {
     title: 'اعلان پایان استراحت',
@@ -184,6 +184,14 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   g_set_theme: {
     title: 'ظاهر و تم',
     body: 'می‌تونی روی خودکار دستگاه بمونی یا تم تیره و روشن رو دستی انتخاب کنی.',
+  },
+  g_set_uiscale: {
+    title: 'اندازه متن',
+    body: 'می‌تونی متن کل برنامه رو بین عادی، بزرگ و خیلی بزرگ تغییر بدی تا روی هر صفحه‌ای راحت خونده بشه.',
+  },
+  g_set_lock: {
+    title: 'قفل حریم خصوصی و بیومتریک',
+    body: 'برای قفل کردن برنامه رمز رو دو بار وارد کن تا اشتباهی ذخیره نشه؛ اگه دستگاهت پشتیبانی کنه اثر انگشت/چهره هم فعال میشه. چون رمز محلی و بدون سروره، دکمه فراموشی نداره؛ همیشه بکاپ JSON نگه دار.',
   },
   g_set_privacy: {
     title: 'حریم خصوصی، قوانین و گیت‌هاب',
@@ -280,7 +288,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_dump_mic: {
     title: 'Voice Input Button',
-    body: 'Tap to dictate instead of typing. If your browser lacks speech recognition, download the optional offline voice pack (tinyasr) in Voice Settings or use keyboard dictation.',
+    body: 'Tap to dictate instead of typing. On Android it uses native speech recognition; if unavailable, download the optional offline voice pack (tinyasr) in Voice Settings.',
   },
   g_dump_next: {
     title: 'Continue to Energy',
@@ -304,7 +312,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_timer: {
     title: 'Work Timer',
-    body: 'Tap the clock to start or pause. In Classic Pomodoro it counts down.',
+    body: 'Tap the clock to start or pause. In Classic Pomodoro it counts down, and on Android a live timer stays visible in the notification shade while running.',
   },
   g_card_edit: {
     title: 'Inline Card Edit',
@@ -324,7 +332,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_void_btn: {
     title: 'Void Button',
-    body: 'Tap here to talk to Void: reschedule days ahead, ask for a suggestion, or request sleep/nap.',
+    body: 'Tap here to talk to Void: reschedule days ahead, ask for a next step grounded in this chat, or request sleep/nap.',
   },
   g_chat_input: {
     title: 'Chat Input',
@@ -332,7 +340,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_chat_mic: {
     title: 'Chat Microphone',
-    body: 'Dictate straight into the message box. If browser speech fails, you can install the offline voice pack (tinyasr) in Voice Settings.',
+    body: 'Dictate straight into the message box. Android uses native speech recognition, with the optional offline voice pack (tinyasr) in Voice Settings.',
   },
   g_chat_send: {
     title: 'Send',
@@ -368,7 +376,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_shut_end: {
     title: 'End Day & Sleep',
-    body: 'Parks Critical work for tomorrow, runs a short reflection, and adds a star to My Sky.',
+    body: 'Parks Critical work for tomorrow, runs a short reflection, and adds a star to My Sky. If left open overnight without an active timer, a fresh day starts automatically.',
   },
   g_sky: {
     title: 'My Sky',
@@ -400,11 +408,11 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_set_stealth: {
     title: 'Stealth Focus Mode',
-    body: 'Hides extra card buttons and dims corner controls so only the active card and swipes stay visible.',
+    body: 'Hides extra card buttons and enters true fullscreen on mobile (hiding status and navigation bars) so only the active card and swipes remain.',
   },
   g_set_notif: {
     title: 'Standby Reminder',
-    body: 'Sends a quiet dynamic reminder if you stay away for a while. Mute anytime in your browser or OS settings.',
+    body: 'Pick hours and minutes for a quiet reminder when you are away. Test notifications fire immediately with the full-color icon in the expanded shade; mute anytime in OS or browser settings.',
   },
   g_set_break_nudge: {
     title: 'Break End Notification',
@@ -429,6 +437,14 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   g_set_theme: {
     title: 'Theme',
     body: 'Follow your device automatically or pick Dark / Light manually.',
+  },
+  g_set_uiscale: {
+    title: 'Text Size',
+    body: 'Switch the app text scale between Normal, Large, and Extra Large for comfortable reading on any screen.',
+  },
+  g_set_lock: {
+    title: 'Privacy Lock & Biometrics',
+    body: 'Enter your passcode twice so typos never lock you out, and optionally enable fingerprint/face unlock. Because locking is strictly local with no server, there is no password reset—keep a JSON backup.',
   },
   g_set_privacy: {
     title: 'Privacy, License & GitHub',
@@ -492,8 +508,41 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
 };
 
+const EXTRA_LOCALES_CACHE: Partial<Record<string, Record<string, GuideCopyItem>>> = {};
+
+const EXTRA_LOCALE_LOADERS: Record<string, () => Promise<{ default: Record<string, GuideCopyItem> }>> = {
+  ar: () => import('./guideLocales/ar'),
+  es: () => import('./guideLocales/es'),
+  fr: () => import('./guideLocales/fr'),
+  de: () => import('./guideLocales/de'),
+  tr: () => import('./guideLocales/tr'),
+  ru: () => import('./guideLocales/ru'),
+  zh: () => import('./guideLocales/zh'),
+  ja: () => import('./guideLocales/ja'),
+  ko: () => import('./guideLocales/ko'),
+  pt: () => import('./guideLocales/pt'),
+  hi: () => import('./guideLocales/hi'),
+};
+
+export async function loadGuideLocale(lang: string): Promise<void> {
+  const base = (lang || 'en').toLowerCase().split('-')[0];
+  if (base === 'fa' || base === 'en' || EXTRA_LOCALES_CACHE[base]) return;
+  const loader = EXTRA_LOCALE_LOADERS[base];
+  if (!loader) return;
+  const mod = await loader();
+  EXTRA_LOCALES_CACHE[base] = mod.default;
+}
+
+export const GUIDE_COPY_IDS: readonly string[] = Object.freeze(Object.keys(EN_COPY));
+
 export function getGuideCopy(lang: string, id: string): GuideCopyItem {
-  const isFa = (lang || 'en').toLowerCase().startsWith('fa');
-  const map = isFa ? FA_COPY : EN_COPY;
-  return map[id] ?? EN_COPY[id] ?? { title: id, body: '' };
+  const base = (lang || 'en').toLowerCase().split('-')[0];
+  if (base === 'fa') {
+    return FA_COPY[id] ?? EN_COPY[id] ?? { title: id, body: '' };
+  }
+  const extra = EXTRA_LOCALES_CACHE[base];
+  if (extra && extra[id]) {
+    return extra[id];
+  }
+  return EN_COPY[id] ?? { title: id, body: '' };
 }

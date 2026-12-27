@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "보통",
   "settings.uiScaleLarge": "크게",
   "settings.uiScaleXLarge": "아주 크게",
-  "settings.biometricActiveBadge": "생체 인증 활성화됨"
+  "settings.biometricActiveBadge": "생체 인증 활성화됨",
+  "notifications.workBlockDone": "「{{title}}」 {{min}}분 집중이 끝났습니다.",
+  "notifications.workBlockDoneNoTask": "{{min}}분 집중이 끝났습니다. 기록을 남겨 주세요.",
+  "notifications.breakDone": "{{min}}분 휴식이 끝났습니다. 열린 작업: 「{{title}}」",
+  "notifications.breakDoneNoTask": "{{min}}분 휴식이 끝났습니다.",
+  "notifications.standbyWithTask": "「{{title}}」 작업이 아직 남아 있어요. {{dur}} 지났습니다.",
+  "notifications.standbyWithTaskQueue": "「{{title}}」 외 {{count}}건이 남아 있어요. {{dur}} 지났습니다.",
+  "notifications.standbyQueue": "대기 중인 작업 {{count}}건이 있습니다. {{dur}} 지났습니다.",
+  "notifications.standbyIdle": "마지막 휴식 후 {{dur}} 지났습니다.",
+  "notifications.durHM": "{{h}}시간 {{m}}분",
+  "notifications.durH": "{{h}}시간",
+  "notifications.durM": "{{m}}분",
+  "notifications.timerRunning": "타이머 실행 중",
+  "notifications.breakRunning": "휴식 중",
+  "settings.standbyMinUnit": "분"
 }

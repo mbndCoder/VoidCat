@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "Normal",
   "settings.uiScaleLarge": "Grande",
   "settings.uiScaleXLarge": "Extra grande",
-  "settings.biometricActiveBadge": "Biometría activa"
+  "settings.biometricActiveBadge": "Biometría activa",
+  "notifications.workBlockDone": "Bloque de {{min}} min en «{{title}}» terminado.",
+  "notifications.workBlockDoneNoTask": "Bloque de enfoque ({{min}} min) terminado. Registra cómo fue.",
+  "notifications.breakDone": "Descanso de {{min}} min terminado. Tarea abierta: «{{title}}».",
+  "notifications.breakDoneNoTask": "Descanso de {{min}} min terminado.",
+  "notifications.standbyWithTask": "«{{title}}» sigue abierta. {{dur}} desde tu pausa.",
+  "notifications.standbyWithTaskQueue": "«{{title}}» sigue abierta ({{count}} pendientes). {{dur}} desde tu pausa.",
+  "notifications.standbyQueue": "{{count}} tareas pendientes. {{dur}} desde tu pausa.",
+  "notifications.standbyIdle": "{{dur}} desde tu última pausa.",
+  "notifications.durHM": "{{h}} h {{m}} min",
+  "notifications.durH": "{{h}} h",
+  "notifications.durM": "{{m}} min",
+  "notifications.timerRunning": "Temporizador activo",
+  "notifications.breakRunning": "Descanso activo",
+  "settings.standbyMinUnit": "min"
 }

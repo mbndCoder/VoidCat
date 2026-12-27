@@ -25,6 +25,7 @@ import {
   calcPausedTimerIdleMinutes,
   calcPostTaskOfflineBreakMinutes,
   calcRestRemainingAndOvertime,
+  calcStandbyDelayMs,
   calcSuggestedBreakMinutes,
   calcTaskAccumulatedWorkMs,
   capChatMessages,
@@ -5458,9 +5459,10 @@ test('multi-platform config invariants: Tauri 2.0 detection/CSP, Cloudflare head
   assert.ok(releaseYml.includes('VoidCat-ios-unsigned.ipa'), 'release.yml must build unsigned iOS IPA');
 
   const patchScript = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
-  for (const needle of ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'universalApk = true', 'ic_stat_voidcat.xml', 'disableAbiSplits', 'buildTypes\\s*\\{\\s*release\\s*\\{']) {
+  for (const needle of ['ic_stat_voidcat.xml', 'vc_notif_large.png', 'VoidCatFullscreen', 'WindowInsetsControllerCompat', 'buildTypes\\s*\\{\\s*release\\s*\\{']) {
     assert.ok(patchScript.includes(needle), `Android patch script missing ${needle}`);
   }
+  assert.equal(patchScript.includes('arm64-v8a'), false, 'ABI splits removed in favor of single universal APK');
   const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
   assert.ok(
     promptSrc.includes('HONEST UNCERTAINTY & NO LIVE WEB ACCESS'),
@@ -5569,6 +5571,116 @@ test('mobile hardening: void-leak sanitizer, telemetry rename, day rollover, hea
     rootDoneCount: 0,
   });
   assert.equal(explicitRest.length, 1, 'explicit rest request must keep start_rest chip');
+});
+
+test('rc3 mobile root-cause fixes: tinyasr v10 ABI, native Android STT, swipe lostpointercapture, immersive fullscreen, next_task chat history, 13-locale notifications & minutes', () => {
+  // 1. tinyasr worker uses API v10 7-arg signature (NO sBuf passed as clockPtr -> eliminates table index out of bounds!)
+  const workerSrc = fs.readFileSync(path.resolve('src/services/tinyAsrWorker.ts'), 'utf8');
+  assert.ok(workerSrc.includes('errPtr,\n        512'), 'tinyasr_session_new must pass errPtr, 512');
+  assert.equal(workerSrc.includes('sBuf ? sBuf[0] : 0'), false, 'must NOT pass startLang C-string pointer as clock function pointer');
+
+  // 2. Native Android SpeechRecognizer wired in stt.ts
+  const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
+  assert.ok(sttSrc.includes('NativeAndroidSpeechProvider'));
+  assert.ok(sttSrc.includes('@capacitor-community/speech-recognition'));
+
+  // 3. Swipe safety: onLostPointerCapture + blur reset + button onPointerDown stopPropagation + Stealth fullscreen
+  const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
+  assert.ok(tunnelSrc.includes('onLostPointerCapture'));
+  assert.ok(tunnelSrc.includes("window.addEventListener('blur'"));
+  assert.ok(tunnelSrc.includes('setImmersiveFullscreen'));
+  assert.ok(tunnelSrc.includes('onPointerDown={(e) => e.stopPropagation()}'));
+
+  // 4. Platform bridge: largeIcon, live ticking FGS timer, immersive fullscreen
+  const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
+  assert.ok(bridgeSrc.includes("largeIcon: 'vc_notif_large'"));
+  assert.ok(bridgeSrc.includes('startLiveForegroundTimer'));
+  assert.ok(bridgeSrc.includes('setImmersiveFullscreen'));
+
+  // 5. Standby ping supports hours + minutes across all 13 locales with zero English bleed into Arabic/Persian/Spanish/Japanese
+  assert.deepEqual(calcStandbyDelayMs({ standbyPingHours: 0, standbyPingMinutes: 15 }), {
+    hours: 0,
+    minutes: 15,
+    delayMs: 15 * 60_000,
+  });
+  assert.deepEqual(calcStandbyDelayMs({ standbyPingHours: 0, standbyPingMinutes: 0 }), {
+    hours: 0,
+    minutes: 1,
+    delayMs: 60_000,
+  });
+  const arStandby = buildDynamicNotificationBody({
+    kind: 'standby_ping',
+    lang: 'ar',
+    taskTitle: 'كتابة الملاحظة',
+    hours: 1,
+    minutes: 30,
+    remainingCount: 2,
+  });
+  assert.ok(arStandby.includes('كتابة الملاحظة'));
+  assert.ok(arStandby.includes('1') && arStandby.includes('30'));
+  assert.equal(/[A-Za-z]/.test(arStandby), false, 'Arabic notification must contain zero English words');
+
+  const esBreak = buildDynamicNotificationBody({
+    kind: 'break_ended',
+    lang: 'es',
+    taskTitle: 'Leer',
+    minutes: 10,
+  });
+  assert.ok(esBreak.includes('Descanso') && esBreak.includes('Leer'));
+
+  // 6. requestNextTaskFromAI passes previous_chat_turns and suppresses stale morning brainDumpRaw after chat
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  const nextTaskFn = storeSrc.slice(storeSrc.indexOf('requestNextTaskFromAI: async'));
+  assert.ok(nextTaskFn.slice(0, 5000).includes('previous_chat_turns: previousChatTurns'));
+  assert.ok(nextTaskFn.slice(0, 5000).includes("previousChatTurns.length > 0 ? '' : state.currentSession?.brainDumpRaw ?? ''"));
+});
+
+test('rc3 instant notification channel, modal animations, single universal APK CI, and 13-language spotlight guide parity', async () => {
+  // 1. Instant notification dispatch omits AlarmManager schedule, uses voidcat_reminders_v2 (importance 4),
+  //    checks finalPerm?.display === 'granted', and caches FGS channel creation
+  const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
+  assert.ok(bridgeSrc.includes("id: 'voidcat_reminders_v2'"));
+  assert.ok(bridgeSrc.includes('importance: 4'));
+  assert.ok(bridgeSrc.includes('fgsChannelReady'));
+  assert.equal((bridgeSrc.match(/finalPerm\?\.display === 'granted'/g) ?? []).length, 4);
+  const dispatchBlock = bridgeSrc.slice(
+    bridgeSrc.indexOf('async function dispatchGentleNotification'),
+    bridgeSrc.indexOf('export async function sendTestSilentNotification')
+  );
+  assert.equal(dispatchBlock.includes('schedule:'), false, 'immediate notification must omit schedule');
+
+  // 2. Modal animation classes wired in PrivacyModal, SettingsModal & ZenTunnelView
+  const privacySrc = fs.readFileSync(path.resolve('src/components/PrivacyModal.tsx'), 'utf8');
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
+  assert.ok(privacySrc.includes('vc-backdrop-enter') && privacySrc.includes('vc-sheet-enter'));
+  assert.ok(settingsSrc.includes('settings-uiscale-group') && settingsSrc.includes('settings-lock-section'));
+  assert.ok(tunnelSrc.includes('vc-backdrop-enter') && tunnelSrc.includes('vc-sheet-enter'));
+
+  // 3. Single universal APK CI & patcher (no duplicate ABI splits)
+  const releaseYml = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
+  assert.ok(releaseYml.includes('VoidCat-android-universal-release.apk'));
+  assert.equal(releaseYml.includes('VoidCat-android-arm64-v8a-release.apk'), false);
+  assert.equal(releaseYml.includes('bundleRelease'), false);
+
+  // 4. All 13 UI languages have complete spotlight guide copy parity (including new g_set_uiscale & g_set_lock)
+  const { GUIDE_COPY_IDS, getGuideCopy, loadGuideLocale } = await import('../data/guideCopy');
+  assert.ok(GUIDE_COPY_IDS.includes('g_set_uiscale'));
+  assert.ok(GUIDE_COPY_IDS.includes('g_set_lock'));
+  assert.ok(GUIDE_COPY_IDS.length >= 62);
+
+  for (const lang of ['fa', 'en', 'ar', 'es', 'fr', 'de', 'tr', 'ru', 'zh', 'ja', 'ko', 'pt', 'hi']) {
+    await loadGuideLocale(lang);
+    for (const id of GUIDE_COPY_IDS) {
+      const item = getGuideCopy(lang, id);
+      assert.ok(item.title.trim().length > 0, `${lang} missing title for ${id}`);
+      assert.ok(item.body.trim().length > 0, `${lang} missing body for ${id}`);
+      if (lang !== 'en' && id !== 'g_sz_privacy') {
+        const enItem = getGuideCopy('en', id);
+        assert.notEqual(item.body, enItem.body, `${lang} body for ${id} fell back to English`);
+      }
+    }
+  }
 });
 
 

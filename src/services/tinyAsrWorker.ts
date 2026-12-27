@@ -21,13 +21,15 @@ interface TinyAsrExports {
     errPtr: number,
     errLen: number
   ) => number;
+  tinyasr_version?: () => number;
   tinyasr_session_new: (
     m: number,
-    langsPtr: number,
-    startLangPtr: number,
+    langPtr: number,
     clockPtr: number,
     beam: number,
-    lowCpu: number
+    lowCpu: number,
+    errPtr: number,
+    errLen: number
   ) => number;
   tinyasr_session_push: (s: number, pcmPtr: number, n: number) => number;
   tinyasr_session_finish: (s: number) => number;
@@ -38,7 +40,7 @@ interface TinyAsrExports {
 type WorkerInMsg =
   | { type: 'init'; wasm: ArrayBuffer; vad: ArrayBuffer; para: ArrayBuffer | null }
   | { type: 'model'; file: string; buf: ArrayBuffer }
-  | { type: 'start'; file: string; langs: string; startLang: string; gen?: number }
+  | { type: 'start'; file: string; lang?: string; langs?: string; startLang?: string; gen?: number }
   | { type: 'audio'; pcm: Float32Array; gen?: number }
   | { type: 'stop'; gen?: number }
   | { type: 'dispose' };
@@ -165,18 +167,26 @@ self.onmessage = async (ev: MessageEvent<WorkerInMsg>) => {
       if (!modelPtr) {
         throw new Error(`Model not loaded: ${m.file}`);
       }
-      const lBuf = putCString(m.langs);
-      const sBuf = m.startLang ? putCString(m.startLang) : null;
+      // API v10 takes exactly ONE language code + clock ptr + beam + lowCpu + err buffer.
+      const singleLang = (m.lang || m.startLang || (m.langs ?? '').split(',')[0] || '').trim();
+      const lBuf = putCString(singleLang);
+      const errPtr = exportsRef.tinyasr_alloc(512);
+      memBytes()[errPtr] = 0;
       activeSession = exportsRef.tinyasr_session_new(
         modelPtr,
         lBuf[0],
-        sBuf ? sBuf[0] : 0,
         exportsRef.tinyasr_clock(),
         BEAM,
-        0
+        0,
+        errPtr,
+        512
       );
+      const errMsg = readCString(errPtr);
       freeBuf(lBuf);
-      if (sBuf) freeBuf(sBuf);
+      exportsRef.tinyasr_dealloc(errPtr, 512);
+      if (!activeSession) {
+        throw new Error(errMsg || `Could not start recognition for "${singleLang}"`);
+      }
       self.postMessage({ type: 'started', file: m.file, gen: activeSessionGen });
       return;
     }

@@ -87,7 +87,7 @@ export const ScreenZero: React.FC = () => {
               <div
                 role="listbox"
                 data-testid="screenzero-language-menu"
-                className="absolute start-0 mt-1.5 w-52 max-h-64 overflow-y-auto rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] p-1.5 space-y-0.5 z-30 shadow-lg text-start"
+                className="vc-menu-enter absolute start-0 mt-1.5 w-52 max-h-64 overflow-y-auto rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] p-1.5 space-y-0.5 z-30 shadow-lg text-start"
               >
                 {AVAILABLE_LANGUAGES.map((l) => {
                   const selected = l.code === lang;

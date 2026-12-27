@@ -581,5 +581,19 @@
   "settings.uiScaleNormal": "عادي",
   "settings.uiScaleLarge": "كبير",
   "settings.uiScaleXLarge": "كبير جداً",
-  "settings.biometricActiveBadge": "الفتح بالبصمة نشط"
+  "settings.biometricActiveBadge": "الفتح بالبصمة نشط",
+  "notifications.workBlockDone": "انتهت {{min}} دقيقة على «{{title}}».",
+  "notifications.workBlockDoneNoTask": "انتهت جلسة التركيز ({{min}} د). سجّل نتيجتها.",
+  "notifications.breakDone": "انتهت الاستراحة ({{min}} د). المهمة المفتوحة: «{{title}}».",
+  "notifications.breakDoneNoTask": "انتهت الاستراحة ({{min}} د).",
+  "notifications.standbyWithTask": "«{{title}}» ما زالت مفتوحة. مضى {{dur}}.",
+  "notifications.standbyWithTaskQueue": "«{{title}}» ما زالت مفتوحة ({{count}} في القائمة). مضى {{dur}}.",
+  "notifications.standbyQueue": "هناك {{count}} مهام مفتوحة. مضى {{dur}}.",
+  "notifications.standbyIdle": "مضى {{dur}} منذ آخر توقف.",
+  "notifications.durHM": "{{h}} س و{{m}} د",
+  "notifications.durH": "{{h}} ساعة",
+  "notifications.durM": "{{m}} دقيقة",
+  "notifications.timerRunning": "المؤقت يعمل",
+  "notifications.breakRunning": "الاستراحة جارية",
+  "settings.standbyMinUnit": "دقيقة"
 }

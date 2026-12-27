@@ -114,6 +114,7 @@ export interface AppSettings {
   soundEffectsEnabled: boolean;
   silentStandbyPingEnabled: boolean;
   standbyPingHours?: number;
+  standbyPingMinutes?: number;
   breakEndNudgeEnabled: boolean;
   stealthModeEnabled: boolean;
   desktopMiniPillEnabled: boolean;

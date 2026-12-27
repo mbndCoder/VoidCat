@@ -13,7 +13,7 @@ When VoidCat opens for the first time, you see a short intro, language selector 
 - **Start with AI:** Core VoidCat experience. Connect your own API key in Settings so Void can organize your thoughts, break down hard tasks, schedule future items, evaluate focus blocks honestly, and run nightly reflections.
 - **Offline (Manual Mode):** Straight to a manual single-card queue without waiting for network checks or failing requests. You can reconnect AI later anytime from Settings or the offline bar.
 
-Inside the app, you can replay the live **Spotlight Walkthrough** anytime (separate guided tours exist for AI mode and Offline mode, highlighting one real UI control per step).
+Inside the app, you can replay the live **Spotlight Walkthrough** anytime in **all 13 UI languages** (separate guided tours exist for AI mode and Offline mode, highlighting one real UI control per step — including Text Size, 2-step Passcode + Biometric Lock, Standby Hours & Minutes, Stealth fullscreen, Live Android background timer, native/offline voice, and auto day rollover).
 
 ---
 
@@ -114,7 +114,9 @@ Only **one task card** sits on screen at a time. The rest stay hidden in your qu
 - **Zombie Timer Guard (`>180m`):** If a timer stays running past 3 hours (for example, forgotten overnight), Void asks for your real worked minutes instead of crediting fake focus.
 - **Post-Leisure Recalibration (`35m+`):** Returning after an extended break triggers a calm energy recalibration check and a tiny 2-minute bridge step back in.
 - **Custom Pomodoro:** Configure your own focus length, short break, long break length, and how many blocks trigger a long break. All numeric inputs normalize Persian (`۰-۹`), Arabic (`٠-٩`), and Latin (`0-9`) digits seamlessly.
-- **Stealth Timer:** Optionally hides ticking digits while still tracking real elapsed time.
+- **Stealth Focus Mode:** Hides extra card controls and dims corner buttons. On native Android (and browsers supporting Fullscreen), it also enters true immersive fullscreen by hiding status and navigation bars while keeping swipe gestures smooth.
+- **Live Background Timer (Android):** While a focus block, Pomodoro, or break timer runs on Android, a silent ongoing foreground notification displays the live `MM:SS` countdown/elapsed clock until paused or finished.
+- **Automatic Local-Day Rollover:** If VoidCat stays open overnight with no running work timer, the next morning cleanly starts a fresh day without stale cards trapping you.
 - **Break Overtime Grace:** Rest timers include a quiet `2`-minute grace window before counting upward in muted red overtime.
 
 ---
@@ -127,7 +129,7 @@ What you can do in plain language (any of the 13 languages, dialects, or transli
 
 - **Add or replace tasks immediately:** "Add brush teeth", "Delete this and put eat an apple instead" (atomic swap; destructive ops run before constructive ops).
 - **Defer or schedule future tasks:** "Push this to Thursday 5pm", "Remind me in 3 days at 17:00" (calculated from your live device clock across Gregorian, Shamsi, and Qamari calendars where relevant).
-- **Ask for the next step:** When the queue empties, ask Void what comes next. If nothing concrete remains, Void asks honestly instead of inventing busywork.
+- **Ask for the next step:** When the queue empties, Void reads your recent chat turns rather than stale morning Brain Dump notes, and asks honestly if nothing concrete remains.
 - **Push back or clarify:** If Void misreads you, say so. Void updates course instead of repeating slogans.
 - **Request a Nap or End Day:** Ask for a nap or sleep card and Void attaches the real `Temporary Nap` or `End Day` button chip.
 - **Safety confirmations:** If you only report pain, illness, or a blocker without asking to delete or reschedule, your card stays untouched (or shows a one-tap confirmation card with the proposed date).
@@ -158,8 +160,9 @@ If your connection drops or you deliberately choose Offline Mode:
 
 ## 8. Voice Input & Optional Offline `tinyasr` Pack
 
-- **Default (Web Speech API):** Uses your browser's built-in speech service. Note that some desktop/mobile browsers block Web Speech without internet or fail behind restrictive proxies.
-- **Optional Offline Voice Pack (`Settings > Timer > Offline Voice Pack`):** Download a quantized `dkaraush/tinyasr` model (`~30–38 MiB` per pack) **once** for your language (all 13 UI languages supported). After download, speech transcription runs completely locally on-device with WebAssembly and zero audio uploads.
+- **Android Native Speech (`@capacitor-community/speech-recognition`):** On native Android builds, VoidCat tries the OS speech recognizer first before falling back to Web Speech.
+- **Default (Web Speech API):** On browsers/desktop, uses the built-in speech service. Note that some desktop/mobile browsers block Web Speech without internet or fail behind restrictive proxies.
+- **Optional Offline Voice Pack (`Settings > Timer > Offline Voice Pack`):** Download a quantized `dkaraush/tinyasr` v10 model (`~30–38 MiB` per pack) **once** for your language (all 13 UI languages supported). After download, speech transcription runs completely locally on-device with WebAssembly and zero audio uploads.
 - When you send a message via voice, the mic stops cleanly and clears the draft text automatically.
 
 ---
@@ -179,16 +182,17 @@ Open **Settings > Memory & Data**:
 ## 10. Notifications & Sound
 
 - **In-app sound:** Off by default. Turn it on in **Settings > Timer** if you want quiet audio cues.
-- **Break-end & Standby notifications:** Toggle independently in Settings. When you schedule a timed reminder while OS notifications are off, Void surfaces an **Enable Notifications** chip and tells you where to mute them anytime in browser/phone settings.
+- **Break-end & Standby notifications (Hours + Minutes):** Configure standby reminders down to both hours (`0–72`) and minutes (`0–59`). All notification copy is localized across all 13 UI languages. On Android, notifications use channel `voidcat_reminders_v2` (heads-up priority), fire test notifications immediately (no alarm batching delay), and display the full-color VoidCat icon when expanded (`largeIcon`); Android OS requires the tiny top status-bar icon (`smallIcon`) to stay a monochrome white silhouette. Mute anytime in browser or phone settings.
 - **My Sky:** Every completed day adds a calm star to your scrolling star sky (no numeric scores, no streaks, no red gaps). Supports `1,200+` stars smoothly with viewport culling.
 
 ---
 
-## 11. Backup, Restore & Privacy Lock
+## 11. Appearance, Backup, Restore & Privacy Lock
 
+- **Text Size (`Settings > Appearance`):** Switch between `Normal`, `Large`, and `XL` across the entire interface.
 - **Export JSON:** Downloads `voidcat_backup.json`. By default, **`apiKey` and `passcodeHash` are stripped**.
 - **Import JSON:** Restores your tasks, sky stars, goals, and memory on a new browser or device.
-- **Privacy Lock:** Optional local passcode to block casual glances on shared devices.
+- **2-Step Privacy Lock & Biometrics:** You must type your passcode **twice** to confirm so accidental typos never lock you out, and you can optionally enable fingerprint/face unlock on supported Android/WebAuthn devices. Because locking is strictly local with no server or account, there is **no "Forgot Password" reset**—always keep a recent JSON backup.
 - **Tip for iOS Safari:** Install VoidCat to your Home Screen (Share > Add to Home Screen) so Safari does not evict local `IndexedDB` storage after inactivity.
 
 ---
@@ -197,5 +201,7 @@ Open **Settings > Memory & Data**:
 
 - **"Test Connection" stops or errors:** Confirm your `Base URL`, exact `Model ID`, API key validity, and (for Gemini inside Iran) an active VPN. Local Ollama users must enable CORS or run through VoidCat's local Express server.
 - **Mic stops early or prints garbled text:** Switch from Browser Web Speech to the optional offline `tinyasr` pack in **Settings > Timer**, and verify microphone permissions.
-- **No sound / no notifications:** Check browser site permissions and OS Do Not Disturb settings; in-app sound defaults to off.
+- **Which Android APK should I install?** Install the single **`VoidCat-android-universal-release.apk`** — it works across modern `arm64-v8a`, older `armeabi-v7a`, and `x86_64` devices with zero duplicate files.
+- **No sound / no notifications / Android notification channel:** Check browser site permissions, OS Do Not Disturb, and the `VoidCat Reminders` channel inside Android App Info > Notifications; in-app sound defaults to off.
+- **Forgot local passcode?** VoidCat has no server-side reset. Clear app storage (or reinstall) and restore from your `voidcat_backup.json`.
 - **Want to report a bug?** Open an issue at [github.com/mbndCoder/VoidCat](https://github.com/mbndCoder/VoidCat).
