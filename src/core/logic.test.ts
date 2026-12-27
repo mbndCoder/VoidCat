@@ -5657,11 +5657,15 @@ test('rc3 instant notification channel, modal animations, single universal APK C
   assert.ok(settingsSrc.includes('settings-uiscale-group') && settingsSrc.includes('settings-lock-section'));
   assert.ok(tunnelSrc.includes('vc-backdrop-enter') && tunnelSrc.includes('vc-sheet-enter'));
 
-  // 3. Single universal APK CI & patcher (no duplicate ABI splits)
+  // 3. Single universal APK CI & patcher (no duplicate ABI splits, and safe against Capacitor 9 existing onCreate)
   const releaseYml = fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8');
   assert.ok(releaseYml.includes('VoidCat-android-universal-release.apk'));
   assert.equal(releaseYml.includes('VoidCat-android-arm64-v8a-release.apk'), false);
   assert.equal(releaseYml.includes('bundleRelease'), false);
+
+  const patchSrc = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
+  assert.ok(patchSrc.includes('super\\.onCreate'));
+  assert.ok(patchSrc.includes('filter((imp) => !java.includes(imp))'));
 
   // 4. All 13 UI languages have complete spotlight guide copy parity (including new g_set_uiscale & g_set_lock)
   const { GUIDE_COPY_IDS, getGuideCopy, loadGuideLocale } = await import('../data/guideCopy');

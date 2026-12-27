@@ -169,22 +169,22 @@ const mainActivityPath = findMainActivity(path.join(root, 'android/app/src/main/
 if (mainActivityPath) {
   let java = fs.readFileSync(mainActivityPath, 'utf8');
   if (!java.includes('VoidCatFullscreen')) {
-    java = java.replace(
-      /import com\.getcapacitor\.BridgeActivity;/,
-      `import android.os.Bundle;
-import android.webkit.JavascriptInterface;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
-import com.getcapacitor.BridgeActivity;`
-    );
-    java = java.replace(
-      /public class MainActivity extends BridgeActivity\s*\{/,
-      `public class MainActivity extends BridgeActivity {
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        if (this.bridge != null && this.bridge.getWebView() != null) {
+    const neededImports = [
+      'import android.os.Bundle;',
+      'import android.webkit.JavascriptInterface;',
+      'import androidx.core.view.WindowCompat;',
+      'import androidx.core.view.WindowInsetsCompat;',
+      'import androidx.core.view.WindowInsetsControllerCompat;',
+    ].filter((imp) => !java.includes(imp));
+
+    if (neededImports.length > 0) {
+      java = java.replace(
+        /import com\.getcapacitor\.BridgeActivity;/,
+        `${neededImports.join('\n')}\nimport com.getcapacitor.BridgeActivity;`
+      );
+    }
+
+    const fullscreenRegisterSnippet = `        if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().addJavascriptInterface(new Object() {
                 @JavascriptInterface
                 public void setFullscreen(final boolean enabled) {
@@ -203,10 +203,25 @@ import com.getcapacitor.BridgeActivity;`
                     });
                 }
             }, "VoidCatFullscreen");
-        }
+        }`;
+
+    if (/void\s+onCreate\s*\(\s*Bundle\b/.test(java) && /super\.onCreate\([^)]*\);/.test(java)) {
+      java = java.replace(
+        /(super\.onCreate\([^)]*\);)/,
+        `$1\n${fullscreenRegisterSnippet}`
+      );
+    } else {
+      java = java.replace(
+        /public class MainActivity extends BridgeActivity\s*\{/,
+        `public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+${fullscreenRegisterSnippet}
     }
 `
-    );
+      );
+    }
     fs.writeFileSync(mainActivityPath, java, 'utf8');
   }
 }
