@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Clock, Loader2, Mic, PauseCircle, Plus, Scissors, Send, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
@@ -61,6 +62,7 @@ export const CatPopup: React.FC = () => {
   const [sttError, setSttError] = useState<string | null>(null);
   const [fallbackTool, setFallbackTool] = useState<FallbackTool>(null);
   const [reconnectFeedback, setReconnectFeedback] = useState<string | null>(null);
+  const [isVoidTyping, setIsVoidTyping] = useState(false);
 
   // Compact offline/direct sub-panel states
   const [shred1, setShred1] = useState('');
@@ -111,6 +113,7 @@ export const CatPopup: React.FC = () => {
       voiceStt.stop();
       setListening(false);
       setVoiceLevel(0);
+      setIsVoidTyping(false);
       setFallbackTool(null);
       setReconnectFeedback(null);
       if (prevFocusRef.current && prevFocusRef.current.isConnected) {
@@ -157,8 +160,6 @@ export const CatPopup: React.FC = () => {
       transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
   }, [open, fallbackTool, visibleMessages.length, lastMsgId, isAiBusy]);
-
-  if (!open) return null;
 
   const toggleVoice = () => {
     setSttError(null);
@@ -225,34 +226,49 @@ export const CatPopup: React.FC = () => {
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="void-sheet-title"
-      data-testid="void-sheet-backdrop"
-      className="vc-modal-viewport fixed inset-x-0 z-50 flex items-end sm:items-center justify-center bg-black/68 backdrop-blur-[4px] p-0 sm:p-4 vc-backdrop-enter"
-      onClick={() => setOpen(false)}
-    >
-      <div
-        data-testid="void-sheet-dialog"
-        className="w-full min-w-0 max-w-full sm:max-w-lg max-h-full h-[min(86dvh,100%)] sm:h-[min(74dvh,680px)] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] shadow-2xl overflow-hidden vc-sheet-enter"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Clean Minimal Header (zero clutter, no undo button) */}
-        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--vc-border)] shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <VoidCatAvatar
-              state={
-                isAiBusy
-                  ? 'thinking'
-                  : isAiGlitch || Boolean(lastAiErrorKind)
-                    ? 'offline'
-                    : isOfflineDumbMode
-                      ? 'capture'
-                      : 'ready'
-              }
-              size={48}
-            />
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="void-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="void-sheet-title"
+          data-testid="void-sheet-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-end sm:items-center justify-center bg-black/68 backdrop-blur-[4px] p-0 sm:p-4"
+          onClick={() => setOpen(false)}
+        >
+          <motion.div
+            key="void-sheet-dialog"
+            data-testid="void-sheet-dialog"
+            initial={{ opacity: 0, y: 28, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.985 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 36, mass: 0.8 }}
+            className="w-full min-w-0 max-w-full sm:max-w-lg max-h-full h-[min(86dvh,100%)] sm:h-[min(74dvh,680px)] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Clean Minimal Header (zero clutter, no undo button) */}
+            <div className="flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 py-3 sm:py-3.5 border-b border-[var(--vc-border)] shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <VoidCatAvatar
+                  state={
+                    isAiBusy
+                      ? 'thinking'
+                      : isVoidTyping
+                        ? 'coach'
+                        : isAiGlitch || Boolean(lastAiErrorKind)
+                          ? 'offline'
+                          : isOfflineDumbMode
+                            ? 'capture'
+                            : 'ready'
+                  }
+                  talking={isVoidTyping}
+                  size={48}
+                />
             <div className="min-w-0">
               <h2 id="void-sheet-title" className="text-base font-semibold text-[var(--vc-text)] leading-tight">
                 {translate(lang, 'catPopup.title')}
@@ -374,6 +390,7 @@ export const CatPopup: React.FC = () => {
                       <TypewriterText
                         text={msg.text}
                         onceKey={`chat:${msg.id}`}
+                        onTypingChange={(typing) => setIsVoidTyping(typing)}
                         onComplete={() =>
                           transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
                         }
@@ -1056,7 +1073,9 @@ export const CatPopup: React.FC = () => {
             )}
           </form>
         )}
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

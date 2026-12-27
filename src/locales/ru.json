@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} мин",
   "notifications.timerRunning": "Таймер идёт",
   "notifications.breakRunning": "Идёт перерыв",
-  "settings.standbyMinUnit": "мин"
+  "settings.standbyMinUnit": "мин",
+  "store.autoRolloverWorked": "Предыдущий день закрылся автоматически: {{count}} реальн. задач и {{min}} мин фокуса — звезда сохранена.",
+  "store.autoRolloverEmpty": "Предыдущий день закрылся автоматически без подтверждённой работы.",
+  "tunnel.overrunHint": "Сверх оценки ({elapsed} / {est} мин).",
+  "tunnel.overrunContinue": "Ещё +10 мин",
+  "tunnel.overrunStop": "Стоп и проверка",
+  "tunnel.overrunNotifBody": "«{title}» идёт уже {elapsed} мин (оценка {est} мин).",
+  "settings.dayCutoffLabel": "Граница нового дня",
+  "settings.dayCutoffDesc": "Сам подстраивается под поздний сон (04:00–08:00). Задайте вручную, если ложитесь рано.",
+  "settings.dayCutoffAuto": "Авто (адаптивно)"
 }

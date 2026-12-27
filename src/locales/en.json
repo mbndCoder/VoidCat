@@ -289,7 +289,7 @@
   "settings.presetDefault": "Default (Built-in)",
   "settings.resetDefault": "Reset to Default",
   "settings.baseUrlPlaceholderDefault": "Optional: empty = built-in Gemini (or proxy URL)",
-  "settings.modelPlaceholderDefault": "gemini-4-hydrogen",
+  "settings.modelPlaceholderDefault": "gemini-helium",
   "settings.apiKeyPlaceholderDefault": "AIza...",
   "settings.showApiKey": "Show API key",
   "settings.hideApiKey": "Hide API key",
@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}}m",
   "notifications.timerRunning": "Timer running",
   "notifications.breakRunning": "Break running",
-  "settings.standbyMinUnit": "min"
+  "settings.standbyMinUnit": "min",
+  "store.autoRolloverWorked": "Previous day closed automatically with {{count}} verified task(s) and {{min}} min focused — its star is saved.",
+  "store.autoRolloverEmpty": "Previous day closed automatically with no verified work logged.",
+  "tunnel.overrunHint": "Past estimate ({elapsed}m / {est}m).",
+  "tunnel.overrunContinue": "Continue +10m",
+  "tunnel.overrunStop": "Stop & check",
+  "tunnel.overrunNotifBody": "\"{title}\" passed {elapsed}m (est. {est}m).",
+  "settings.dayCutoffLabel": "Logical day rollover",
+  "settings.dayCutoffDesc": "Auto learns late nights (04:00–08:00). Override if you sleep early.",
+  "settings.dayCutoffAuto": "Auto (adaptive)"
 }

@@ -826,39 +826,15 @@ class NativeAndroidSpeechProvider implements SttProvider {
         }
         if (this.isUserStopped) return;
 
-        this.partialListener = await SpeechRecognition.addListener('partialResults', (data) => {
-          if (this.isUserStopped || !this.isListening) return;
-          const match = sanitizeSttTranscriptChunk(data.matches?.[0] ?? '');
-          if (match) {
-            this.latestPartial = match;
-            this.emit(match);
-            this.activeOpts?.onLevel?.(0.55);
-          }
-        });
-
-        this.stateListener = await SpeechRecognition.addListener('listeningState', (ev) => {
-          if (this.isUserStopped) return;
-          if (ev.status === 'stopped') {
-            if (this.latestPartial.trim()) {
-              this.committedSegments.push(this.latestPartial.trim());
-              this.latestPartial = '';
-              this.emit('');
-            }
-            this.isListening = false;
-            this.isUserStopped = true;
-            const curOpts = this.activeOpts;
-            this.activeOpts = null;
-            void this.cleanupListeners();
-            curOpts?.onLevel?.(0);
-            curOpts?.onStateChange(false);
-          }
-        });
-
+        // Use Android's native system speech dialog (popup: true, partialResults: false).
+        // Headless mode (popup: false, partialResults: true) in @capacitor-community/speech-recognition
+        // resolves immediately and silently drops onError() rejections on HyperOS/MIUI & VPN connections.
         const res = await SpeechRecognition.start({
           language: LANG_BCP47_MAP[opts.lang] ?? opts.lang ?? 'en-US',
           maxResults: 1,
-          partialResults: true,
-          popup: false,
+          partialResults: false,
+          popup: true,
+          prompt: isFa ? 'صحبت کنید...' : 'Speak now...',
         });
         if (!this.isUserStopped && res?.matches?.[0]) {
           const finalText = sanitizeSttTranscriptChunk(res.matches[0]);
@@ -866,7 +842,17 @@ class NativeAndroidSpeechProvider implements SttProvider {
             this.latestPartial = '';
             this.committedSegments.push(finalText);
             this.emit('');
+            this.activeOpts?.onLevel?.(0.65);
           }
+        }
+        if (!this.isUserStopped) {
+          this.isListening = false;
+          this.isUserStopped = true;
+          const curOpts = this.activeOpts;
+          this.activeOpts = null;
+          void this.cleanupListeners();
+          curOpts?.onLevel?.(0);
+          curOpts?.onStateChange(false);
         }
       } catch (err) {
         if (this.isUserStopped) return;
@@ -878,6 +864,10 @@ class NativeAndroidSpeechProvider implements SttProvider {
         curOpts?.onLevel?.(0);
         curOpts?.onStateChange(false);
         const msg = err instanceof Error ? err.message : String(err);
+        // Android Activity.RESULT_CANCELED === 0 (user dismissed Google mic sheet cleanly)
+        if (msg.trim() === '0') {
+          return;
+        }
         if (msg === 'PERMISSION_DENIED') {
           curOpts?.onError(
             isFa

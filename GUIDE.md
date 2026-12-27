@@ -102,11 +102,11 @@ Only **one task card** sits on screen at a time. The rest stay hidden in your qu
 
 ### Active Card Actions
 - **Done:** Marks the current task finished and advances to the next step.
-  - *Quick-Swipe Check:* If you mark a substantial task Done unrealistically fast (seconds after it appeared or with almost zero timer time), Void asks calmly whether it was genuinely finished.
+  - *Quick-Swipe Check (5-Minute Grace Window):* Finishing a `10m` task in `5m` (or a `<=5m` task in `>=15s`) never triggers a warning. Only genuinely unrealistic instant ticks (seconds after appearing or almost zero timer time) ask calmly whether it was really done.
   - *Earned Rest:* Void only offers a recovery break after real sustained effort (e.g., `25+` minutes verified focus, a heavy `40+` minute root task, or stacked legitimate completions). Tiny errands like brushing teeth or drinking water advance cleanly with zero fake cheerleading and zero unsolicited break offers.
-- **Shred (Break It Down):** Splits an intimidating task into 3 tiny sequential physical micro-steps (recursively if needed). Parent task status stays protected until its pieces finish.
+- **Shred (Break It Down):** Visually slices the active card itself into 3 real pieces and splits an intimidating task into 3 tiny sequential physical micro-steps (recursively if needed). Parent task status stays protected until its pieces finish.
 - **Black Hole (Drop / Void):** Drops a `NORMAL` task cleanly with an immediate **Undo** toast.
-- **Critical Shield (`CRITICAL` tasks):** Tasks tied to real urgency, exams, bills, medical stakes, or hard deadlines bounce off the Black Hole. To drop or defer a Critical item, provide a brief concrete reason (or negotiate inside Void's popup).
+- **Critical Shield (`CRITICAL` tasks):** Tasks tied to real urgency, exams, bills, taxes, insurance, loans, flights, interviews, contracts, thesis defense, outages, or medical stakes bounce back out of the Black Hole (per-clause check, so negating one task never drops urgency on another). To drop or defer a Critical item, provide a brief concrete reason (or negotiate inside Void's popup).
 - **Inline Edit (pencil icon):** Adjust title, estimated minutes, or priority right on the card.
 
 ### Focus Timer Modes (Settings > Timer)
@@ -115,8 +115,9 @@ Only **one task card** sits on screen at a time. The rest stay hidden in your qu
 - **Post-Leisure Recalibration (`35m+`):** Returning after an extended break triggers a calm energy recalibration check and a tiny 2-minute bridge step back in.
 - **Custom Pomodoro:** Configure your own focus length, short break, long break length, and how many blocks trigger a long break. All numeric inputs normalize Persian (`۰-۹`), Arabic (`٠-٩`), and Latin (`0-9`) digits seamlessly.
 - **Stealth Focus Mode:** Hides extra card controls and dims corner buttons. On native Android (and browsers supporting Fullscreen), it also enters true immersive fullscreen by hiding status and navigation bars while keeping swipe gestures smooth.
-- **Live Background Timer (Android):** While a focus block, Pomodoro, or break timer runs on Android, a silent ongoing foreground notification displays the live `MM:SS` countdown/elapsed clock until paused or finished.
-- **Automatic Local-Day Rollover:** If VoidCat stays open overnight with no running work timer, the next morning cleanly starts a fresh day without stale cards trapping you.
+- **Soft Overrun Nudge (No Popups):** When a running task crosses `max(2x estimate, estimate + 10m)` (`5→15m`, `10→20m`, `20→40m`, `60→120m`), Void shows only a quiet inline amber line under the timer (`Continue +10m` / `Stop & check`) plus one silent background OS ping if reminders are enabled.
+- **Live Background Timer (Android):** While a focus block, Pomodoro, or break timer runs on Android, a silent ongoing honey-amber (`#E59A46`) native chronometer notification (`VoidCatTimerService`) displays the live `MM:SS` countdown/elapsed clock even when WebView is backgrounded.
+- **Adaptive Logical Day Rollover (`dayCutoffHour`):** Defaults to `04:00` local, learns late-night closes (`02:00–08:00`) for night owls with a `90m` idle guard and `24h` hard cap, and lets early sleepers pick an explicit hour in **Settings > Timer**. Both manual End Day and auto rollover plot stars strictly for verified non-suspect work.
 - **Break Overtime Grace:** Rest timers include a quiet `2`-minute grace window before counting upward in muted red overtime.
 
 ---

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -26,11 +27,12 @@ import {
   calcPausedTimerIdleMinutes,
   calcRestRemainingAndOvertime,
   calcTaskAccumulatedWorkMs,
+  calcTaskOverrunThresholdMinutes,
   formatTimerMMSS,
   isCriticalDescendant,
   resolveSafePomodoroBaselineMs,
 } from '../core/logic';
-import { platformBridge, setImmersiveFullscreen } from '../services/platformBridge';
+import { platformBridge } from '../services/platformBridge';
 import { playVoidSoundCue } from '../services/soundEffects';
 import { voiceStt } from '../services/stt';
 import { VoidCatAvatar } from './VoidCatAvatar';
@@ -126,10 +128,17 @@ export const ZenTunnelView: React.FC = () => {
   const [reportVoiceLevel, setReportVoiceLevel] = useState(0);
   const [reportSttError, setReportSttError] = useState<string | null>(null);
 
-  const pointerStart = useRef<{ x: number; y: number; time: number } | null>(null);
+  const pointerStart = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null);
+  const lastCoordsRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const axisLockRef = useRef<'h' | 'v' | null>(null);
   const movedRef = useRef(false);
+  const dragRafRef = useRef<number | null>(null);
+  const cardElRef = useRef<HTMLDivElement | null>(null);
+  const dragIntentRef = useRef<'done' | 'void' | 'redline' | 'shred' | null>(null);
   const animBusyRef = useRef(false);
   const pomodoroAutoTriggeredRef = useRef<string | null>(null);
+  const overrunNotifiedTaskRef = useRef<string | null>(null);
+  const [overrunSnoozeExtraMin, setOverrunSnoozeExtraMin] = useState(0);
 
   const isCurrentCritical = activeTask ? isCriticalDescendant(activeTask, tasks) : false;
   const showRedlineBanner = Boolean(
@@ -142,21 +151,40 @@ export const ZenTunnelView: React.FC = () => {
       (!lastDialogueTaskId || lastDialogueTaskId === activeTask?.id)
   );
 
-  const resetPointerDrag = useCallback((e?: React.PointerEvent<HTMLDivElement>) => {
-    pointerStart.current = null;
-    movedRef.current = false;
-    setDragging(false);
-    setDragOffset({ x: 0, y: 0 });
-    if (e) {
-      try {
-        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // ignore if capture already released
-      }
-    }
+  const applyDirectCardTransform = useCallback((x: number, y: number, immediate: boolean) => {
+    const el = cardElRef.current;
+    if (!el) return;
+    el.style.transition = immediate
+      ? 'none'
+      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background-color 160ms ease';
+    el.style.transform = `translate3d(${x * 0.92}px, ${y * 0.78}px, 0) rotate(${x * 0.024}deg)`;
   }, []);
+
+  const resetPointerDrag = useCallback(
+    (e?: React.PointerEvent<HTMLDivElement>) => {
+      if (dragRafRef.current !== null) {
+        cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      pointerStart.current = null;
+      axisLockRef.current = null;
+      movedRef.current = false;
+      dragIntentRef.current = null;
+      setDragging(false);
+      setDragOffset({ x: 0, y: 0 });
+      applyDirectCardTransform(0, 0, false);
+      if (e) {
+        try {
+          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore if capture already released
+        }
+      }
+    },
+    [applyDirectCardTransform]
+  );
 
   useEffect(() => {
     setEditingCard(false);
@@ -165,6 +193,8 @@ export const ZenTunnelView: React.FC = () => {
     setExitAnim(null);
     setRedlineSpitback(false);
     setAwaitingAiTransition(false);
+    setOverrunSnoozeExtraMin(0);
+    overrunNotifiedTaskRef.current = null;
     animBusyRef.current = false;
     resetPointerDrag();
   }, [activeTask?.id, resetPointerDrag]);
@@ -180,31 +210,7 @@ export const ZenTunnelView: React.FC = () => {
     };
   }, [resetPointerDrag]);
 
-  // True immersive fullscreen in Stealth / Calm Mode (hides phone status + nav bars like a video player)
-  useEffect(() => {
-    const wantFullscreen =
-      stealth &&
-      (currentStation === 'zen_tunnel' || currentStation === 'rest_active') &&
-      !settingsOpen &&
-      !catPopupOpen &&
-      !privacyModalOpen &&
-      !skyOverlayOpen &&
-      !pendingTimerCheck;
-    void setImmersiveFullscreen(wantFullscreen);
-    return () => {
-      if (wantFullscreen) {
-        void setImmersiveFullscreen(false);
-      }
-    };
-  }, [
-    stealth,
-    currentStation,
-    settingsOpen,
-    catPopupOpen,
-    privacyModalOpen,
-    skyOverlayOpen,
-    pendingTimerCheck,
-  ]);
+  // Stealth Mode fullscreen is now enforced globally in App.tsx across the ENTIRE app.
 
   const triggerAnimatedDone = useCallback(async () => {
     if (!activeTask || animBusyRef.current) return;
@@ -233,7 +239,7 @@ export const ZenTunnelView: React.FC = () => {
         const res = await swipeLeftVoid();
         if (res === 'redline_blocked') {
           setRedlineSpitback(true);
-          await new Promise((r) => setTimeout(r, 720));
+          await new Promise((r) => setTimeout(r, 820));
           setRedlineSpitback(false);
         }
       } finally {
@@ -260,7 +266,7 @@ export const ZenTunnelView: React.FC = () => {
     animBusyRef.current = true;
     try {
       setExitAnim('shred');
-      await new Promise((r) => setTimeout(r, 430));
+      await new Promise((r) => setTimeout(r, 520));
       if (!isOfflineDumbMode) {
         setAwaitingAiTransition(true);
       }
@@ -311,6 +317,42 @@ export const ZenTunnelView: React.FC = () => {
     activeTimerId,
     nowMs,
   });
+  const baseOverrunMin = activeTask
+    ? calcTaskOverrunThresholdMinutes(activeTask.estimatedMinutes)
+    : Infinity;
+  const overrunThresholdMin = baseOverrunMin + overrunSnoozeExtraMin;
+  const elapsedMinutesFloor = Math.floor(totalTaskElapsedMs / 60_000);
+  const showSoftOverrunNudge = Boolean(
+    activeTask &&
+      activeTimer &&
+      !isTimerPaused &&
+      !pendingTimerCheck &&
+      totalTaskElapsedMs >= overrunThresholdMin * 60_000
+  );
+
+  // Send ONE silent OS notification per task when backgrounded past its soft overrun threshold
+  useEffect(() => {
+    if (!activeTask || !showSoftOverrunNudge) return;
+    if (overrunNotifiedTaskRef.current === activeTask.id) return;
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') return;
+    if (!settings.breakEndNudgeEnabled && !settings.silentStandbyPingEnabled) return;
+    overrunNotifiedTaskRef.current = activeTask.id;
+    void platformBridge.notifyTaskOverrun?.(
+      'VoidCat',
+      translate(lang, 'tunnel.overrunNotifBody', {
+        title: activeTask.title,
+        elapsed: elapsedMinutesFloor,
+        est: activeTask.estimatedMinutes,
+      })
+    );
+  }, [
+    activeTask,
+    showSoftOverrunNudge,
+    elapsedMinutesFloor,
+    settings.breakEndNudgeEnabled,
+    settings.silentStandbyPingEnabled,
+    lang,
+  ]);
   const isPomodoro = settings.timerMode === 'pomodoro';
   const pomodoroTargetMs =
     ((settings.pomodoroConfig?.workMinutes ?? 25) + pomodoroExtraMinutes) * 60_000;
@@ -436,9 +478,13 @@ export const ZenTunnelView: React.FC = () => {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (animBusyRef.current || editingCard) return;
+    if (pointerStart.current !== null) return;
     if ((e.target as HTMLElement).closest('button, input, textarea')) return;
-    pointerStart.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+    pointerStart.current = { x: e.clientX, y: e.clientY, time: Date.now(), pointerId: e.pointerId };
+    lastCoordsRef.current = { x: e.clientX, y: e.clientY };
+    axisLockRef.current = null;
     movedRef.current = false;
+    dragIntentRef.current = null;
     setDragging(true);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -448,31 +494,71 @@ export const ZenTunnelView: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerStart.current || animBusyRef.current) return;
-    const rawDx = e.clientX - pointerStart.current.x;
-    const rawDy = e.clientY - pointerStart.current.y;
-    const dx = Math.max(-180, Math.min(180, rawDx));
-    const dy = Math.max(0, Math.min(140, rawDy));
-    if (Math.hypot(dx, dy) > 10) movedRef.current = true;
-    setDragOffset({ x: dx, y: dy });
+    const start = pointerStart.current;
+    if (!start || start.pointerId !== e.pointerId || animBusyRef.current) return;
+    lastCoordsRef.current = { x: e.clientX, y: e.clientY };
+    const rawDx = e.clientX - start.x;
+    const rawDy = e.clientY - start.y;
+    const absX = Math.abs(rawDx);
+    const absY = Math.abs(rawDy);
+
+    if (!axisLockRef.current && Math.hypot(rawDx, rawDy) > 10) {
+      movedRef.current = true;
+      axisLockRef.current = absX >= absY * 1.1 ? 'h' : rawDy > 0 ? 'v' : 'h';
+    } else if (Math.hypot(rawDx, rawDy) > 10) {
+      movedRef.current = true;
+    }
+
+    const dx = axisLockRef.current === 'v' ? 0 : Math.max(-190, Math.min(190, rawDx));
+    const dy = axisLockRef.current === 'h' ? 0 : Math.max(0, Math.min(150, rawDy));
+
+    // Direct 60/120Hz GPU transform update without per-pixel React re-render
+    if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
+    dragRafRef.current = requestAnimationFrame(() => {
+      dragRafRef.current = null;
+      applyDirectCardTransform(dx, dy, true);
+    });
+
+    // Only trigger React state update when intent badge crosses threshold
+    const nextIntent: 'done' | 'void' | 'redline' | 'shred' | null =
+      axisLockRef.current === 'h'
+        ? dx > 38
+          ? 'done'
+          : dx < -38
+            ? isCurrentCritical
+              ? 'redline'
+              : 'void'
+            : null
+        : axisLockRef.current === 'v' && dy > 42
+          ? 'shred'
+          : null;
+    if (nextIntent !== dragIntentRef.current) {
+      dragIntentRef.current = nextIntent;
+      setDragOffset({ x: dx, y: dy });
+    }
   };
 
-  const handlePointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerStart.current) return;
-    const dx = e.clientX - pointerStart.current.x;
-    const dy = e.clientY - pointerStart.current.y;
-    const dt = Math.max(16, Date.now() - pointerStart.current.time);
+  const commitSwipeGesture = async (endX: number, endY: number, e?: React.PointerEvent<HTMLDivElement>) => {
+    const start = pointerStart.current;
+    if (!start) return;
+    const dx = endX - start.x;
+    const dy = endY - start.y;
+    const dt = Math.max(16, Date.now() - start.time);
     const vx = dx / dt;
     const vy = dy / dt;
+    const lock = axisLockRef.current;
     const didMove = movedRef.current;
     resetPointerDrag(e);
 
     const swipeRight =
-      Math.abs(dx) > Math.abs(dy) * 1.15 && (dx > 64 || (dx > 36 && vx > 0.42));
+      (lock === 'h' || Math.abs(dx) > Math.abs(dy) * 1.15) &&
+      (dx > 58 || (dx > 32 && vx > 0.36));
     const swipeLeft =
-      Math.abs(dx) > Math.abs(dy) * 1.15 && (dx < -64 || (dx < -36 && vx < -0.42));
+      (lock === 'h' || Math.abs(dx) > Math.abs(dy) * 1.15) &&
+      (dx < -58 || (dx < -32 && vx < -0.36));
     const swipeDown =
-      dy > Math.abs(dx) * 1.15 && (dy > 68 || (dy > 42 && vy > 0.45));
+      (lock === 'v' || dy > Math.abs(dx) * 1.15) &&
+      (dy > 62 || (dy > 36 && vy > 0.38));
 
     if (swipeRight) {
       await triggerAnimatedDone();
@@ -489,6 +575,25 @@ export const ZenTunnelView: React.FC = () => {
     if (!didMove) {
       await toggleWorkTimer();
     }
+  };
+
+  const handlePointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = pointerStart.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    await commitSwipeGesture(e.clientX, e.clientY, e);
+  };
+
+  const handleLostPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    // On Android WebView, lostpointercapture can fire right BEFORE pointerup during fast flicks.
+    // Commit using last recorded coords if the user already crossed a swipe threshold instead of swallowing it!
+    const start = pointerStart.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    const last = lastCoordsRef.current;
+    if (Math.hypot(last.x - start.x, last.y - start.y) >= 34) {
+      void commitSwipeGesture(last.x, last.y);
+      return;
+    }
+    resetPointerDrag();
   };
 
   const dragIntent: 'done' | 'void' | 'redline' | 'shred' | null =
@@ -656,6 +761,36 @@ export const ZenTunnelView: React.FC = () => {
           )
         )}
 
+        {showSoftOverrunNudge && activeTask && !stealth && (
+          <div
+            data-testid="timer-overrun-nudge"
+            className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--vc-amber)]"
+          >
+            <span>
+              {translate(lang, 'tunnel.overrunHint', {
+                elapsed: elapsedMinutesFloor,
+                est: activeTask.estimatedMinutes,
+              })}
+            </span>
+            <button
+              type="button"
+              data-testid="timer-overrun-continue-btn"
+              onClick={() => setOverrunSnoozeExtraMin((v) => v + 10)}
+              className="rounded-lg border border-[var(--vc-amber)]/45 px-2.5 py-1 text-[11px] hover:bg-[var(--vc-amber)]/10 transition-colors"
+            >
+              {translate(lang, 'tunnel.overrunContinue')}
+            </button>
+            <button
+              type="button"
+              data-testid="timer-overrun-stop-btn"
+              onClick={() => void stopAndLogWorkTimer()}
+              className="rounded-lg border border-[var(--vc-border)] px-2.5 py-1 text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-colors"
+            >
+              {translate(lang, 'tunnel.overrunStop')}
+            </button>
+          </div>
+        )}
+
         {isOfflineDumbMode && !stealth && (
           <p className="mt-2 text-xs text-[var(--vc-amber)]">
             {translate(lang, 'tunnel.offlineBadge')}
@@ -742,25 +877,42 @@ export const ZenTunnelView: React.FC = () => {
 
         {activeTask && !awaitingAiTransition && (
           <div className="relative w-full">
-            {/* Matte Black Hole Singularity Portal on left edge during drag-left, Void suck, or CRITICAL Spit-Back */}
+            {/* Multi-Ring Obsidian Black Hole Portal on left edge during drag-left, Void suck, or CRITICAL Spit-Back */}
             {(exitAnim === 'void' || redlineSpitback || dragIntent === 'void' || dragIntent === 'redline') && (
               <div
                 aria-hidden="true"
                 data-testid={redlineSpitback ? 'blackhole-spitback-vortex' : 'blackhole-vortex'}
-                className="vc-vortex-appear pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 -ml-5 z-20 w-28 h-28 flex items-center justify-center"
+                className={`pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 -ml-7 z-20 w-32 h-32 flex items-center justify-center ${
+                  redlineSpitback ? 'vc-vortex-spit-pulse' : 'vc-vortex-appear'
+                }`}
               >
+                {/* Outer accretion ring */}
                 <div
                   className={`vc-vortex-spin absolute inset-0 rounded-full border-2 border-dashed ${
                     redlineSpitback || dragIntent === 'redline'
-                      ? 'border-[var(--vc-redline)] shadow-[0_0_28px_var(--vc-vortex-ring)]'
-                      : 'border-[var(--vc-border-strong)] shadow-[0_0_24px_rgba(0,0,0,0.65)]'
+                      ? 'border-[var(--vc-redline)]'
+                      : 'border-[var(--vc-border-strong)]'
                   }`}
                 />
+                {/* Mid gravitational ring */}
                 <div
-                  className="w-16 h-16 rounded-full border border-[var(--vc-border-strong)]/60 flex items-center justify-center"
+                  className={`absolute inset-3 rounded-full border ${
+                    redlineSpitback || dragIntent === 'redline'
+                      ? 'border-[var(--vc-redline)]/70'
+                      : 'border-[var(--vc-border-strong)]/60'
+                  }`}
                   style={{
                     background:
-                      'radial-gradient(circle at center, var(--vc-vortex-core) 52%, transparent 100%)',
+                      redlineSpitback || dragIntent === 'redline'
+                        ? 'radial-gradient(circle at center, var(--vc-vortex-core) 44%, color-mix(in srgb, var(--vc-redline) 28%, transparent) 72%, transparent 100%)'
+                        : 'radial-gradient(circle at center, var(--vc-vortex-core) 48%, rgba(0,0,0,0.52) 74%, transparent 100%)',
+                  }}
+                />
+                {/* Obsidian event horizon core */}
+                <div
+                  className="relative w-14 h-14 rounded-full border border-black/80 flex items-center justify-center"
+                  style={{
+                    background: 'radial-gradient(circle at center, #000000 66%, var(--vc-vortex-core) 100%)',
                   }}
                 >
                   {(redlineSpitback || dragIntent === 'redline') && (
@@ -770,72 +922,130 @@ export const ZenTunnelView: React.FC = () => {
               </div>
             )}
 
-            {/* Calm Emerald Completion Seal Crest during Done Glide */}
+            {/* Calm Emerald Completion Seal Crest with SVG stroke-draw checkmark */}
             {exitAnim === 'done' && (
               <div
                 aria-hidden="true"
                 data-testid="done-check-crest"
                 className="vc-done-check-pop pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
               >
-                <div className="w-14 h-14 rounded-full border-2 border-[var(--vc-done)] bg-[var(--vc-surface)] flex items-center justify-center shadow-lg">
-                  <Check className="w-7 h-7 text-[var(--vc-done)]" strokeWidth={2.5} />
+                <div className="w-16 h-16 rounded-full border-2 border-[var(--vc-done)] bg-[var(--vc-surface)] flex items-center justify-center shadow-lg">
+                  <motion.svg
+                    viewBox="0 0 28 28"
+                    className="w-8 h-8 text-[var(--vc-done)]"
+                    fill="none"
+                  >
+                    <motion.path
+                      d="M6.5 14.5L11.8 19.5L21.5 9"
+                      stroke="currentColor"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      initial={{ pathLength: 0 }}
+                      animate={{ pathLength: 1 }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                    />
+                  </motion.svg>
                 </div>
               </div>
             )}
 
-            {/* 4-Strip Vertical Fracture Shredder Animation */}
+            {/* 3-Slice Real-Content Fracture Shredder Overlay (matches AI's 3 sequential micro-steps) */}
             {exitAnim === 'shred' ? (
               <div
-                data-testid="shred-4strip-overlay"
-                className="w-full grid grid-cols-4 gap-1.5 h-44 px-1"
+                data-testid="shred-3slice-overlay"
+                className="relative w-full min-h-[196px]"
                 aria-hidden="true"
               >
                 {[
-                  { delay: '0ms', rot: '-3.5deg', x: '-14px' },
-                  { delay: '45ms', rot: '-1.2deg', x: '-4px' },
-                  { delay: '90ms', rot: '1.4deg', x: '6px' },
-                  { delay: '135ms', rot: '3.6deg', x: '15px' },
-                ].map((strip, i) => (
+                  {
+                    clip: 'inset(0 66.66% 0 0 round 24px 0 0 24px)',
+                    delay: '0ms',
+                    splitX: '-7px',
+                    rot: '-3.2deg',
+                    x: '-18px',
+                  },
+                  {
+                    clip: 'inset(0 33.33% 0 33.33%)',
+                    delay: '55ms',
+                    splitX: '0px',
+                    rot: '1.1deg',
+                    x: '2px',
+                  },
+                  {
+                    clip: 'inset(0 0 0 66.66% round 0 24px 24px 0)',
+                    delay: '110ms',
+                    splitX: '7px',
+                    rot: '3.4deg',
+                    x: '20px',
+                  },
+                ].map((slice, i) => (
                   <div
                     key={i}
                     style={
                       {
-                        '--strip-delay': strip.delay,
-                        '--strip-rot': strip.rot,
-                        '--strip-x': strip.x,
+                        clipPath: slice.clip,
+                        '--strip-delay': slice.delay,
+                        '--strip-split-x': slice.splitX,
+                        '--strip-rot': slice.rot,
+                        '--strip-x': slice.x,
                       } as React.CSSProperties
                     }
-                    className="vc-shred-strip rounded-2xl border border-[var(--vc-amber)]/55 bg-[var(--vc-surface)] flex flex-col justify-between p-3"
+                    className="vc-shred-strip absolute inset-0 rounded-3xl border border-[var(--vc-amber)]/65 bg-[var(--vc-surface)] p-6 sm:p-9 flex flex-col justify-between overflow-hidden"
                   >
-                    <div className="h-1.5 w-2/3 rounded-full bg-[var(--vc-border)]" />
-                    {i === 1 && <Scissors className="w-4 h-4 text-[var(--vc-amber)] mx-auto" />}
-                    <div className="h-1.5 w-1/2 rounded-full bg-[var(--vc-border)]/70" />
+                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--vc-text-faint)]">
+                      <span className="truncate">
+                        {translate(lang, 'tunnel.estMinutes', { min: activeTask.estimatedMinutes })}
+                      </span>
+                      <Scissors className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
+                    </div>
+                    <h1 className="text-xl sm:text-2xl font-semibold text-[var(--vc-text)] leading-relaxed break-words [overflow-wrap:anywhere] line-clamp-3">
+                      {activeTask.title}
+                    </h1>
+                    {activeTask.microNote ? (
+                      <p className="text-xs text-[var(--vc-text-muted)] line-clamp-1">
+                        {activeTask.microNote}
+                      </p>
+                    ) : (
+                      <div className="h-3 border-t border-[var(--vc-border)]/70" />
+                    )}
                   </div>
                 ))}
+                {/* Brief amber cut-seam hairlines at 1/3 and 2/3 */}
+                <div
+                  className="vc-shred-cut-line pointer-events-none absolute top-0 bottom-0 left-1/3 w-px bg-[var(--vc-amber)]"
+                />
+                <div
+                  className="vc-shred-cut-line pointer-events-none absolute top-0 bottom-0 left-2/3 w-px bg-[var(--vc-amber)]"
+                  style={{ animationDelay: '45ms' }}
+                />
               </div>
             ) : (
-              <div
+              <motion.div
                 key={activeTask.id}
+                initial={{ opacity: 0, y: 14, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 32, mass: 0.85 }}
+                className="w-full"
+              >
+              <div
+                ref={cardElRef}
                 data-testid="active-task-card"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={(e) => void handlePointerUp(e)}
                 onPointerCancel={(e) => resetPointerDrag(e)}
-                onLostPointerCapture={(e) => resetPointerDrag(e)}
+                onLostPointerCapture={handleLostPointerCapture}
                 style={{
                   touchAction: editingCard ? 'auto' : 'none',
                   willChange: dragging ? 'transform' : undefined,
-                  transform:
-                    exitAnim === null && !redlineSpitback && !editingCard
-                      ? `translate3d(${dragOffset.x * 0.9}px, ${dragOffset.y * 0.72}px, 0) rotate(${dragOffset.x * 0.025}deg)`
-                      : undefined,
                   transition: dragging
                     ? 'none'
-                    : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, background-color 160ms ease',
+                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background-color 160ms ease',
                 }}
                 className={`relative w-full select-none cursor-pointer rounded-3xl border p-6 sm:p-9 bg-[var(--vc-surface)] ${
-                  exitAnim === null && !redlineSpitback && !dragging ? 'vc-card-enter' : ''
-                } ${redlineSpitback ? 'vc-card-spitback border-[var(--vc-redline)]' : ''} ${
+                  redlineSpitback ? 'vc-card-spitback border-[var(--vc-redline)]' : ''
+                } ${
                   exitAnim === 'done'
                     ? 'vc-card-done-seal border-[var(--vc-done)] bg-[var(--vc-done-subtle)]'
                     : exitAnim === 'void'
@@ -1081,6 +1291,7 @@ export const ZenTunnelView: React.FC = () => {
                   </div>
                 )}
               </div>
+              </motion.div>
             )}
           </div>
         )}

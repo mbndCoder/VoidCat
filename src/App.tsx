@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useVoidCatStore } from './store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from './locales';
 import {
@@ -8,7 +9,7 @@ import {
   calcTaskAccumulatedWorkMs,
   formatTimerMMSS,
 } from './core/logic';
-import { isTauriDesktop } from './services/platformBridge';
+import { isTauriDesktop, setImmersiveFullscreen } from './services/platformBridge';
 import { preloadVoidCatAvatars } from './components/VoidCatAvatar';
 import { FixedHud } from './components/FixedHud';
 import { ScreenZero } from './components/ScreenZero';
@@ -184,6 +185,34 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('qa') === '1';
 
+  // Latch lazy modals mounted once opened so AnimatePresence exit transitions play smoothly
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [privacyMounted, setPrivacyMounted] = useState(false);
+  useEffect(() => {
+    if (settingsOpen) setSettingsMounted(true);
+  }, [settingsOpen]);
+  useEffect(() => {
+    if (privacyModalOpen) setPrivacyMounted(true);
+  }, [privacyModalOpen]);
+
+  // Global Stealth / Calm Focus Mode fullscreen: keeps the ENTIRE app immersive (including modals & popups)
+  useEffect(() => {
+    if (!hydrated) return;
+    const enabled = Boolean(settings.stealthModeEnabled);
+    void setImmersiveFullscreen(enabled);
+    const reapply = () => {
+      if (enabled && document.visibilityState === 'visible') {
+        void setImmersiveFullscreen(true);
+      }
+    };
+    document.addEventListener('visibilitychange', reapply);
+    window.addEventListener('focus', reapply);
+    return () => {
+      document.removeEventListener('visibilitychange', reapply);
+      window.removeEventListener('focus', reapply);
+    };
+  }, [hydrated, settings.stealthModeEnabled]);
+
   // Hydrate Local-First Dexie DB + preload Void avatar assets on mount
   useEffect(() => {
     void hydrate();
@@ -297,45 +326,56 @@ export default function App() {
   }
 
   return (
-    <AppErrorBoundary>
-      <div
-        data-station={currentStation}
-        className="vc-app-fade-in min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
-      >
-        <FixedHud />
-        {isTauriDesktop() && <CompactFocusBar />}
+    <MotionConfig reducedMotion="user">
+      <AppErrorBoundary>
+        <div
+          data-station={currentStation}
+          className="vc-app-fade-in min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
+        >
+          <FixedHud />
+          {isTauriDesktop() && <CompactFocusBar />}
 
-        <div key={currentStation} className="vc-station-enter">
-          {currentStation === 'privacy_lock' && <PrivacyLockView />}
-          {currentStation === 'screen_zero' && <ScreenZero />}
-          {currentStation === 'hibernation' && <HibernationView />}
-          {currentStation === 'return_gate' && <ReturnGateView />}
-          {currentStation === 're_entry_recalibration' && <ReEntryRecalibrationView />}
-          {currentStation === 'boot_dump' && <BootDumpView />}
-          {currentStation === 'boot_battery' && <BootBatteryView />}
-          {currentStation === 'dumb_mode' && <DumbModeView />}
-          {(currentStation === 'zen_tunnel' || currentStation === 'rest_prompt') && <ZenTunnelView />}
-          {currentStation === 'queue_clear' && <QueueClearView />}
-          {currentStation === 'urge_surfing' && <UrgeSurfingView />}
-          {(currentStation === 'rest_active' || currentStation === 'rest_overtime') && (
-            <RestActiveAndOvertimeView />
-          )}
-          {currentStation === 'shutdown_validation' && <ShutdownValidationView />}
-          {(currentStation === 'socratic_autopsy' || currentStation === 'catch_up_autopsy') && (
-            <SocraticAutopsyView />
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={currentStation}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full min-h-[100dvh]"
+            >
+              {currentStation === 'privacy_lock' && <PrivacyLockView />}
+              {currentStation === 'screen_zero' && <ScreenZero />}
+              {currentStation === 'hibernation' && <HibernationView />}
+              {currentStation === 'return_gate' && <ReturnGateView />}
+              {currentStation === 're_entry_recalibration' && <ReEntryRecalibrationView />}
+              {currentStation === 'boot_dump' && <BootDumpView />}
+              {currentStation === 'boot_battery' && <BootBatteryView />}
+              {currentStation === 'dumb_mode' && <DumbModeView />}
+              {(currentStation === 'zen_tunnel' || currentStation === 'rest_prompt') && <ZenTunnelView />}
+              {currentStation === 'queue_clear' && <QueueClearView />}
+              {currentStation === 'urge_surfing' && <UrgeSurfingView />}
+              {(currentStation === 'rest_active' || currentStation === 'rest_overtime') && (
+                <RestActiveAndOvertimeView />
+              )}
+              {currentStation === 'shutdown_validation' && <ShutdownValidationView />}
+              {(currentStation === 'socratic_autopsy' || currentStation === 'catch_up_autopsy') && (
+                <SocraticAutopsyView />
+              )}
+            </motion.div>
+          </AnimatePresence>
+
+          <CatPopup />
+          <Suspense fallback={null}>
+            {currentStation === 'survival_sky' && <SurvivalSky mode="station" />}
+            {skyOverlayOpen && currentStation !== 'survival_sky' && <SurvivalSky mode="overlay" />}
+            {settingsMounted && <SettingsModal />}
+            {privacyMounted && <PrivacyModal />}
+            {tourActive && <InteractiveTutorial />}
+            {isQaMode && <QaTimeTravelDrawer />}
+          </Suspense>
         </div>
-
-        <CatPopup />
-        <Suspense fallback={null}>
-          {currentStation === 'survival_sky' && <SurvivalSky mode="station" />}
-          {skyOverlayOpen && currentStation !== 'survival_sky' && <SurvivalSky mode="overlay" />}
-          {settingsOpen && <SettingsModal />}
-          {privacyModalOpen && <PrivacyModal />}
-          {tourActive && <InteractiveTutorial />}
-          {isQaMode && <QaTimeTravelDrawer />}
-        </Suspense>
-      </div>
-    </AppErrorBoundary>
+      </AppErrorBoundary>
+    </MotionConfig>
   );
 }

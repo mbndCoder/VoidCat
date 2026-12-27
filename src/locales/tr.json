@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} dk",
   "notifications.timerRunning": "Zamanlayıcı çalışıyor",
   "notifications.breakRunning": "Mola sürüyor",
-  "settings.standbyMinUnit": "dk"
+  "settings.standbyMinUnit": "dk",
+  "store.autoRolloverWorked": "Önceki gün {{count}} doğrulanmış görev ve {{min}} dk odakla otomatik kapandı; yıldızı kaydedildi.",
+  "store.autoRolloverEmpty": "Önceki gün doğrulanmış çalışma olmadan otomatik kapandı.",
+  "tunnel.overrunHint": "Tahmini aştı ({elapsed} / {est} dk).",
+  "tunnel.overrunContinue": "+10 dk devam",
+  "tunnel.overrunStop": "Dur ve kontrol et",
+  "tunnel.overrunNotifBody": "\"{title}\" {elapsed} dk’yı geçti (tahmin {est} dk).",
+  "settings.dayCutoffLabel": "Gün dönümü saati",
+  "settings.dayCutoffDesc": "Geç saatleri otomatik öğrenir (04:00–08:00). Erken uyuyorsanız değiştirin.",
+  "settings.dayCutoffAuto": "Otomatik (uyarlanabilir)"
 }

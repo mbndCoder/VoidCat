@@ -125,6 +125,7 @@ export function createDefaultSettings(): AppSettings {
     desktopMiniPillEnabled: false,
     timerMode: 'ascending',
     pomodoroConfig: { ...DEFAULT_POMODORO_CONFIG },
+    dayCutoffHour: null,
     customStyleOverride: null,
     customStyleDisclaimerAccepted: false,
     privacyLockEnabled: false,

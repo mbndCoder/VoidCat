@@ -92,6 +92,33 @@ export async function startLiveForegroundTimer(params: LiveForegroundTimerParams
     clearInterval(fgTickerHandle);
     fgTickerHandle = null;
   }
+  if (typeof window === 'undefined') return;
+
+  // Prefer native Android chronometer ForegroundService (VoidCatTimer):
+  // SystemUI renders a true live-ticking MM:SS clock in honey-amber (#E59A46)
+  // even when Android freezes or throttles the WebView JS thread.
+  const nativeTimer = (
+    window as unknown as {
+      VoidCatTimer?: {
+        start?: (title: string, label: string, anchorMs: number, isCountdown: boolean) => void;
+        stop?: () => void;
+      };
+    }
+  ).VoidCatTimer;
+  if (nativeTimer?.start) {
+    try {
+      const isCountdown = params.mode !== 'work_asc';
+      const anchorMs = isCountdown
+        ? params.anchorMs
+        : Math.max(0, params.anchorMs - (params.baseAccumulatedMs ?? 0));
+      nativeTimer.start(params.title, params.label, anchorMs, isCountdown);
+      foregroundServiceRunning = true;
+      return;
+    } catch {
+      // fall through to plugin fallback
+    }
+  }
+
   const renderBody = () => {
     const now = Date.now();
     let displayMs = 0;
@@ -103,7 +130,6 @@ export async function startLiveForegroundTimer(params: LiveForegroundTimerParams
     return `${formatClockMMSS(displayMs)} · ${params.label}`;
   };
   await startOrUpdateForegroundTimer(params.title, renderBody());
-  if (typeof window === 'undefined') return;
   try {
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
   } catch {
@@ -119,7 +145,22 @@ export async function stopForegroundTimer(): Promise<void> {
     clearInterval(fgTickerHandle);
     fgTickerHandle = null;
   }
-  if (typeof window === 'undefined' || !foregroundServiceRunning) return;
+  if (typeof window === 'undefined') return;
+  const nativeTimer = (
+    window as unknown as {
+      VoidCatTimer?: {
+        stop?: () => void;
+      };
+    }
+  ).VoidCatTimer;
+  if (nativeTimer?.stop) {
+    try {
+      nativeTimer.stop();
+    } catch {
+      // ignore
+    }
+  }
+  if (!foregroundServiceRunning) return;
   foregroundServiceRunning = false;
   try {
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
@@ -263,6 +304,14 @@ async function ensureAndroidNotificationChannel(
       name: 'VoidCat Reminders',
       description: 'Break-end, timer, and scheduled task reminders',
       importance: 4,
+      visibility: 1,
+      vibration: false,
+    });
+    await plugin.createChannel({
+      id: 'voidcat_soft_nudges',
+      name: 'VoidCat Quiet Nudges',
+      description: 'Silent background task overrun notices',
+      importance: 2,
       visibility: 1,
       vibration: false,
     });
@@ -428,10 +477,12 @@ async function dispatchGentleNotification(
   title: string,
   body: string,
   tag: string,
-  opts?: { skipInAppChime?: boolean }
+  opts?: { skipInAppChime?: boolean; silentOsOnly?: boolean }
 ): Promise<boolean> {
-  // Always notify any mounted in-app toast listener so the user never misses a reminder
-  emitInAppNotification({ title, body, tag });
+  // Always notify any mounted in-app toast listener unless caller explicitly wants background OS-only silent ping
+  if (!opts?.silentOsOnly) {
+    emitInAppNotification({ title, body, tag });
+  }
 
   if (typeof window === 'undefined') return false;
 
@@ -453,10 +504,17 @@ async function dispatchGentleNotification(
         await capNotif.schedule({
           notifications: [
             {
-              id: tag === 'voidcat-standby-ping' ? 7701 : tag === 'voidcat-test-notification' ? 7709 : 7702,
+              id:
+                tag === 'voidcat-standby-ping'
+                  ? 7701
+                  : tag === 'voidcat-test-notification'
+                    ? 7709
+                    : tag === 'voidcat-task-overrun'
+                      ? 7705
+                      : 7702,
               title,
               body,
-              channelId: 'voidcat_reminders_v2',
+              channelId: opts?.silentOsOnly ? 'voidcat_soft_nudges' : 'voidcat_reminders_v2',
               smallIcon: 'ic_stat_voidcat',
               largeIcon: 'vc_notif_large',
               iconColor: '#24272D',
@@ -482,6 +540,7 @@ async function dispatchGentleNotification(
           await reg.showNotification(title, {
             body,
             tag,
+            ...(opts?.silentOsOnly ? { silent: true } : {}),
             icon: '/cat/voidcat_icon_transparent.png',
             badge: '/cat/voidcat_icon_transparent.png',
           });
@@ -818,6 +877,14 @@ class DefaultWebPlatformBridge implements PlatformBridge {
   ): Promise<void> {
     this.cancelTimedNotification('voidcat-pomodoro-end');
     await dispatchGentleNotification(title, body, 'voidcat-pomodoro-end', opts);
+  }
+
+  async notifyTaskOverrun(title: string, body: string): Promise<void> {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
+    await dispatchGentleNotification(title, body, 'voidcat-task-overrun', {
+      skipInAppChime: true,
+      silentOsOnly: true,
+    });
   }
 
   async scheduleTimedNotification(

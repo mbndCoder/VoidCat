@@ -28,7 +28,11 @@ import {
   calcStandbyDelayMs,
   calcSuggestedBreakMinutes,
   calcTaskAccumulatedWorkMs,
+  calcTaskOverrunThresholdMinutes,
   capChatMessages,
+  computeAdaptiveDayCutoffHour,
+  getLogicalDateKey,
+  meetsCompletionGraceWindow,
   closeAllOpenRestTimers,
   settleActiveWorkTimerSession,
   settleSessionTimersOnExit,
@@ -1453,7 +1457,7 @@ test('Express /api/ai/ping and /api/ai/dispatch report missing server key cleanl
     assert.equal(pingOkRes.status, 200);
     const pingOkBody = (await pingOkRes.json()) as { ok?: boolean; model?: string };
     assert.equal(pingOkBody.ok, true);
-    assert.equal(pingOkBody.model, 'gemini-4-hydrogen');
+    assert.equal(pingOkBody.model, 'gemini-helium');
 
     delete process.env.GEMINI_API_KEY;
     const missingDispatchRes = await originalFetch(`${origin}/api/ai/dispatch`, {
@@ -2568,11 +2572,13 @@ test('all default toggle checkboxes are OFF and notifications allow user/OS soun
   }
 
   // Regular notifications must NOT hardcode silent: true or sound: null so user can mute via OS/browser settings
-  // (The silent ongoing Android ForegroundService keep-alive notification is explicitly scoped out.)
-  const reminderBridgeSrc = bridgeSrc.replace(
-    /export async function startOrUpdateForegroundTimer[\s\S]*?export async function stopForegroundTimer/,
-    ''
-  );
+  // (The silent ongoing Android ForegroundService keep-alive notification and explicit silentOsOnly overrun nudge are scoped out.)
+  const reminderBridgeSrc = bridgeSrc
+    .replace(
+      /export async function startOrUpdateForegroundTimer[\s\S]*?export async function stopForegroundTimer/,
+      ''
+    )
+    .replace('...(opts?.silentOsOnly ? { silent: true } : {}),', '');
   assert.equal(reminderBridgeSrc.includes('silent: true'), false, 'Notifications must not force silent: true');
   assert.equal(reminderBridgeSrc.includes('sound: null'), false, 'Capacitor notifications must not force sound: null');
   assert.ok(bridgeSrc.includes("'gentle_ping'"), 'Gentle non-stressful in-app chime fallback should be wired');
@@ -5584,11 +5590,12 @@ test('rc3 mobile root-cause fixes: tinyasr v10 ABI, native Android STT, swipe lo
   assert.ok(sttSrc.includes('NativeAndroidSpeechProvider'));
   assert.ok(sttSrc.includes('@capacitor-community/speech-recognition'));
 
-  // 3. Swipe safety: onLostPointerCapture + blur reset + button onPointerDown stopPropagation + Stealth fullscreen
+  // 3. Swipe safety: handleLostPointerCapture + blur reset + button onPointerDown stopPropagation + global Stealth fullscreen in App.tsx
   const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
   assert.ok(tunnelSrc.includes('onLostPointerCapture'));
   assert.ok(tunnelSrc.includes("window.addEventListener('blur'"));
-  assert.ok(tunnelSrc.includes('setImmersiveFullscreen'));
+  assert.ok(appSrc.includes('setImmersiveFullscreen'));
   assert.ok(tunnelSrc.includes('onPointerDown={(e) => e.stopPropagation()}'));
 
   // 4. Platform bridge: largeIcon, live ticking FGS timer, immersive fullscreen
@@ -5649,11 +5656,11 @@ test('rc3 instant notification channel, modal animations, single universal APK C
   );
   assert.equal(dispatchBlock.includes('schedule:'), false, 'immediate notification must omit schedule');
 
-  // 2. Modal animation classes wired in PrivacyModal, SettingsModal & ZenTunnelView
+  // 2. Modal animation classes wired cleanly (motion AnimatePresence in PrivacyModal & SettingsModal; CSS in ZenTunnelView)
   const privacySrc = fs.readFileSync(path.resolve('src/components/PrivacyModal.tsx'), 'utf8');
   const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
   const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
-  assert.ok(privacySrc.includes('vc-backdrop-enter') && privacySrc.includes('vc-sheet-enter'));
+  assert.ok(privacySrc.includes('AnimatePresence') && privacySrc.includes('motion.div'));
   assert.ok(settingsSrc.includes('settings-uiscale-group') && settingsSrc.includes('settings-lock-section'));
   assert.ok(tunnelSrc.includes('vc-backdrop-enter') && tunnelSrc.includes('vc-sheet-enter'));
 
@@ -5666,6 +5673,10 @@ test('rc3 instant notification channel, modal animations, single universal APK C
   const patchSrc = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
   assert.ok(patchSrc.includes('super\\.onCreate'));
   assert.ok(patchSrc.includes('filter((imp) => !java.includes(imp))'));
+  assert.ok(patchSrc.includes('VoidCatTimerService'));
+  assert.ok(patchSrc.includes('setUsesChronometer(true)'));
+  assert.ok(patchSrc.includes('0xFFE59A46'));
+  assert.ok(patchSrc.includes('cache-path'));
 
   // 4. All 13 UI languages have complete spotlight guide copy parity (including new g_set_uiscale & g_set_lock)
   const { GUIDE_COPY_IDS, getGuideCopy, loadGuideLocale } = await import('../data/guideCopy');
@@ -5685,6 +5696,202 @@ test('rc3 instant notification channel, modal animations, single universal APK C
       }
     }
   }
+});
+
+test('rc4 video-audit fixes: popup:true STT, native chronometer timer, Filesystem+Share backup, motion AnimatePresence, talking coach, adaptive rollover & suspect-parent propagation', async () => {
+  const { evaluateNextTaskContext } = await import('./logic');
+
+  // 1. Native Android SpeechRecognition uses popup:true & partialResults:false to avoid swallowed onError rejections
+  const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
+  assert.ok(sttSrc.includes('popup: true'));
+  assert.ok(sttSrc.includes('partialResults: false'));
+  assert.ok(sttSrc.includes("msg.trim() === '0'"));
+
+  // 2. Native Android chronometer timer + Capacitor Filesystem/Share backup export
+  const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
+  assert.ok(bridgeSrc.includes('VoidCatTimer'));
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes('@capacitor/filesystem'));
+  assert.ok(settingsSrc.includes('@capacitor/share'));
+  assert.ok(settingsSrc.includes("'gemini-helium'"));
+  assert.equal(settingsSrc.includes("'gemini-4-hydrogen'"), false);
+
+  // 3. Motion AnimatePresence wired across App, SettingsModal, CatPopup, PrivacyModal, ZenTunnelView
+  for (const rel of ['src/App.tsx', 'src/components/SettingsModal.tsx', 'src/components/CatPopup.tsx', 'src/components/PrivacyModal.tsx']) {
+    assert.ok(fs.readFileSync(path.resolve(rel), 'utf8').includes('AnimatePresence'), `${rel} missing AnimatePresence`);
+  }
+  assert.ok(fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8').includes('handleLostPointerCapture'));
+  assert.equal(fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8').includes("dragging ? 'vc-card-enter'"), false);
+
+  // 4. Talking coach mouth wired in InteractiveTutorial & CatPopup (only when Void types, never user typing)
+  assert.ok(fs.readFileSync(path.resolve('src/components/InteractiveTutorial.tsx'), 'utf8').includes('talking={coachTalking}'));
+  assert.ok(fs.readFileSync(path.resolve('src/components/CatPopup.tsx'), 'utf8').includes('talking={isVoidTyping}'));
+
+  // 5. Adaptive day cutoff hour (default 4 AM; shifts for night owls up to 8 AM) & 24h ceiling
+  assert.equal(computeAdaptiveDayCutoffHour([]), 4);
+  const nightOwlSessions = [
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 24, 5, 10).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 25, 5, 40).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 26, 5, 50).getTime() },
+  ];
+  assert.equal(computeAdaptiveDayCutoffHour(nightOwlSessions), 7);
+  assert.equal(
+    getLogicalDateKey(new Date(2026, 11, 26, 2, 30).getTime(), 4),
+    getLogicalDateKey(new Date(2026, 11, 25, 18, 0).getTime(), 4)
+  );
+  // Active night owl at 04:30 AM (idle < 90m) is NOT cut off
+  assert.equal(
+    shouldAutoRolloverSession({
+      sessionStartedAt: new Date(2026, 11, 25, 19, 0).getTime(),
+      hasRunningWorkTimer: false,
+      nowMs: new Date(2026, 11, 26, 4, 30).getTime(),
+      cutoffHour: 4,
+      lastActiveInteractionAt: new Date(2026, 11, 26, 4, 0).getTime(),
+    }),
+    false
+  );
+  // Hard 24h ceiling closes stale session even if user stayed active
+  assert.equal(
+    shouldAutoRolloverSession({
+      sessionStartedAt: new Date(2026, 11, 25, 10, 0).getTime(),
+      hasRunningWorkTimer: false,
+      nowMs: new Date(2026, 11, 26, 10, 5).getTime(),
+      cutoffHour: 7,
+      lastActiveInteractionAt: new Date(2026, 11, 26, 10, 0).getTime(),
+    }),
+    true
+  );
+
+  // 6. evaluateNextTaskContext separates verified vs suspect fake completions + voided count
+  const evalCtx = evaluateNextTaskContext({
+    sessionTasks: [
+      {
+        id: 't1', sessionId: 's1', parentTaskId: null, chunkOrder: null, title: '1h Website Focus',
+        normalizedKey: '1h website focus', priority: 'NORMAL', category: 'growth_skill', status: 'done',
+        estimatedMinutes: 60, actualDeepWorkMinutes: 0, startedAt: null, shownOnScreenAt: null,
+        completedAt: 1000, isSuspectFakeSwipe: true, isExtrovertTask: false, copyablePayload: null,
+        projectId: null, deferralUntil: null, createdAt: 0,
+      },
+      {
+        id: 't2', sessionId: 's1', parentTaskId: null, chunkOrder: null, title: 'Drink water',
+        normalizedKey: 'drink water', priority: 'NORMAL', category: 'mechanical_body', status: 'done',
+        estimatedMinutes: 2, actualDeepWorkMinutes: 0, startedAt: null, shownOnScreenAt: null,
+        completedAt: 1000, isSuspectFakeSwipe: false, isExtrovertTask: false, copyablePayload: null,
+        projectId: null, deferralUntil: null, createdAt: 0,
+      },
+      {
+        id: 't3', sessionId: 's1', parentTaskId: null, chunkOrder: null, title: 'Scroll',
+        normalizedKey: 'scroll', priority: 'NORMAL', category: 'mechanical_body', status: 'voided',
+        estimatedMinutes: 10, actualDeepWorkMinutes: 0, startedAt: null, shownOnScreenAt: null,
+        completedAt: null, isSuspectFakeSwipe: false, isExtrovertTask: false, copyablePayload: null,
+        projectId: null, deferralUntil: null, createdAt: 0,
+      },
+    ],
+    brainDumpRaw: '',
+    activeProjects: [],
+    coreGoals: [],
+    archiveBacklog: [],
+  });
+  assert.deepEqual(evalCtx.suspectCompletedTitles, ['1h Website Focus']);
+  assert.deepEqual(evalCtx.verifiedCompletedTitles, ['Drink water']);
+  assert.equal(evalCtx.voidedCountToday, 1);
+
+  // Store propagates suspect flag to auto-completed parent shells and passes honesty telemetry in next_task
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok(storeSrc.includes('rapid_unverified_completed_today: evalCtx.suspectCompletedTitles'));
+  assert.ok(storeSrc.includes('voided_today_count: evalCtx.voidedCountToday'));
+  assert.ok(storeSrc.includes('anc.isSuspectFakeSwipe = true'));
+});
+
+test('rc4 batch-2 fixes: 5m grace, overrun thresholds, clause-scoped CRITICAL, live clock everywhere, explicit cutoff, unified stars, 3-slice GPU shredder, ar.json fix', () => {
+  // 1. 5-minute grace window: 10m task finished in 5m never warns; <=5m passes at >=15s; instant <4s still flags
+  assert.equal(meetsCompletionGraceWindow(10, 5 * 60_000), true);
+  assert.equal(meetsCompletionGraceWindow(10, 4 * 60_000), false);
+  assert.equal(meetsCompletionGraceWindow(5, 15_000), true);
+  assert.equal(meetsCompletionGraceWindow(5, 3_000), false);
+
+  const task10m = {
+    id: 'g1', sessionId: 's1', parentTaskId: null, chunkOrder: null, title: 'Review PR',
+    normalizedKey: 'review pr', priority: 'NORMAL' as const, category: 'growth_skill' as const,
+    status: 'active' as const, estimatedMinutes: 10, actualDeepWorkMinutes: 0,
+    startedAt: 0, shownOnScreenAt: 0, completedAt: null, isSuspectFakeSwipe: false,
+    isExtrovertTask: false, copyablePayload: null, projectId: null, deferralUntil: null, createdAt: 0,
+  };
+  assert.equal(detectSuspectFakeSwipe(task10m, 5 * 60_000), false);
+  assert.equal(detectSuspectFakeSwipe(task10m, 5 * 60_000, { usedTimer: true, totalTimerMs: 5 * 60_000 }), false);
+  assert.equal(
+    shouldTriggerQuickSwipeNudge({
+      task: { ...task10m, estimatedMinutes: 5 },
+      newlyLoggedMinutes: 0,
+      consecutiveQuickSwipesNoTimer: 1,
+      completedAtMs: 16_000,
+    }).trigger,
+    false
+  );
+  assert.equal(detectSuspectFakeSwipe(task10m, 2_000), true);
+
+  // 2. Soft task-overrun threshold formula
+  assert.equal(calcTaskOverrunThresholdMinutes(5), 15);
+  assert.equal(calcTaskOverrunThresholdMinutes(10), 20);
+  assert.equal(calcTaskOverrunThresholdMinutes(20), 40);
+  assert.equal(calcTaskOverrunThresholdMinutes(60), 120);
+
+  // 3. Per-clause CRITICAL cue detection + expanded real-world terms
+  const mixedDump = 'مرتب کردن میز مهم نیست، ولی امتحان فردا مهمه!';
+  assert.equal(resolveSafeTaskPriority('CRITICAL', mixedDump, undefined, 'مرتب کردن میز'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', mixedDump, undefined, 'امتحان فردا'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Tax payment due tomorrow and read book', undefined, 'Tax payment'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Tax payment due tomorrow and read book', undefined, 'Read book'), 'NORMAL');
+  assert.equal(hasExplicitUrgencyOrCriticalCue('فردا دفاع پایان‌نامه دارم', 'آماده‌سازی اسلاید دفاع'), true);
+
+  // 4. Explicit dayCutoffHour override supports early sleepers (0..23)
+  assert.equal(computeAdaptiveDayCutoffHour([], 0), 0);
+  assert.equal(computeAdaptiveDayCutoffHour([], 2), 2);
+  assert.equal(computeAdaptiveDayCutoffHour([], 22), 22);
+  assert.equal(
+    getLogicalDateKey(new Date(2026, 11, 25, 22, 30).getTime(), 22),
+    getLogicalDateKey(new Date(2026, 11, 26, 10, 0).getTime(), 22)
+  );
+
+  // 5. All invokeVoidCatAI calls in store include live_local_clock
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  const aiCalls = storeSrc.split('await invokeVoidCatAI').slice(1);
+  assert.ok(aiCalls.length >= 13, `Expected >=13 invokeVoidCatAI calls, got ${aiCalls.length}`);
+  aiCalls.forEach((chunk, idx) => {
+    const windowSlice = chunk.slice(0, 600);
+    assert.ok(
+      windowSlice.includes('live_local_clock:'),
+      `invokeVoidCatAI call #${idx + 1} is missing live_local_clock`
+    );
+  });
+
+  // 6. Unified star rule in both rolloverStaleSessionRecord and completeNightlyWipeAndPlotStar
+  assert.ok(storeSrc.includes('const verifiedRootDoneCount = sessionTasks.filter('));
+  assert.ok(storeSrc.includes('if (hasRealWork) {'));
+
+  // 7. GPU-only 3-slice shredder + no blur in void suck + min-h-[100dvh] + ar.json fix
+  const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  const voidSuckBlock = cssSrc.slice(
+    cssSrc.indexOf('@keyframes vc-card-void-suck'),
+    cssSrc.indexOf('.vc-card-void-suck')
+  );
+  assert.equal(voidSuckBlock.includes('filter: blur'), false, 'vc-card-void-suck must not use blur on Android WebView');
+
+  const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
+  assert.ok(tunnelSrc.includes('shred-3slice-overlay'));
+  assert.equal(tunnelSrc.includes('shred-4strip-overlay'), false);
+  assert.ok(tunnelSrc.includes('timer-overrun-nudge'));
+
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('className="w-full min-h-[100dvh]"'));
+
+  const arJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/ar.json'), 'utf8'));
+  assert.equal(arJson['settings.tab.ai'], 'الذكاء والنموذج');
+
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes('day-cutoff-select'));
+  assert.ok(settingsSrc.includes('gemini-helium'));
+  assert.ok(settingsSrc.includes('Share.share'));
 });
 
 

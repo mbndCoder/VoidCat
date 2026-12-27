@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} Min.",
   "notifications.timerRunning": "Timer läuft",
   "notifications.breakRunning": "Pause läuft",
-  "settings.standbyMinUnit": "Min"
+  "settings.standbyMinUnit": "Min",
+  "store.autoRolloverWorked": "Der vorherige Tag wurde automatisch mit {{count}} echten Aufgabe(n) und {{min}} Min. Fokus geschlossen; der Stern ist gespeichert.",
+  "store.autoRolloverEmpty": "Der vorherige Tag wurde automatisch ohne erfasste echte Arbeit geschlossen.",
+  "tunnel.overrunHint": "Über Schätzung ({elapsed} / {est} Min.).",
+  "tunnel.overrunContinue": "Weiter +10 Min.",
+  "tunnel.overrunStop": "Stopp & prüfen",
+  "tunnel.overrunNotifBody": "„{title}“ läuft seit {elapsed} Min. (Schätzung {est} Min.).",
+  "settings.dayCutoffLabel": "Logischer Tageswechsel",
+  "settings.dayCutoffDesc": "Lernt späte Nächte automatisch (04:00–08:00). Bei frühem Schlaf überschreiben.",
+  "settings.dayCutoffAuto": "Auto (adaptiv)"
 }

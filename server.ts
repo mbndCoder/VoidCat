@@ -181,6 +181,7 @@ function normalizeModelId(raw: string): string {
 function supportsThinkingLevel(model: string): boolean {
   const clean = normalizeModelId(model);
   return (
+    clean === 'gemini-helium' ||
     clean === 'gemini-4-hydrogen' ||
     clean === 'gemini-4-neon' ||
     clean === 'gemini-4-carbon' ||
@@ -409,7 +410,7 @@ async function invokeCustomGeminiProxy(params: {
       'gemini-2.5-flash',
       'gemini-flash-lite-latest',
       'gemini-3.1-flash-lite',
-      'gemini-4-hydrogen',
+      'gemini-helium',
     ].filter((m) => m !== initialModel);
     for (const fb of fallbacks) {
       ({ res, body } = await sendRest(fb, { useJsonMime: true }));
@@ -478,7 +479,7 @@ export async function dispatchGeminiRequest(params: {
 
   const isCustomKey = Boolean(overrideKey);
   const requestedModel = normalizeModelId(params.model || '');
-  const targetModel = requestedModel || (isCustomKey ? 'gemini-flash-latest' : 'gemini-4-hydrogen');
+  const targetModel = requestedModel || (isCustomKey ? 'gemini-flash-latest' : 'gemini-helium');
 
   const callSdk = async (
     modelName: string,
@@ -583,7 +584,7 @@ export async function dispatchGeminiRequest(params: {
         const fallbackChain = (
           isCustomKey
             ? ['gemini-flash-latest', 'gemini-2.5-flash']
-            : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']
+            : ['gemini-helium', 'gemini-3.5-flash-lite']
         ).filter((m) => m !== targetModel);
         let lastErr: unknown = firstErr;
         let attempts = 0;
@@ -682,7 +683,7 @@ export function createApp() {
       });
       return;
     }
-    res.json({ ok: true, model: 'gemini-4-hydrogen' });
+    res.json({ ok: true, model: 'gemini-helium' });
   });
 
   app.post('/api/ai/dispatch', async (req, res) => {

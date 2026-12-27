@@ -66,6 +66,14 @@ if (!manifest.includes('AndroidForegroundService')) {
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started focus timer and active break session keep-alive" />
         </service>
+        <service
+            android:name=".VoidCatTimerService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started live chronometer focus and break timer notification" />
+        </service>
     </application>`
   );
 }
@@ -168,8 +176,128 @@ function findMainActivity(dir) {
 const mainActivityPath = findMainActivity(path.join(root, 'android/app/src/main/java'));
 if (mainActivityPath) {
   let java = fs.readFileSync(mainActivityPath, 'utf8');
-  if (!java.includes('VoidCatFullscreen')) {
+  const pkgMatch = java.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
+  const pkgName = pkgMatch ? pkgMatch[1] : 'app.voidcat.client';
+  const timerServicePath = path.join(path.dirname(mainActivityPath), 'VoidCatTimerService.java');
+
+  // Native Android Chronometer ForegroundService:
+  // Ticks MM:SS directly in SystemUI with honey-amber accent (#E59A46) even when WebView JS is frozen.
+  const timerServiceJava = `package ${pkgName};
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Build;
+import android.os.IBinder;
+import androidx.core.app.NotificationCompat;
+
+public class VoidCatTimerService extends Service {
+    public static final String ACTION_START = "voidcat.timer.START";
+    public static final String ACTION_STOP = "voidcat.timer.STOP";
+    public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_LABEL = "label";
+    public static final String EXTRA_ANCHOR_MS = "anchor_ms";
+    public static final String EXTRA_COUNTDOWN = "countdown";
+
+    private static final String CHANNEL_ID = "voidcat_live_timer_v1";
+    private static final int NOTIF_ID = 7801;
+    private static final int AMBER_COLOR = 0xFFE59A46;
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    private void ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager mgr = getSystemService(NotificationManager.class);
+            if (mgr != null && mgr.getNotificationChannel(CHANNEL_ID) == null) {
+                NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID,
+                    "VoidCat Active Timer",
+                    NotificationManager.IMPORTANCE_LOW
+                );
+                ch.setDescription("Live ticking focus and break timer notification");
+                ch.setShowBadge(false);
+                ch.enableVibration(false);
+                ch.setSound(null, null);
+                mgr.createNotificationChannel(ch);
+            }
+        }
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        ensureChannel();
+        String title = intent.getStringExtra(EXTRA_TITLE);
+        String label = intent.getStringExtra(EXTRA_LABEL);
+        long anchorMs = intent.getLongExtra(EXTRA_ANCHOR_MS, System.currentTimeMillis());
+        boolean isCountdown = intent.getBooleanExtra(EXTRA_COUNTDOWN, false);
+
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent contentIntent = PendingIntent.getActivity(this, 0, openIntent, piFlags);
+
+        Bitmap largeIcon = BitmapFactory.decodeResource(getResources(), R.drawable.vc_notif_large);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_voidcat)
+            .setContentTitle(title != null && !title.isEmpty() ? title : "VoidCat")
+            .setContentText(label != null ? label : "")
+            .setWhen(anchorMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(isCountdown)
+            .setColor(AMBER_COLOR)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(contentIntent);
+
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon);
+        }
+
+        Notification notif = builder.build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIF_ID, notif);
+        }
+        return START_REDELIVER_INTENT;
+    }
+
+    @Override
+    public void onDestroy() {
+        stopForeground(true);
+        super.onDestroy();
+    }
+}
+`;
+  fs.writeFileSync(timerServicePath, timerServiceJava, 'utf8');
+
+  if (!java.includes('VoidCatFullscreen') || !java.includes('VoidCatTimer')) {
     const neededImports = [
+      'import android.content.Intent;',
+      'import android.os.Build;',
       'import android.os.Bundle;',
       'import android.webkit.JavascriptInterface;',
       'import androidx.core.view.WindowCompat;',
@@ -184,7 +312,7 @@ if (mainActivityPath) {
       );
     }
 
-    const fullscreenRegisterSnippet = `        if (this.bridge != null && this.bridge.getWebView() != null) {
+    const bridgesRegisterSnippet = `        if (this.bridge != null && this.bridge.getWebView() != null) {
             this.bridge.getWebView().addJavascriptInterface(new Object() {
                 @JavascriptInterface
                 public void setFullscreen(final boolean enabled) {
@@ -203,12 +331,41 @@ if (mainActivityPath) {
                     });
                 }
             }, "VoidCatFullscreen");
+            this.bridge.getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void start(final String title, final String label, final double anchorMs, final boolean isCountdown) {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, VoidCatTimerService.class);
+                        intent.setAction(VoidCatTimerService.ACTION_START);
+                        intent.putExtra(VoidCatTimerService.EXTRA_TITLE, title);
+                        intent.putExtra(VoidCatTimerService.EXTRA_LABEL, label);
+                        intent.putExtra(VoidCatTimerService.EXTRA_ANCHOR_MS, (long) anchorMs);
+                        intent.putExtra(VoidCatTimerService.EXTRA_COUNTDOWN, isCountdown);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent);
+                        } else {
+                            startService(intent);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
+                @JavascriptInterface
+                public void stop() {
+                    try {
+                        Intent intent = new Intent(MainActivity.this, VoidCatTimerService.class);
+                        intent.setAction(VoidCatTimerService.ACTION_STOP);
+                        startService(intent);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }, "VoidCatTimer");
         }`;
 
     if (/void\s+onCreate\s*\(\s*Bundle\b/.test(java) && /super\.onCreate\([^)]*\);/.test(java)) {
       java = java.replace(
         /(super\.onCreate\([^)]*\);)/,
-        `$1\n${fullscreenRegisterSnippet}`
+        `$1\n${bridgesRegisterSnippet}`
       );
     } else {
       java = java.replace(
@@ -217,12 +374,35 @@ if (mainActivityPath) {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-${fullscreenRegisterSnippet}
+${bridgesRegisterSnippet}
     }
 `
       );
     }
     fs.writeFileSync(mainActivityPath, java, 'utf8');
+  }
+}
+
+// 6. Ensure FileProvider exposes cache-path for native JSON backup sharing (@capacitor/share)
+const xmlDir = path.join(resDir, 'xml');
+fs.mkdirSync(xmlDir, { recursive: true });
+const filePathsXmlPath = path.join(xmlDir, 'file_paths.xml');
+if (!fs.existsSync(filePathsXmlPath)) {
+  fs.writeFileSync(
+    filePathsXmlPath,
+    `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="my_images" path="." />
+    <cache-path name="my_cache_images" path="." />
+</paths>
+`,
+    'utf8'
+  );
+} else {
+  let xml = fs.readFileSync(filePathsXmlPath, 'utf8');
+  if (!xml.includes('<cache-path')) {
+    xml = xml.replace('</paths>', '    <cache-path name="shared_cache_files" path="." />\n</paths>');
+    fs.writeFileSync(filePathsXmlPath, xml, 'utf8');
   }
 }
 

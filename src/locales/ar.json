@@ -269,7 +269,7 @@
   "lock.biometricUnavailable": "البصمة غير مدعومة في هذا المتصفح.",
   "lock.biometricFailed": "لم يكتمل التحقق الحيوي. أدخل رمز المرور.",
   "settings.title": "الإعدادات",
-  "settings.tab.ai": "الذكاء والمؤقت",
+  "settings.tab.ai": "الذكاء والنموذج",
   "settings.tab.timer": "المؤقت والتركيز",
   "settings.tab.data": "الذاكرة والنسخ",
   "settings.tab.appearance": "المظهر والدليل",
@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} دقيقة",
   "notifications.timerRunning": "المؤقت يعمل",
   "notifications.breakRunning": "الاستراحة جارية",
-  "settings.standbyMinUnit": "دقيقة"
+  "settings.standbyMinUnit": "دقيقة",
+  "store.autoRolloverWorked": "أُغلق اليوم السابق تلقائياً مع {{count}} مهمة حقيقية و{{min}} دقيقة تركيز وتم حفظ نجمته.",
+  "store.autoRolloverEmpty": "أُغلق اليوم السابق تلقائياً دون تسجيل عمل حقيقي.",
+  "tunnel.overrunHint": "تجاوز الوقت المقدر ({elapsed} / {est} د).",
+  "tunnel.overrunContinue": "متابعة +10 د",
+  "tunnel.overrunStop": "إيقاف ومراجعة",
+  "tunnel.overrunNotifBody": "تجاوزت «{title}» {elapsed} د (المقدر {est} د).",
+  "settings.dayCutoffLabel": "حد بداية اليوم الجديد",
+  "settings.dayCutoffDesc": "يتعلم السهر تلقائياً (04:00–08:00). عدّله إن كنت تنام باكراً.",
+  "settings.dayCutoffAuto": "تلقائي (متكيّف)"
 }

@@ -139,6 +139,7 @@ export const PrivacyLockView: React.FC = () => {
 export const HibernationView: React.FC = () => {
   const settings = useVoidCatStore((s) => s.settings);
   const lastClosedSession = useVoidCatStore((s) => s.lastClosedSession);
+  const lastAutoRolloverNotice = useVoidCatStore((s) => s.lastAutoRolloverNotice);
   const wakeUp = useVoidCatStore((s) => s.wakeUp);
   const setSkyOverlayOpen = useVoidCatStore((s) => s.setSkyOverlayOpen);
 
@@ -152,9 +153,17 @@ export const HibernationView: React.FC = () => {
         <h1 className="text-lg font-medium text-[var(--vc-text)] mb-2">
           {translate(lang, 'hibernation.title')}
         </h1>
-        <p className="text-sm text-[var(--vc-text-muted)] mb-10 max-w-xs leading-6">
+        <p className="text-sm text-[var(--vc-text-muted)] mb-6 max-w-xs leading-6">
           {translate(lang, isNap ? 'hibernation.subtitleNap' : 'hibernation.subtitleClean')}
         </p>
+        {lastAutoRolloverNotice && (
+          <p
+            data-testid="hibernation-rollover-notice"
+            className="text-xs text-[var(--vc-text-faint)] mb-6 max-w-sm leading-5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] px-3.5 py-2.5"
+          >
+            {lastAutoRolloverNotice}
+          </p>
+        )}
 
         <button
           type="button"

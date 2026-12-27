@@ -120,6 +120,7 @@ export interface AppSettings {
   desktopMiniPillEnabled: boolean;
   timerMode: TimerMode;
   pomodoroConfig: PomodoroConfig;
+  dayCutoffHour?: number | null;
   customStyleOverride: string | null;
   customStyleDisclaimerAccepted: boolean;
   privacyLockEnabled: boolean;
@@ -303,6 +304,7 @@ export interface PlatformBridge {
   cancelTaskReminder?(taskId: string): void;
   notifyBreakEnded(title: string, body: string, opts?: { skipInAppChime?: boolean }): Promise<void>;
   notifyPomodoroEnded?(title: string, body: string, opts?: { skipInAppChime?: boolean }): Promise<void>;
+  notifyTaskOverrun?(title: string, body: string): Promise<void>;
   invokeDecoupledStt(audioPcm: Float32Array, pack: string): Promise<string>;
 }
 

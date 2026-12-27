@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} min",
   "notifications.timerRunning": "Chrono en cours",
   "notifications.breakRunning": "Pause en cours",
-  "settings.standbyMinUnit": "min"
+  "settings.standbyMinUnit": "min",
+  "store.autoRolloverWorked": "La journée précédente s’est clôturée automatiquement avec {{count}} tâche(s) vérifiée(s) et {{min}} min de focus ; son étoile est enregistrée.",
+  "store.autoRolloverEmpty": "La journée précédente s’est clôturée automatiquement sans travail vérifié.",
+  "tunnel.overrunHint": "Estimation dépassée ({elapsed} / {est} min).",
+  "tunnel.overrunContinue": "Continuer +10 min",
+  "tunnel.overrunStop": "Arrêter et vérifier",
+  "tunnel.overrunNotifBody": "« {title} » a dépassé {elapsed} min (est. {est} min).",
+  "settings.dayCutoffLabel": "Bascule logique de journée",
+  "settings.dayCutoffDesc": "S’adapte aux nuits tardives (04:00–08:00). Ajustez si vous dormez tôt.",
+  "settings.dayCutoffAuto": "Auto (adaptatif)"
 }

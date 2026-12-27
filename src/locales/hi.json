@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} मि",
   "notifications.timerRunning": "टाइमर चल रहा है",
   "notifications.breakRunning": "विराम चल रहा है",
-  "settings.standbyMinUnit": "मि"
+  "settings.standbyMinUnit": "मि",
+  "store.autoRolloverWorked": "पिछला दिन {{count}} वास्तविक कार्य और {{min}} मिनट फ़ोकस के साथ अपने-आप बंद हुआ; तारा सहेजा गया।",
+  "store.autoRolloverEmpty": "पिछला दिन बिना किसी दर्ज वास्तविक कार्य के अपने-आप बंद हो गया।",
+  "tunnel.overrunHint": "अनुमान से ज़्यादा ({elapsed} / {est} मि)।",
+  "tunnel.overrunContinue": "जारी +10 मि",
+  "tunnel.overrunStop": "रोकें व जांचें",
+  "tunnel.overrunNotifBody": "\"{title}\" {elapsed} मि से आगे निकल गया (अनुमान {est} मि)।",
+  "settings.dayCutoffLabel": "नए दिन की सीमा",
+  "settings.dayCutoffDesc": "देर रात की आदत अपने-आप सीखता है (04:00–08:00)। जल्दी सोते हों तो बदलें।",
+  "settings.dayCutoffAuto": "ऑटो (अनुकूल)"
 }

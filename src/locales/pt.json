@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}}min",
   "notifications.timerRunning": "Cronômetro ativo",
   "notifications.breakRunning": "Pausa ativa",
-  "settings.standbyMinUnit": "min"
+  "settings.standbyMinUnit": "min",
+  "store.autoRolloverWorked": "O dia anterior fechou automaticamente com {{count}} tarefa(s) real(is) e {{min}} min de foco; a estrela foi salva.",
+  "store.autoRolloverEmpty": "O dia anterior fechou automaticamente sem trabalho real registrado.",
+  "tunnel.overrunHint": "Passou da estimativa ({elapsed} / {est} min).",
+  "tunnel.overrunContinue": "Continuar +10 min",
+  "tunnel.overrunStop": "Parar e checar",
+  "tunnel.overrunNotifBody": "\"{title}\" passou de {elapsed} min (est. {est} min).",
+  "settings.dayCutoffLabel": "Virada lógica do dia",
+  "settings.dayCutoffDesc": "Aprende madrugadas automaticamente (04:00–08:00). Ajuste se dorme cedo.",
+  "settings.dayCutoffAuto": "Auto (adaptativo)"
 }

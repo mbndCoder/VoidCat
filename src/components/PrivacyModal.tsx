@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
@@ -31,20 +32,30 @@ export const PrivacyModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, setOpen]);
 
-  if (!open) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="privacy-modal-title"
-      className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4 vc-backdrop-enter"
-      onClick={() => setOpen(false)}
-    >
-      <div
-        className="w-full max-w-xl max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-5 sm:p-6 text-[var(--vc-text)] shadow-2xl vc-sheet-enter"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="privacy-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="privacy-modal-title"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4"
+          onClick={() => setOpen(false)}
+        >
+          <motion.div
+            key="privacy-sheet"
+            initial={{ opacity: 0, y: 18, scale: 0.975 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.98 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-xl max-h-full overflow-y-auto rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-5 sm:p-6 text-[var(--vc-text)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--vc-border)]">
           <h2 id="privacy-modal-title" className="text-lg font-semibold">
             {translate(lang, 'privacy.title')}
@@ -119,7 +130,9 @@ export const PrivacyModal: React.FC = () => {
             {translate(lang, 'hud.close')}
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

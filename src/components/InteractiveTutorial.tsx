@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from '../locales';
 import { getGuideCopy, loadGuideLocale } from '../data/guideCopy';
+import { VoidCatAvatar } from './VoidCatAvatar';
+import { TypewriterText } from './TypewriterText';
 import type { AppStation, SettingsTab, TaskPriority } from '../types/voidcat';
 
 interface LiveTourStep {
@@ -119,6 +122,8 @@ export const InteractiveTutorial: React.FC = () => {
   const [rect, setRect] = useState<RectBox | null>(null);
   const [vp, setVp] = useState({ w: 1024, h: 768 });
   const [, setLocaleRev] = useState(0);
+  const [coachTalking, setCoachTalking] = useState(false);
+  const [tourRunId, setTourRunId] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -134,6 +139,7 @@ export const InteractiveTutorial: React.FC = () => {
     if (tourActive) {
       setActiveMode(tutorialMode);
       setStepIdx(0);
+      setTourRunId((n) => n + 1);
     }
   }, [tourActive, tutorialMode]);
 
@@ -186,9 +192,10 @@ export const InteractiveTutorial: React.FC = () => {
       }
     };
 
-    const startId = window.setTimeout(() => measure(true), 60);
-    const settleId = window.setTimeout(() => measure(true), 240);
-    const lateSettleId = window.setTimeout(() => measure(false), 500);
+    const startId = window.setTimeout(() => measure(true), 80);
+    const settleId = window.setTimeout(() => measure(true), 280);
+    const postAnimSettleId = window.setTimeout(() => measure(true), 520);
+    const lateSettleId = window.setTimeout(() => measure(false), 760);
     const onReflow = () => measure(false);
     window.addEventListener('resize', onReflow);
     window.addEventListener('scroll', onReflow, true);
@@ -196,6 +203,7 @@ export const InteractiveTutorial: React.FC = () => {
       alive = false;
       window.clearTimeout(startId);
       window.clearTimeout(settleId);
+      window.clearTimeout(postAnimSettleId);
       window.clearTimeout(lateSettleId);
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onReflow);
@@ -294,9 +302,13 @@ export const InteractiveTutorial: React.FC = () => {
       <div className="fixed inset-0" aria-hidden="true" />
 
       {/* Smart-positioned focused single-control tooltip card */}
-      <section
+      <motion.section
+        key={`${activeMode}-${step.id}`}
         data-testid={`guide-step-${step.id}`}
         style={cardStyle}
+        initial={{ opacity: 0.9, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         className="fixed z-[101] rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 shadow-2xl space-y-3 text-[var(--vc-text)]"
       >
         <div className="flex items-center justify-between gap-2">
@@ -328,13 +340,22 @@ export const InteractiveTutorial: React.FC = () => {
           </button>
         </div>
 
-        <div className="space-y-1">
-          <h2 className="text-sm font-semibold text-[var(--vc-text)] leading-snug">
-            {copy.title}
-          </h2>
-          <p className="text-xs text-[var(--vc-text-muted)] leading-5">
-            {copy.body}
-          </p>
+        <div className="flex items-start gap-3">
+          <VoidCatAvatar state="coach" talking={coachTalking} size={46} className="mt-0.5" />
+          <div className="space-y-1 min-w-0 flex-1">
+            <h2 className="text-sm font-semibold text-[var(--vc-text)] leading-snug">
+              {copy.title}
+            </h2>
+            <p className="text-xs text-[var(--vc-text-muted)] leading-5">
+              <TypewriterText
+                key={`${lang}-${activeMode}-${step.id}-${tourRunId}`}
+                text={copy.body}
+                onceKey={`guide:${lang}:${activeMode}:${step.id}:${tourRunId}`}
+                speedMs={18}
+                onTypingChange={setCoachTalking}
+              />
+            </p>
+          </div>
         </div>
 
         {isLast && activeMode === 'offline' && (
@@ -379,7 +400,7 @@ export const InteractiveTutorial: React.FC = () => {
             </button>
           )}
         </div>
-      </section>
+      </motion.section>
     </div>
   );
 };

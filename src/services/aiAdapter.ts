@@ -950,7 +950,7 @@ export async function pingAIProvider(
   if (probe.ok) {
     const label =
       cleanModel ||
-      (hasCustomKey ? 'gemini-flash-latest' : 'gemini-4-hydrogen');
+      (hasCustomKey ? 'gemini-flash-latest' : 'gemini-helium');
     const slowTag = latencyMs >= 4000 ? ' (High Ping)' : '';
     return { ok: true, detail: `${label} · ${latencyMs}ms${slowTag}`, latencyMs };
   }

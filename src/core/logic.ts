@@ -442,6 +442,31 @@ export interface SwipeClockTimerCheckOptions {
   newlyLoggedMs?: number;
 }
 
+export const COMPLETION_GRACE_MINUTES = 5;
+
+/**
+ * Returns true when elapsed time satisfies the 5-minute completion grace margin
+ * (e.g., finishing a 10m task in 5m never triggers a warning; <=5m tasks pass at >=15s).
+ */
+export function meetsCompletionGraceWindow(estimatedMin: number, elapsedMs: number): boolean {
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return false;
+  const est = Math.max(1, Number(estimatedMin) || 1);
+  if (est <= COMPLETION_GRACE_MINUTES) {
+    return elapsedMs >= 15_000;
+  }
+  const graceMin = Math.max(2, est - COMPLETION_GRACE_MINUTES);
+  return elapsedMs >= graceMin * 60_000;
+}
+
+/**
+ * Soft overrun threshold before showing a quiet amber line under the timer:
+ * max(2x estimate, estimate + 10m) => 5->15m, 10->20m, 20->40m, 60->120m.
+ */
+export function calcTaskOverrunThresholdMinutes(estimatedMinutes: number): number {
+  const est = Math.max(1, Math.round(Number(estimatedMinutes) || 1));
+  return Math.max(est * 2, est + 10);
+}
+
 export function detectSuspectFakeSwipe(
   task: TaskItem,
   completedAtMs: number,
@@ -459,6 +484,14 @@ export function detectSuspectFakeSwipe(
     typeof opts?.totalTimerMs === 'number'
       ? Math.max(opts.totalTimerMs, priorTimerMs)
       : priorTimerMs;
+
+  // 5-minute grace margin: finishing a 10m task in 5m (or <=5m task in >=15s) never warns
+  if (effectiveTimerMs > 0 && meetsCompletionGraceWindow(estimatedMin, effectiveTimerMs)) {
+    return false;
+  }
+  if (!opts?.usedTimer && meetsCompletionGraceWindow(estimatedMin, shownElapsedMs)) {
+    return false;
+  }
 
   // If user explicitly started the timer, verify timer duration matches reality (prevents 5-second timer cheese)
   if (opts?.usedTimer) {
@@ -536,9 +569,11 @@ export function shouldTriggerQuickSwipeNudge(params: {
     return { trigger: false, isSuspectFake: false, nextConsecutiveCount: 0 };
   }
 
+  const estimatedMin = Math.max(1, Number(params.task.estimatedMinutes) || 1);
   const baseline = params.task.shownOnScreenAt ?? params.task.createdAt;
   const elapsedOnScreen = Math.max(0, params.completedAtMs - baseline);
-  const isRapidTimerless = elapsedOnScreen < 30_000;
+  const withinGrace = meetsCompletionGraceWindow(estimatedMin, elapsedOnScreen);
+  const isRapidTimerless = !withinGrace && elapsedOnScreen < 30_000;
 
   if (!isSingleSuspicious && !isRapidTimerless) {
     return { trigger: false, isSuspectFake: false, nextConsecutiveCount: 0 };
@@ -4030,7 +4065,7 @@ const EXPLICIT_REST_REQUEST_PATTERN =
   /(استراحت|خسته|بریک|مکث|وقفه|rest|break|tired|exhausted|راحة|تعبان)/i;
 
 const EXPLICIT_URGENCY_OR_CRITICAL_PATTERN =
-  /(حیاتی|فوری|ضروری|خیلی\s*مهم|بسیار\s*مهم|مهمه|مهم\s*است|واجب|اجباری|ددلاین|امتحان|آزمون|قسط|اجاره|دارو|دکتر|پزشک|قرار\s*مهم|جلسه\s*مهم|ارائه|تحویل|حتما|حتماً|باید\s*امروز|آخرین\s*مهلت|مهلت|critical|urgent|important|deadline|exam|must\s+(do|finish|submit|send)|asap|high\s*priority|emergency|bill|rent|medicine|doctor|appointment|due\s*today|عاجل|ضروري|مهم\s*جدا|موعد|امتحان|acil|önemli|dringend|wichtig|urgente|importante|срочно|важно|紧急|重要|緊急|긴급)/i;
+  /(حیاتی|فوری|ضروری|خیلی\s*مهم|بسیار\s*مهم|مهمه|مهم\s*است|واجب|اجباری|ددلاین|امتحان|آزمون|کنکور|قسط|اجاره|قبض|چک|مالیات|بیمه|وام|تسویه|دارو|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز|بلیت|بلیط|مصاحبه|قرارداد|دادگاه|پایان[\s\u200c]*نامه|دفاع|پاسپورت|ویزا|مشتری|سایت\s*خوابیده|باگ\s*تولید|قرار\s*مهم|جلسه\s*مهم|ارائه|تحویل|حتما|حتماً|باید\s*امروز|آخرین\s*مهلت|مهلت|critical|urgent|important|deadline|exam|must\s+(do|finish|submit|send)|asap|high\s*priority|emergency|bill|rent|medicine|doctor|appointment|due\s*today|tax(?:es)?|invoice|payment|contract|flight|ticket|interview|thesis|defense|court|visa|passport|fine|overdue|outage|production\s+bug|hospital|lab|insurance|loan|client\s+delivery|submission|عاجل|ضروري|مهم\s*جدا|موعد|امتحان|فاتورة|ضريبة|تأمين|قرض|رحلة|تذكرة|مقابلة|عقد|محكمة|جواز|تأشيرة|تسليم|acil|önemli|dringend|wichtig|urgente|importante|срочно|важно|紧急|重要|緊急|긴급)/i;
 
 const EXPLICIT_TASK_OR_SUGGESTION_PATTERN =
   /(پیشنهاد|خودت\s*(بگو|انتخاب|بچین|بده|یه|یک)|چی\s*کار\s*کنم|چیکار\s*کنم|چه\s*کاری|یه\s*(کار|چیزی)\s*(بگو|بده|انتخاب)|بیکارم|حوصلم\s*سر\s*رفته|حوصله[\u200c\s]*ام\s*سر\s*رفته|کار\s*بعدی|تسک|کار\s*جدید|کارت\s*(بساز|بذار|بزار)|اضافه\s*کن|ب[ذز]ار(ش)?\s*(تو|توی|در|رو|روی|واسه|برای)?|بنویس|بساز|عوض(ش)?\s*کن|جایگزین|تغییر(ش)?\s*بده|برنامه\s*(بچین|بریز|امروز)|باید\s+\S+|(?:^|[\s،.!؟])می[\s\u200c]*خوام\s+(?!خسته)\S+|(?:^|[\s،.!؟])برم\s+\S+|بنداز(ش)?|یادم\s*(باشه|بنداز|بیار)|یادش\s*بنداز|یادآوری|یادآور|مسواک|suggest|recommend|pick\s+(one|something|a\s+task)?\s*(for\s+me)?|you\s+(choose|pick|decide|suggest)|give\s+me\s+(a\s+task|something)|what\s+should\s+i|next\s+task|add\s+(a\s+)?task|create\s+(a\s+)?task|replace|swap|change\s+(the\s+)?task|plan|remind\s+me|defer|postpone|schedule|i\s+(?:want|wanna|need|have|plan|am\s+going|gonna)\s+to\s+\S+|let(?:'s|\s+me)\s+\S+|put\s+.+\s+on\s+a\s+card|اقترح|أضف|أريد\s+أن|مهمة|öner|vorschlag|suggère|sugiere|предложи|建议|提案|추천)/i;
@@ -4038,14 +4073,73 @@ const EXPLICIT_TASK_OR_SUGGESTION_PATTERN =
 const NEGATED_URGENCY_PATTERN =
   /(حیاتی\s*نیست|فوری\s*نیست|مهم\s*نیست|واجب\s*نیست|ضروری\s*نیست|نه\s*حیاتی|not\s+(critical|urgent|important)|no\s+longer\s+(critical|urgent|important)|isn['’]t\s+(critical|urgent|important)|don['’]t\s+mark\s+.*\s+critical|ليس\s+(عاجلا|ضروريا|مهما))/i;
 
+const URGENCY_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'this', 'that', 'from', 'task', 'card', 'today', 'tomorrow', 'must', 'need', 'have',
+  'کار', 'تسک', 'کارت', 'باید', 'برای', 'واسه', 'امروز', 'فردا', 'مهم', 'مهمه', 'فوری', 'حیاتی', 'ضروری', 'واجب', 'انجام', 'کنم', 'بزنم', 'بدم', 'برم', 'روی', 'توی',
+  'مهمة', 'اليوم', 'غدا',
+]);
+
+function splitUrgencyClauses(text: string): string[] {
+  return text
+    .split(/(?:[\n.!؟?؛;،,]+|\s+(?:ولی|اما|هرچند|و|and|but|however|though|لكن|ولكن)\s+)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
+function extractMatchKeywords(title: string): string[] {
+  return normalizeTaskKey(title)
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !URGENCY_STOP_WORDS.has(w));
+}
+
 /**
  * Returns true only when the user explicitly signals real-world urgency, a hard deadline,
- * or critical importance (and did not explicitly negate it).
+ * or critical importance for the specific task (per-clause negation prevents "X is not important"
+ * from wiping out urgency on another task in the same brain dump).
  */
-export function hasExplicitUrgencyOrCriticalCue(text: string | null | undefined): boolean {
+export function hasExplicitUrgencyOrCriticalCue(
+  text: string | null | undefined,
+  taskTitle?: string | null
+): boolean {
+  const cleanTitle = (taskTitle ?? '').trim();
+  if (cleanTitle) {
+    if (
+      EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(cleanTitle) &&
+      !NEGATED_URGENCY_PATTERN.test(cleanTitle)
+    ) {
+      return true;
+    }
+  }
   if (!text || typeof text !== 'string') return false;
-  if (NEGATED_URGENCY_PATTERN.test(text)) return false;
-  return EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(text);
+  const clauses = splitUrgencyClauses(text);
+  if (clauses.length === 0) return false;
+
+  if (cleanTitle) {
+    const keywords = extractMatchKeywords(cleanTitle);
+    if (keywords.length > 0) {
+      const matchedClauses = clauses.filter((clause) => {
+        const normClause = normalizeTaskKey(clause);
+        return keywords.some((kw) => normClause.includes(kw));
+      });
+      if (matchedClauses.length > 0) {
+        return matchedClauses.some(
+          (clause) =>
+            EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(clause) &&
+            !NEGATED_URGENCY_PATTERN.test(clause)
+        );
+      }
+      // Multiple distinct clauses and none mention this task: do not borrow urgency from another task
+      if (clauses.length > 1) {
+        return false;
+      }
+    }
+  }
+
+  return clauses.some(
+    (clause) =>
+      EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(clause) &&
+      !NEGATED_URGENCY_PATTERN.test(clause)
+  );
 }
 
 /**
@@ -4055,11 +4149,12 @@ export function hasExplicitUrgencyOrCriticalCue(text: string | null | undefined)
 export function resolveSafeTaskPriority(
   proposedPriority: TaskPriority | null | undefined,
   userText: string | null | undefined,
-  existingPriority?: TaskPriority | null
+  existingPriority?: TaskPriority | null,
+  taskTitle?: string | null
 ): TaskPriority {
   if (proposedPriority !== 'CRITICAL') return 'NORMAL';
   if (existingPriority === 'CRITICAL') return 'CRITICAL';
-  return hasExplicitUrgencyOrCriticalCue(userText) ? 'CRITICAL' : 'NORMAL';
+  return hasExplicitUrgencyOrCriticalCue(userText, taskTitle) ? 'CRITICAL' : 'NORMAL';
 }
 
 /**
@@ -4567,7 +4662,10 @@ export interface NextTaskContextEvaluation {
   hasActionableContext: boolean;
   excludedTitles: string[];
   completedTitles: string[];
+  verifiedCompletedTitles: string[];
+  suspectCompletedTitles: string[];
   voidedTitles: string[];
+  voidedCountToday: number;
   deferredTitles: string[];
   unworkedBrainDumpTitles: string[];
   remainingProjectSteps: Array<{ projectId: string; projectTitle: string; steps: string[] }>;
@@ -4597,6 +4695,8 @@ export function evaluateNextTaskContext(params: {
       : params.sessionTasks;
 
   const completedTitles: string[] = [];
+  const verifiedCompletedTitles: string[] = [];
+  const suspectCompletedTitles: string[] = [];
   const voidedTitles: string[] = [];
   const deferredTitles: string[] = [];
   const excludedSet = new Set<string>();
@@ -4613,9 +4713,13 @@ export function evaluateNextTaskContext(params: {
   for (const t of relevantTasks) {
     if (t.parentTaskId !== null) continue;
     recordExcluded(t.title);
-    if (t.status === 'done') completedTitles.push(t.title);
-    else if (t.status === 'voided') voidedTitles.push(t.title);
-    else if (t.status === 'deferred' || t.status === 'parked_for_tomorrow') {
+    if (t.status === 'done') {
+      completedTitles.push(t.title);
+      if (t.isSuspectFakeSwipe) suspectCompletedTitles.push(t.title);
+      else verifiedCompletedTitles.push(t.title);
+    } else if (t.status === 'voided') {
+      voidedTitles.push(t.title);
+    } else if (t.status === 'deferred' || t.status === 'parked_for_tomorrow') {
       deferredTitles.push(t.title);
     }
   }
@@ -4671,7 +4775,10 @@ export function evaluateNextTaskContext(params: {
     hasActionableContext,
     excludedTitles,
     completedTitles,
+    verifiedCompletedTitles,
+    suspectCompletedTitles,
     voidedTitles,
+    voidedCountToday: voidedTitles.length,
     deferredTitles,
     unworkedBrainDumpTitles,
     remainingProjectSteps,
@@ -4822,21 +4929,69 @@ export function toPromptSafeTelemetry<T extends { voidedTitles?: string[] }>(
 }
 
 /**
- * Automatic local-calendar-day rollover check:
- * Prevents users from staying stuck inside an old session for days/months with zero stars plotted
- * when they forget to press Sleep / End Day. Waits at least 3 hours past session start AND never
- * rolls over while a work timer is actively running.
+ * Learns an adaptive local day-cutoff hour from recent cleanly closed sessions (default 04:00 AM).
+ * Night owls who consistently close days between 00:00 and 07:59 shift cleanly to [02..08]
+ * without drifting randomly across the clock.
+ */
+export function computeAdaptiveDayCutoffHour(
+  closedSessions: Array<Pick<DailySession, 'pauseMode' | 'endedAt'>>,
+  explicitCutoffHour?: number | null
+): number {
+  if (typeof explicitCutoffHour === 'number' && Number.isFinite(explicitCutoffHour)) {
+    return Math.min(23, Math.max(0, Math.round(explicitCutoffHour)));
+  }
+  const nightEnds = closedSessions
+    .filter((s) => s.pauseMode === 'clean_end_day' && typeof s.endedAt === 'number' && Number.isFinite(s.endedAt))
+    .slice(-7)
+    .map((s) => {
+      const d = new Date(s.endedAt as number);
+      return d.getHours() + d.getMinutes() / 60;
+    })
+    .filter((h) => h >= 0 && h < 8);
+  if (nightEnds.length < 3) return 4;
+  nightEnds.sort((a, b) => a - b);
+  const mid = Math.floor(nightEnds.length / 2);
+  const median = nightEnds.length % 2 === 0 ? (nightEnds[mid - 1] + nightEnds[mid]) / 2 : nightEnds[mid];
+  return Math.min(8, Math.max(2, Math.ceil(median) + 1));
+}
+
+export function getLogicalDateKey(tsMs: number, cutoffHour: number = 4): string {
+  const safeCutoff = Math.min(23, Math.max(0, cutoffHour));
+  return getLocalDateKey(tsMs - safeCutoff * 3_600_000);
+}
+
+/**
+ * Adaptive automatic day rollover check:
+ * - Never closes while a work timer is actively running.
+ * - Hard 24-hour ceiling from session start guarantees no day stays open forever.
+ * - Otherwise waits until the adaptive logical day boundary (default 04:00 AM, learned up to 08:00 for night owls),
+ *   >= 3 hours since session start, AND >= 90 minutes idle (when lastActiveInteractionAt is provided).
  */
 export function shouldAutoRolloverSession(params: {
   sessionStartedAt: number | null | undefined;
   hasRunningWorkTimer: boolean;
   nowMs?: number;
+  cutoffHour?: number;
+  lastActiveInteractionAt?: number | null;
 }): boolean {
   if (!params.sessionStartedAt || !Number.isFinite(params.sessionStartedAt)) return false;
   if (params.hasRunningWorkTimer) return false;
   const now = params.nowMs ?? Date.now();
-  if (now - params.sessionStartedAt < 3 * 60 * 60 * 1000) return false;
-  return getLocalDateKey(params.sessionStartedAt) !== getLocalDateKey(now);
+  const elapsedMs = now - params.sessionStartedAt;
+  if (elapsedMs >= 24 * 60 * 60 * 1000) return true;
+  if (elapsedMs < 3 * 60 * 60 * 1000) return false;
+  const cutoff = params.cutoffHour ?? 4;
+  if (getLogicalDateKey(params.sessionStartedAt, cutoff) === getLogicalDateKey(now, cutoff)) {
+    return false;
+  }
+  if (
+    typeof params.lastActiveInteractionAt === 'number' &&
+    Number.isFinite(params.lastActiveInteractionAt) &&
+    now - params.lastActiveInteractionAt < 90 * 60 * 1000
+  ) {
+    return false;
+  }
+  return true;
 }
 
 

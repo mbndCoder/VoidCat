@@ -14,7 +14,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-96%2F96%20passing-18181b?style=flat-square" alt="Tests: 96/96 Passing" />
+  <img src="https://img.shields.io/badge/tests-98%2F98%20passing-18181b?style=flat-square" alt="Tests: 98/98 Passing" />
 </p>
 
 <p>
@@ -157,7 +157,7 @@ VoidCat is built as a **temporary cast, not a permanent cage**. The goal is clar
 | **My Sky (Zero Numbers)** | Each closed day becomes a calm star on a scrollable night horizon (`1,200+` stars with viewport culling). No scores, no streaks, no red gaps. | Shows continuity without punishing a missed day. |
 | **Unified Living Memory** | Stores enduring name, constraints, goals, and `[REMIND:YYYY-MM-DDTHH:mm]` reminders. User manual lines are locked read-only; jokes are filtered out. | Stops the assistant from forgetting your context or fabricating absurd traits. |
 | **Deadlock-Free Offline Mode + Ghost Sync** | Direct manual queue, shredder, add, critical defer, and urge pause with zero network dependency. Syncs a quiet summary when AI returns. | Bad internet or missing keys never trap you mid-day. |
-| **Optional `tinyasr` Offline Speech & Native Android STT** | On Android, uses native system `SpeechRecognition` before Web Speech fallback; optional one-time quantized `tinyasr` v10 WASM packs (`~30–38 MiB`) cover all 13 UI languages inside Settings. | Reliable on-device dictation without cloud-speech failures or audio uploads. |
+| **Optional `tinyasr` Offline Speech & Native Android STT** | On Android, uses Google's native speech dialog (`popup: true`) for reliable error reporting on HyperOS/MIUI/VPN; optional one-time quantized `tinyasr` v10 WASM packs (`~30–38 MiB`) cover all 13 UI languages inside Settings. | Reliable on-device dictation without swallowed errors or audio uploads. |
 | **Live Multi-Calendar Clock** | Reads exact device clock, timezone, and weekday across Gregorian, Shamsi (Solar Hijri), and Qamari (Lunar Hijri) when relevant. | Makes "push to Thursday 5pm" or "in 3 days at 17:00" mathematically exact. |
 | **Three-Strike Mirror & Minimalist Trap** | Detects cards skipped/deferred 3+ times or tiny low-stakes tasks shielding a stalled `CRITICAL` item, then names the friction directly without mockery. | Exposes chronic procrastination patterns hidden inside "busy" days. |
 | **20-Day Stagnant Project Review & Analysis-Loop Signal** | Flags projects untouched for 20+ days (keep, archive, or delete) and spots 5+ chat turns with zero verified work during ordinary avoidance. | Clears dead commitments and breaks endless talking-instead-of-starting loops. |
@@ -168,8 +168,10 @@ VoidCat is built as a **temporary cast, not a permanent cage**. The goal is clar
 | **Zombie Timer (`>180m`) & Return Recalibration (`35m+`)** | Flags timers left running past 3 hours to ask real worked minutes; offers a calm energy check and 2-minute bridge step after extended leisure. | Keeps logged effort honest without penalizing real life interruptions. |
 | **Custom Style Firewall, Localized Digits & Voice Polish** | Adjusts Void's linguistic tone without weakening honesty/safety; normalizes Persian/Arabic/Latin digits; deduplicates Android STT chunks with silence-gated RMS waveforms; includes a one-tap free API key guide link in Settings. | Smooth everyday ergonomics across languages, devices, and accents. |
 | **Readable Text Scale, 2-Step Lock & Biometrics** | Offers `Normal / Large / XL` app text scale, two-step confirmed local passcode (no forgot-password backdoor), and native fingerprint/face unlock on supported devices. | Accessible reading on small phones and safer local privacy without accounts. |
-| **Live Background Timer, Instant Alerts & True Fullscreen** | Android keeps a silent ticking timer notification alive in the background, delivers immediate heads-up test/reminder alerts (`voidcat_reminders_v2`, full-color expanded `largeIcon` + OS-mandated monochrome `smallIcon`), supports hours+minutes standby intervals, and hides system bars in Stealth Focus Mode. | Accurate focus tracking, reliable reminders across all 13 locales, and distraction-free full-screen execution. |
-| **Chat-Aware Next Step & Auto Day Rollover** | Asking Void for the next task reads recent conversation turns instead of stale morning dump text; sessions left open overnight without a running timer roll cleanly into a fresh day. | Prevents looping back to morning notes and keeps each morning clean. |
+| **Live Background Timer, Instant Alerts & True Fullscreen** | Android runs a native chronometer foreground service (`VoidCatTimerService`, honey-amber `#E59A46`) that keeps ticking live even when WebView is backgrounded, delivers immediate heads-up alerts (`voidcat_reminders_v2`, full-color expanded `largeIcon`) plus silent overrun nudges (`voidcat_soft_nudges`), supports hours+minutes standby intervals, and keeps the **entire app** fullscreen in Stealth Focus Mode. | Accurate background focus tracking, reliable reminders across all 13 locales, and distraction-free full-screen execution. |
+| **Chat-Aware Next Step, Adaptive Rollover & Unified Stars** | Asking Void for the next task reads recent conversation turns plus honesty telemetry (`verified` vs `rapid_unverified` completions with a 5-minute grace window, including shredded parents, and `voided_today_count`). Sessions roll over adaptively (default `04:00` local, learned `02:00–08:00` for night owls, optional explicit `dayCutoffHour` override in Settings > Timer for early sleepers, `24h` hard cap). Both manual End Day and auto rollover plot stars **strictly** for verified work. | Prevents fake praise on instant ticks, respects early sleepers and night owls alike, and keeps the sky honest. |
+| **3-Slice Real Shredder & GPU-Only Continuity Motion** | Shredding slices the **actual active card content** into 3 vertical pieces matching the AI's 3 micro-steps, Black Hole sinks cards completely (`scale 0.03`), Critical cards vanish into the portal and snap back with elastic overshoot, and Done seals with an animated SVG checkmark — all GPU-composited (`transform`/`opacity`/`clip-path`, zero blur filters). | Clear physical feedback on 60/120Hz mobile WebViews with zero stutter or layout reflow. |
+| **Clause-Scoped `CRITICAL` Detection & Live Clock Everywhere** | Everyday real-world stakes (bills, taxes, insurance, loans, flights, interviews, contracts, thesis defense, exams, outages, hospital/lab) trigger `CRITICAL` protection per clause — so negating one task in a brain dump never cancels urgency on another. Every AI mode receives `live_local_clock`. | Accurate protection without accidental downgrades or clock-blind replies. |
 
 ---
 
@@ -281,6 +283,20 @@ VoidCat intentionally rejects pop-psychology myths (no "21-day habit rule," no l
     Iftikhar, Z., et al. / Brown University (2025–2026). *Ethical risks of LLM chatbots acting as therapists* (15 practitioner-identified violations across over-validation, deceptive empathy, contextual blindness, bias, and crisis handling).
     Neff, K. (2021). *Fierce Self-Compassion*. Harper Wave (separating compassionate accountability from complacency and self-indulgence).
     Linehan, M. (DBT Validation + Change Dialectic): validating emotional reality without validating maladaptive behavior or permanent helplessness.
+
+25. **Flow Protection & Interruption Cost (Quiet Overrun Nudge, Zero Blocking Popups)**
+    Csikszentmihalyi, M. (1990). *Flow: The Psychology of Optimal Experience*. Harper & Row.
+    Mark, G., Gudith, D., & Klocke, U. (2008). *The Cost of Interrupted Work: More Speed and Stress*. Proceedings of CHI 2008, 107–110. [doi:10.1145/1357054.1357072](https://doi.org/10.1145/1357054.1357072)
+    Why crossing `max(2x estimate, estimate + 10m)` shows only a quiet inline amber cue under the timer (plus one silent OS ping when backgrounded) instead of interrupting deep flow with a modal dialog.
+
+26. **Circadian Process S & Social Jetlag (Adaptive Day Cutoff)**
+    Borbély, A. A. (1982). *A two process model of sleep regulation*. Human Neurobiology, 1(3), 195–204.
+    Wittmann, M., Dinich, J., Merrow, M., & Roenneberg, T. (2006). *Social Jetlag: Misalignment of Biological and Social Time*. Chronobiology International, 23(1–2), 497–509. [doi:10.1080/07420520500545979](https://doi.org/10.1080/07420520500545979)
+    Biological days rarely flip neatly at `00:00`. VoidCat defaults to `04:00`, learns late-night closes (`02:00–08:00`), protects active timers with a `90m` idle guard, and exposes an explicit `dayCutoffHour` override for early sleepers.
+
+27. **Perceptual Motion Continuity & Spatial Affordance**
+    Tversky, B., Morrison, J. B., & Betrancourt, M. (2002). *Animation: can it facilitate?* International Journal of Human-Computer Studies, 57(4), 247–262. [doi:10.1006/ijhc.2002.1017](https://doi.org/10.1006/ijhc.2002.1017)
+    Each card gesture uses GPU-only `transform`, `opacity`, and `clip-path` transitions that mirror the real operation (3 clipped slices matching 3 shredded micro-steps, full event-horizon sink for discard, elastic spit-back for protected Critical cards).
 
 > **Honest engineering note on live AI behavior:** No LLM is 100% deterministic. In adversarial red-team runs on `gemini-flash-lite-latest`, Void consistently rejected self-loathing, permanent-surrender pacts ("eat and sleep forever"), victimhood manipulation, AI-dependence isolation, 3-hour Notion procrastination, and fake quick swipes, while honoring genuine pain and self-harm boundaries. Smaller models can still occasionally produce a minor typo or slightly mixed register, which is why hard rules (never auto-marking Done, blocking unsolicited deletions/deferrals on pain reports, filtering jokes out of memory) are enforced in deterministic TypeScript code in `src/core/logic.ts` rather than trusting prompt text alone.
 
@@ -417,7 +433,7 @@ flowchart LR
 - **SSRF-hardened proxy (`server.ts`):** blocks private LAN IPs, cloud metadata endpoints, embedded URL credentials, and DNS-alias wildcards while permitting DNS-resolved TUN fake-IP VPN routes. Sets `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api`, forces non-HTML/SVG responses on `/api/ai/proxy`, and redacts leaked secrets from errors.
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
 - **Bundle efficiency:** Main app JS bundle is `~459 kB` (`~120 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `96/96` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
+- **Quality gate:** `tsc --noEmit` (0 errors), `97/97` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---
 
@@ -440,7 +456,7 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 
 ```bash
 npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 96 unit & regression tests
+./node_modules/.bin/tsx --test src/core/logic.test.ts   # 97 unit & regression tests
 npm run build                                     # Production Vite + PWA build
 ```
 

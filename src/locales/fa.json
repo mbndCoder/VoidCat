@@ -289,7 +289,7 @@
   "settings.presetDefault": "پیش‌فرض",
   "settings.resetDefault": "بازگشت به پیش‌فرض",
   "settings.baseUrlPlaceholderDefault": "اختیاری، خالی = سرور پیش‌فرض Gemini (یا آدرس پروکسی)",
-  "settings.modelPlaceholderDefault": "gemini-4-hydrogen",
+  "settings.modelPlaceholderDefault": "gemini-helium",
   "settings.apiKeyPlaceholderDefault": "AIza...",
   "settings.showApiKey": "نمایش کلید",
   "settings.hideApiKey": "پنهان کردن کلید",
@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}} دقیقه",
   "notifications.timerRunning": "تایمر فعال",
   "notifications.breakRunning": "استراحت فعال",
-  "settings.standbyMinUnit": "دقیقه"
+  "settings.standbyMinUnit": "دقیقه",
+  "store.autoRolloverWorked": "روز قبل با {{count}} کار واقعی و {{min}} دقیقه تمرکز خودکار بسته شد و ستاره‌اش ثبت شد.",
+  "store.autoRolloverEmpty": "روز قبل بدون کار واقعی ثبت‌شده خودکار بسته شد.",
+  "tunnel.overrunHint": "از برآورد گذشت ({elapsed} / {est} دقیقه).",
+  "tunnel.overrunContinue": "ادامه +۱۰ دقیقه",
+  "tunnel.overrunStop": "توقف و بررسی",
+  "tunnel.overrunNotifBody": "کار «{title}» از {elapsed} دقیقه گذشت (برآورد {est} دقیقه).",
+  "settings.dayCutoffLabel": "مرز شروع روز جدید",
+  "settings.dayCutoffDesc": "خودکار شب‌بیداری را یاد می‌گیرد (۰۴:۰۰ تا ۰۸:۰۰). اگر زود می‌خوابی تغییرش بده.",
+  "settings.dayCutoffAuto": "خودکار (هوشمند)"
 }

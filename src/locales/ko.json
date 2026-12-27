@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}}분",
   "notifications.timerRunning": "타이머 실행 중",
   "notifications.breakRunning": "휴식 중",
-  "settings.standbyMinUnit": "분"
+  "settings.standbyMinUnit": "분",
+  "store.autoRolloverWorked": "이전 날이 실제 작업 {{count}}개·집중 {{min}}분으로 자동 마감되었으며 별이 저장되었습니다.",
+  "store.autoRolloverEmpty": "이전 날이 확인된 작업 기록 없이 자동 마감되었습니다.",
+  "tunnel.overrunHint": "예상 시간 초과 ({elapsed} / {est}분).",
+  "tunnel.overrunContinue": "+10분 계속",
+  "tunnel.overrunStop": "멈추고 확인",
+  "tunnel.overrunNotifBody": "\"{title}\" 작업이 {elapsed}분을 지났습니다 (예상 {est}분).",
+  "settings.dayCutoffLabel": "하루 전환 시각",
+  "settings.dayCutoffDesc": "늦은 취침을 자동 학습(04:00–08:00)합니다. 일찍 자면 직접 지정하세요.",
+  "settings.dayCutoffAuto": "자동 (적응형)"
 }

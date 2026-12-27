@@ -19,6 +19,7 @@ import {
   calcTaskAccumulatedWorkMs,
   capChatMessages,
   closeAllOpenRestTimers,
+  computeAdaptiveDayCutoffHour,
   settleActiveWorkTimerSession,
   settleSessionTimersOnExit,
   computeNextManualMemoryLines,
@@ -222,6 +223,7 @@ async function rolloverStaleSessionRecord(params: {
   tasks: TaskItem[];
   constellationPoints: ConstellationPoint[];
   timerSessions: TimerSession[];
+  autoRolloverNotice: string;
 }> {
   const { openSession, lang, now } = params;
   const { updatedTimers: settledTimers, changedTimers } = settleSessionTimersOnExit(
@@ -235,7 +237,10 @@ async function rolloverStaleSessionRecord(params: {
   const staleTasks = params.tasks.filter((t) => t.sessionId === openSession.id);
   const staleTel = getActiveDailyTelemetry(openSession, staleTasks, settledTimers);
   const staleDateKey = getLocalDateKey(openSession.startedAt);
-  const hasRealWork = staleTel.rootDoneCount > 0 || staleTel.deepWorkMinutes > 0;
+  const verifiedRootDoneCount = staleTasks.filter(
+    (t) => t.parentTaskId === null && t.status === 'done' && !t.isSuspectFakeSwipe
+  ).length;
+  const hasRealWork = verifiedRootDoneCount > 0 || staleTel.deepWorkMinutes > 0;
 
   // Preserve open CRITICAL commitments before closing the stale calendar day
   const criticalOpen = staleTasks.filter(
@@ -266,7 +271,7 @@ async function rolloverStaleSessionRecord(params: {
       pastTs = Math.min(now - 60_000, openSession.startedAt + 60_000);
     }
     const summaryText = translate(lang, 'store.offlineAutopsyEffort', {
-      count: staleTel.rootDoneCount,
+      count: verifiedRootDoneCount,
       min: staleTel.deepWorkMinutes,
     });
     await db.dailyAutopsyLogs.put({
@@ -299,7 +304,7 @@ async function rolloverStaleSessionRecord(params: {
         dayNumber: maxDay + 1,
         echoLine: summaryText,
         intensity:
-          staleTel.rootDoneCount >= 2 || staleTel.deepWorkMinutes >= 25 ? 'deep' : 'light',
+          verifiedRootDoneCount >= 2 || staleTel.deepWorkMinutes >= 25 ? 'deep' : 'light',
         timestamp: pastTs,
       };
       await db.constellationPoints.put(newStar);
@@ -324,11 +329,18 @@ async function rolloverStaleSessionRecord(params: {
   }
 
   await db.dailySessions.put(closedSession);
+  const autoRolloverNotice = hasRealWork
+    ? translate(lang, 'store.autoRolloverWorked', {
+        count: verifiedRootDoneCount,
+        min: staleTel.deepWorkMinutes,
+      })
+    : translate(lang, 'store.autoRolloverEmpty');
   return {
     closedSession,
     tasks: nextTasks,
     constellationPoints: nextPoints,
     timerSessions: settledTimers,
+    autoRolloverNotice,
   };
 }
 
@@ -410,6 +422,7 @@ export interface VoidCatStore {
   lastAiErrorMessage: string | null;
   lastDialogue: string | null;
   lastDialogueTaskId: string | null;
+  lastAutoRolloverNotice: string | null;
   chatMessages: VoidChatMessage[];
   silentSystemEvents: Array<{ kind: string; summary: string; timestamp: number }>;
   settingsOpen: boolean;
@@ -1024,6 +1037,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       lastAiErrorMessage: null,
       lastDialogue: null,
       lastDialogueTaskId: null,
+      lastAutoRolloverNotice: null,
       chatMessages: [],
       silentSystemEvents: [],
       settingsOpen: false,
@@ -1170,6 +1184,11 @@ export const useVoidCatStore = create<VoidCatStore>()(
         let effectiveRunningTimer = runningTimer;
         let effectiveRunningRest = runningRest;
 
+        const adaptiveCutoffHour = computeAdaptiveDayCutoffHour(
+          dailySessions.filter((s) => s.wasClosedCleanly),
+          settings.dayCutoffHour
+        );
+        let autoRolloverNoticeFromHydrate: string | null = null;
         if (
           effectiveOpenSession &&
           !effectiveRunningRest &&
@@ -1177,6 +1196,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
             sessionStartedAt: effectiveOpenSession.startedAt,
             hasRunningWorkTimer: Boolean(effectiveRunningTimer),
             nowMs: now,
+            cutoffHour: adaptiveCutoffHour,
+            lastActiveInteractionAt: get().lastActiveInteractionAt,
           })
         ) {
           const rolled = await rolloverStaleSessionRecord({
@@ -1191,6 +1212,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           effectivePoints = rolled.constellationPoints;
           hydratedTimers = rolled.timerSessions;
           effectiveLastClosed = rolled.closedSession;
+          autoRolloverNoticeFromHydrate = rolled.autoRolloverNotice;
           effectiveOpenSession = null;
           effectiveRunningTimer = undefined;
           effectiveRunningRest = undefined;
@@ -1386,6 +1408,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           currentSession: effectiveOpenSession,
           activeSessionId: effectiveOpenSession?.id ?? null,
           lastClosedSession: effectiveLastClosed,
+          ...(autoRolloverNoticeFromHydrate ? { lastAutoRolloverNotice: autoRolloverNoticeFromHydrate } : {}),
           activeTimerId: effectiveRunningTimer?.id ?? null,
           activeRestTimerId: effectiveRunningRest?.id ?? null,
           urgeStartedAt: effectiveUrgeStartedAt,
@@ -1950,6 +1973,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const state = get();
         const now = Date.now();
         cancelStandbyPing();
+        set({ lastAutoRolloverNotice: null });
 
         // Check both in-memory lastClosedSession and currentSession for temporary_nap
         const last = state.lastClosedSession ?? state.currentSession;
@@ -2147,6 +2171,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             systemInstruction: systemPrompt,
             userPrompt: JSON.stringify({
               mode: 'catch_up_autopsy',
+              live_local_clock: buildCompactLiveClockContext(Date.now(), lang),
               telemetry: toPromptSafeTelemetry(telemetry),
             }),
           });
@@ -2233,6 +2258,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               systemInstruction: systemPrompt,
               userPrompt: JSON.stringify({
                 mode: 're_entry_recalibration',
+                live_local_clock: buildCompactLiveClockContext(now, lang),
                 focus_battery_percent: focusBattery,
                 current_active_task: active?.title ?? null,
               }),
@@ -2594,7 +2620,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               chunkOrder: null,
               title: cleanPrimary,
               normalizedKey: normalizeTaskKey(cleanPrimary),
-              priority: resolveSafeTaskPriority(parsed.primary_task.priority, dumpText),
+              priority: resolveSafeTaskPriority(parsed.primary_task.priority, dumpText, undefined, cleanPrimary),
               category: parsed.primary_task.category ?? 'growth_skill',
               status: 'active',
               estimatedMinutes: Math.max(1, Math.round(parsed.primary_task.estimated_minutes || 15)),
@@ -2625,7 +2651,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               chunkOrder: null,
               title: cleanItemTitle,
               normalizedKey: normalizeTaskKey(cleanItemTitle),
-              priority: resolveSafeTaskPriority(item.priority, dumpText),
+              priority: resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle),
               category: item.category ?? 'growth_skill',
               status: isFirst ? 'active' : 'hidden_queue',
               estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
@@ -3374,6 +3400,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               systemInstruction: systemPrompt,
               userPrompt: JSON.stringify({
                 mode: 'timer_stop_eval',
+                live_local_clock: buildCompactLiveClockContext(Date.now(), lang, combinedReport),
                 elapsed_minutes: effectiveMin,
                 was_zombie_timer_over_180m: check.isZombie,
                 user_classification: classification,
@@ -3847,6 +3874,29 @@ export const useVoidCatStore = create<VoidCatStore>()(
         });
         if (quickSwipeCheck.isSuspectFake && target) {
           target.isSuspectFakeSwipe = true;
+          // Propagate suspect flag to auto-completed parent shells (e.g. 60m task shredded into 3 steps all ticked in 1s)
+          for (const ancId of completedAncestors) {
+            const anc = updatedTasks.find((t) => t.id === ancId);
+            if (!anc) continue;
+            const familyIds = new Set<string>([anc.id]);
+            let added = true;
+            while (added) {
+              added = false;
+              for (const candidate of updatedTasks) {
+                if (candidate.parentTaskId && familyIds.has(candidate.parentTaskId) && !familyIds.has(candidate.id)) {
+                  familyIds.add(candidate.id);
+                  added = true;
+                }
+              }
+            }
+            const familyTimerMs = updatedTimers
+              .filter((ts) => ts.sessionId === activeTask.sessionId && familyIds.has(ts.taskId))
+              .reduce((acc, ts) => acc + calcPausedAwareElapsedMs(ts.workStartedAt, ts.pausedAt, ts.accumulatedPausedMs, ts.workStoppedAt ?? now), 0);
+            const minAncMs = anc.estimatedMinutes >= 20 ? 120_000 : 45_000;
+            if (familyTimerMs < minAncMs) {
+              anc.isSuspectFakeSwipe = true;
+            }
+          }
         }
 
         const finalTasks = [...otherTasks, ...promotedSessionTasks];
@@ -3965,6 +4015,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                   systemInstruction: systemPrompt,
                   userPrompt: JSON.stringify({
                     mode: 'post_task_rest',
+                    live_local_clock: buildCompactLiveClockContext(Date.now(), lang, activeTask.title),
                     completed_task_title: activeTask.title,
                     reply_language_rule: buildReplyLanguageDirective(
                       activeTask.title,
@@ -4152,8 +4203,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 const stillOnExpectedView =
                   !after.catPopupOpen &&
                   (after.currentStation === 'zen_tunnel' || after.currentStation === 'queue_clear') &&
-                  currentActiveId === targetNextId &&
-                  !after.lastDialogue;
+                  currentActiveId === targetNextId;
                 if (stillOnExpectedView) {
                   set({
                     lastDialogue: stripInternalMemoryTags(stripEmojis(aiRes.data.system_dialogue)),
@@ -4402,6 +4452,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 systemInstruction: systemPrompt,
                 userPrompt: JSON.stringify({
                   mode: 'cat_dispatch',
+                  live_local_clock: buildCompactLiveClockContext(Date.now(), get().settings.uiLanguage, cleanReason),
                   user_message: `[SILENT_SYSTEM_TELEMETRY] User consciously removed CRITICAL task "${activeTask.title}". Reason: ${cleanReason}. Do NOT mutate tasks. Update core_memory_update ONLY if this reveals a genuinely enduring fact or dated reminder.`,
                   active_task: get().getActiveTask(),
                 }),
@@ -4462,6 +4513,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             systemInstruction: systemPrompt,
             userPrompt: JSON.stringify({
               mode: 'grinder',
+              live_local_clock: buildCompactLiveClockContext(Date.now(), state.settings.uiLanguage, activeTask.title),
               parent_task_id: activeTask.id,
               task_title: activeTask.title,
               ancestor_titles: ancestorTitles,
@@ -4541,18 +4593,26 @@ export const useVoidCatStore = create<VoidCatStore>()(
           undoToastTimeout = setTimeout(() => set({ undoToastVisible: false }), 4500);
 
           const shredDialogue = stripEmojis(res.data.system_dialogue || '');
-          const shredChat: VoidChatMessage[] = shredDialogue
-            ? [
-                ...get().chatMessages,
-                {
-                  id: createId(),
-                  role: 'void' as const,
-                  text: shredDialogue,
-                  timestamp: now,
-                  animate: false,
-                },
-              ].slice(-60)
-            : get().chatMessages;
+          const prevChat = get().chatMessages;
+          const prevLastVoid = [...prevChat].reverse().find((m) => m.role === 'void');
+          const isDuplicateShredMsg = Boolean(
+            shredDialogue &&
+              prevLastVoid &&
+              prevLastVoid.text.trim() === shredDialogue.trim()
+          );
+          const shredChat: VoidChatMessage[] =
+            shredDialogue && !isDuplicateShredMsg
+              ? [
+                  ...prevChat,
+                  {
+                    id: createId(),
+                    role: 'void' as const,
+                    text: shredDialogue,
+                    timestamp: now,
+                    animate: false,
+                  },
+                ].slice(-60)
+              : prevChat;
 
           set({
             isAiBusy: false,
@@ -4928,7 +4988,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 .filter((qt) => qt?.title && !isMetaPlaceholderTaskTitle(stripEmojis(qt.title)))
                 .map((qt) => ({
                   title: stripEmojis(qt.title),
-                  priority: resolveSafeTaskPriority(qt.priority, cleanMsg),
+                  priority: resolveSafeTaskPriority(qt.priority, cleanMsg, undefined, stripEmojis(qt.title)),
                 }))
             : [];
         const hasIncomingTaskOps = sanitized.length > 0 || queuedMidDay.length > 0;
@@ -6250,6 +6310,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
           state.currentStation !== 'survival_sky' &&
           state.currentStation !== 'rest_active' &&
           state.currentStation !== 'rest_overtime';
+        const closedSessionsForCutoff = await db.dailySessions
+          .toArray()
+          .then((list) => list.filter((s) => s.wasClosedCleanly))
+          .catch(() => []);
+        const adaptiveCutoff = computeAdaptiveDayCutoffHour(
+          closedSessionsForCutoff,
+          state.settings.dayCutoffHour
+        );
         if (
           safeRolloverStation &&
           state.currentSession &&
@@ -6257,6 +6325,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
             sessionStartedAt: state.currentSession.startedAt,
             hasRunningWorkTimer: Boolean(state.activeTimerId),
             nowMs: now,
+            cutoffHour: adaptiveCutoff,
+            lastActiveInteractionAt: state.lastActiveInteractionAt,
           })
         ) {
           const rolled = await rolloverStaleSessionRecord({
@@ -6274,6 +6344,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             currentSession: null,
             activeSessionId: null,
             lastClosedSession: rolled.closedSession,
+            lastAutoRolloverNotice: rolled.autoRolloverNotice,
             activeTimerId: null,
             activeRestTimerId: null,
             currentStation: 'hibernation',
@@ -6857,6 +6928,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               systemInstruction: systemPrompt,
               userPrompt: JSON.stringify({
                 mode: 'rest_overtime_eval',
+                live_local_clock: buildCompactLiveClockContext(Date.now(), state.settings.uiLanguage, cleanReason),
                 overtime_minutes: overtimeMin,
                 user_reason: cleanReason,
               }),
@@ -7160,7 +7232,30 @@ export const useVoidCatStore = create<VoidCatStore>()(
               has_known_context: evalCtx.hasActionableContext,
               excluded_titles: evalCtx.excludedTitles,
               completed_today: evalCtx.completedTitles,
+              verified_completed_today: evalCtx.verifiedCompletedTitles,
+              rapid_unverified_completed_today: evalCtx.suspectCompletedTitles,
               voided_today: evalCtx.voidedTitles,
+              voided_today_count: evalCtx.voidedCountToday,
+              verified_deep_work_minutes_today: getActiveDailyTelemetry(
+                state.currentSession,
+                state.tasks,
+                state.timerSessions
+              ).deepWorkMinutes,
+              rest_minutes_today: state.timerSessions
+                .filter(
+                  (ts) =>
+                    (!existingSessionId || ts.sessionId === existingSessionId) &&
+                    ts.restStartedAt !== null
+                )
+                .reduce(
+                  (acc, ts) =>
+                    acc +
+                    Math.max(
+                      0,
+                      Math.round(((ts.restEndedAt ?? now) - (ts.restStartedAt as number)) / 60_000)
+                    ),
+                  0
+                ),
               deferred_today: evalCtx.deferredTitles,
               unworked_brain_dump_items: evalCtx.unworkedBrainDumpTitles,
               remaining_project_steps: evalCtx.remainingProjectSteps.map((p) => ({
@@ -7229,7 +7324,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 chunkOrder: null,
                 title: cleanTitle,
                 normalizedKey: normKey,
-                priority: resolveSafeTaskPriority(parsed.primary_task.priority, urgencyContextText),
+                priority: resolveSafeTaskPriority(parsed.primary_task.priority, urgencyContextText, undefined, cleanTitle),
                 category: parsed.primary_task.category ?? 'growth_skill',
                 status: 'active',
                 estimatedMinutes: Math.max(1, Math.round(parsed.primary_task.estimated_minutes || 15)),
@@ -7269,7 +7364,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 chunkOrder: null,
                 title: cleanTitle,
                 normalizedKey: normKey,
-                priority: resolveSafeTaskPriority(item.priority, urgencyContextText),
+                priority: resolveSafeTaskPriority(item.priority, urgencyContextText, undefined, cleanTitle),
                 category: item.category ?? 'growth_skill',
                 status: isFirst ? 'active' : 'hidden_queue',
                 estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
@@ -7690,6 +7785,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             systemInstruction: systemPrompt,
             userPrompt: JSON.stringify({
               mode: aiMode,
+              live_local_clock: buildCompactLiveClockContext(Date.now(), lang),
               turn: 1,
               telemetry: toPromptSafeTelemetry(telemetry),
               ...(autopsyChatSignal.userTurnsThisSession > 0
@@ -7838,6 +7934,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             systemInstruction: systemPrompt,
             userPrompt: JSON.stringify({
               mode: replyMode,
+              live_local_clock: buildCompactLiveClockContext(Date.now(), lang, clean),
               turn: nextTurn,
               previous_question: current.question,
               user_reply: clean,
@@ -7969,39 +8066,46 @@ export const useVoidCatStore = create<VoidCatStore>()(
           : false;
         const shouldUpdateExisting = mode === 'update_today' && Boolean(latestPoint) && sameDayOr24h;
 
-        let nextConstellationPoints: ConstellationPoint[];
-        const intensity: 'light' | 'deep' =
-          telemetry.rootDoneCount >= 2 || telemetry.deepWorkMinutes >= 25 ? 'deep' : 'light';
+        const verifiedRootDoneCount = sessionTasks.filter(
+          (t) => t.parentTaskId === null && t.status === 'done' && !t.isSuspectFakeSwipe
+        ).length;
+        const hasRealWork = verifiedRootDoneCount > 0 || telemetry.deepWorkMinutes > 0;
 
-        if (shouldUpdateExisting && latestPoint) {
-          const updatedStar: ConstellationPoint = {
-            ...latestPoint,
-            echoLine: mergeConstellationEchoLines(latestPoint.echoLine, summaryText),
-            intensity: latestPoint.intensity === 'deep' ? 'deep' : intensity,
-            timestamp: now,
-          };
-          await db.constellationPoints.put(updatedStar);
-          nextConstellationPoints = state.constellationPoints.map((p) =>
-            p.id === updatedStar.id ? updatedStar : p
-          );
-        } else {
-          const coords = generateConstellationCoords(state.constellationPoints, now);
-          const maxDay = state.constellationPoints.reduce(
-            (acc, p, idx) => Math.max(acc, p.dayNumber ?? idx + 1),
-            0
-          );
-          const newPoint: ConstellationPoint = {
-            id: createId(),
-            sessionId: session?.id ?? createId(),
-            x: coords.x,
-            y: coords.y,
-            dayNumber: maxDay + 1,
-            echoLine: summaryText,
-            intensity,
-            timestamp: now,
-          };
-          await db.constellationPoints.put(newPoint);
-          nextConstellationPoints = [...state.constellationPoints, newPoint];
+        let nextConstellationPoints: ConstellationPoint[] = state.constellationPoints;
+        const intensity: 'light' | 'deep' =
+          verifiedRootDoneCount >= 2 || telemetry.deepWorkMinutes >= 25 ? 'deep' : 'light';
+
+        if (hasRealWork) {
+          if (shouldUpdateExisting && latestPoint) {
+            const updatedStar: ConstellationPoint = {
+              ...latestPoint,
+              echoLine: mergeConstellationEchoLines(latestPoint.echoLine, summaryText),
+              intensity: latestPoint.intensity === 'deep' ? 'deep' : intensity,
+              timestamp: now,
+            };
+            await db.constellationPoints.put(updatedStar);
+            nextConstellationPoints = state.constellationPoints.map((p) =>
+              p.id === updatedStar.id ? updatedStar : p
+            );
+          } else {
+            const coords = generateConstellationCoords(state.constellationPoints, now);
+            const maxDay = state.constellationPoints.reduce(
+              (acc, p, idx) => Math.max(acc, p.dayNumber ?? idx + 1),
+              0
+            );
+            const newPoint: ConstellationPoint = {
+              id: createId(),
+              sessionId: session?.id ?? createId(),
+              x: coords.x,
+              y: coords.y,
+              dayNumber: maxDay + 1,
+              echoLine: summaryText,
+              intensity,
+              timestamp: now,
+            };
+            await db.constellationPoints.put(newPoint);
+            nextConstellationPoints = [...state.constellationPoints, newPoint];
+          }
         }
 
         let closedSession: DailySession | null = state.lastClosedSession;
@@ -8010,7 +8114,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             ...session,
             endedAt: now,
             wasClosedCleanly: true,
-            pauseMode: 'clean_end_day',
+            pauseMode: hasRealWork ? 'clean_end_day' : 'aborted_empty_wake',
             endedIntoHibernationAt: now,
           };
           await db.dailySessions.put(closedSession);
@@ -8046,6 +8150,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               systemInstruction: systemPrompt,
               userPrompt: JSON.stringify({
                 mode: 'weekly_compaction',
+                live_local_clock: buildCompactLiveClockContext(now, lang),
                 existing_memory: nextMem,
                 daily_logs: rawLogs.map((l) => l.summaryText),
               }),

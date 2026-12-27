@@ -595,5 +595,14 @@
   "notifications.durM": "{{m}}分",
   "notifications.timerRunning": "タイマー計測中",
   "notifications.breakRunning": "休憩中",
-  "settings.standbyMinUnit": "分"
+  "settings.standbyMinUnit": "分",
+  "store.autoRolloverWorked": "前日は実際のタスク{{count}}件・集中{{min}}分で自動終了し、星が保存されました。",
+  "store.autoRolloverEmpty": "前日は記録された実作業なしで自動終了しました。",
+  "tunnel.overrunHint": "予定を超過（{elapsed} / {est}分）。",
+  "tunnel.overrunContinue": "+10分続ける",
+  "tunnel.overrunStop": "止めて確認",
+  "tunnel.overrunNotifBody": "「{title}」が{elapsed}分を経過（予定{est}分）。",
+  "settings.dayCutoffLabel": "日付切り替え時刻",
+  "settings.dayCutoffDesc": "夜更かしを自動学習（04:00–08:00）。早寝の場合は指定できます。",
+  "settings.dayCutoffAuto": "自動（適応）"
 }

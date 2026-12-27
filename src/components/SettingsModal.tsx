@@ -1,4 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import {
   Check,
   ChevronDown,
@@ -106,7 +110,7 @@ const GEMINI_MODEL_CHIPS = [
   'gemini-3.5-flash-lite',
   'gemini-flash-lite-latest',
   'gemini-flash-latest',
-  'gemini-4-hydrogen',
+  'gemini-helium',
 ];
 
 const SUPPORT_LINK = (import.meta.env.VITE_SUPPORT_LINK as string | undefined)?.trim() || '';
@@ -286,8 +290,6 @@ export const SettingsModal: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, setOpen, providerMenuOpen, langMenuOpen]);
 
-  if (!open) return null;
-
   const activeProviderMode =
     PROVIDER_MODES.find((p) => p.adapter === settings.aiAdapter) ?? PROVIDER_MODES[0];
 
@@ -379,13 +381,38 @@ export const SettingsModal: React.FC = () => {
 
   const handleExport = async () => {
     const payload = await exportFullBackup(includeSecrets);
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const json = JSON.stringify(payload, null, 2);
+    const fileName = `voidcat_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await Filesystem.writeFile({
+          path: fileName,
+          data: json,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+        const { uri } = await Filesystem.getUri({
+          path: fileName,
+          directory: Directory.Cache,
+        });
+        await Share.share({
+          title: 'VoidCat Backup',
+          url: uri,
+        });
+        return;
+      }
+    } catch {
+      // Fall back to standard download if native share sheet unavailable
+    }
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'voidcat_backup.json';
+    a.download = fileName;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -537,18 +564,30 @@ export const SettingsModal: React.FC = () => {
   const savedCoreMemory = (memory.coreMemoryText ?? '').trim();
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-modal-title"
-      data-testid="settings-modal"
-      className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[4px] p-2 sm:p-6 vc-backdrop-enter"
-      onClick={() => setOpen(false)}
-    >
-      <div
-        className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] text-[var(--vc-text)] shadow-2xl overflow-hidden vc-sheet-enter"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="settings-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settings-modal-title"
+          data-testid="settings-modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[4px] p-2 sm:p-6"
+          onClick={() => setOpen(false)}
+        >
+          <motion.div
+            key="settings-sheet"
+            initial={{ opacity: 0, y: 18, scale: 0.975 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.98 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] text-[var(--vc-text)] shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--vc-border)] shrink-0">
           <h2 id="settings-modal-title" className="text-base font-semibold">
@@ -1007,14 +1046,55 @@ export const SettingsModal: React.FC = () => {
                     </div>
                   </div>
                 )}
+
+                <div className="pt-3 border-t border-[var(--vc-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <label htmlFor="vc-day-cutoff-select" className="block font-medium text-[var(--vc-text)]">
+                      {translate(lang, 'settings.dayCutoffLabel')}
+                    </label>
+                    <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      {translate(lang, 'settings.dayCutoffDesc')}
+                    </p>
+                  </div>
+                  <div className="relative shrink-0">
+                    <select
+                      id="vc-day-cutoff-select"
+                      data-testid="day-cutoff-select"
+                      dir="auto"
+                      value={
+                        typeof settings.dayCutoffHour === 'number' && Number.isFinite(settings.dayCutoffHour)
+                          ? String(settings.dayCutoffHour)
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        void updateSettings({
+                          dayCutoffHour: raw === '' ? null : Number(raw),
+                        });
+                      }}
+                      className="appearance-none min-h-[38px] min-w-[136px] ps-3.5 pe-8 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)] cursor-pointer"
+                    >
+                      <option value="">{translate(lang, 'settings.dayCutoffAuto')}</option>
+                      {[0, 2, 3, 4, 5, 6, 7, 8, 10, 12, 18, 22].map((hr) => (
+                        <option key={hr} value={String(hr)}>
+                          {String(hr).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      aria-hidden="true"
+                      className="pointer-events-none w-3.5 h-3.5 text-[var(--vc-text-faint)] absolute top-1/2 -translate-y-1/2 end-2.5"
+                    />
+                  </div>
+                </div>
               </section>
 
               {/* Focus Behavior & Quiet Reminders */}
               <section
                 id="vc-notif-section"
-                className={`space-y-4 pt-4 border-t border-[var(--vc-border)] text-xs rounded-xl transition-shadow ${
+                className={`space-y-4 pt-4 border-t border-[var(--vc-border)] text-xs transition-shadow ${
                   highlightedTarget === 'notifications'
-                    ? 'ring-2 ring-[var(--vc-amber)]/45 p-3 bg-[var(--vc-bg)]/40'
+                    ? 'rounded-xl ring-2 ring-[var(--vc-amber)]/45 p-3 bg-[var(--vc-bg)]/40'
                     : ''
                 }`}
               >
@@ -1889,7 +1969,9 @@ export const SettingsModal: React.FC = () => {
           )}
           </div>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
