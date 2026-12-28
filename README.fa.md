@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-100%2F100%20passing-18181b?style=flat-square" alt="Tests: 100/100 Passing" />
+  <img src="https://img.shields.io/badge/tests-101%2F101%20passing-18181b?style=flat-square" alt="Tests: 101/101 Passing" />
 </p>
 
 <p>
@@ -427,7 +427,7 @@ MIT اجازه می‌دهد هر شرکتی کد را کپی کند، تغیی�
 - **امنیت پروکسی (`server.ts`):** مسدودسازی کامل `SSRF` روی IPهای خصوصی، metadata و دامنه‌های wildcard همراه با پشتیبانی امن از Fake-IP VPN، هدرهای `X-Frame-Options: DENY` و `CSP`، پاسخ غیر-HTML/SVG، و سانسور خودکار کلیدها در پیام خطا.
 - **سازگاری صادقانهٔ صدا:** روی اندروید از دیالوگ بومی گوگل (`popup: true`) استفاده می‌شود؛ روی مرورگرهای دسکتاپ بدون کلید داخلی گوگل (فایرفاکس، کرومیوم متن‌باز، WebKitGTK لینوکس یا شبکه‌های محدود) بستهٔ اختیاری آفلاین `tinyasr` را از تنظیمات فعال کنید.
 - **باندل سبک و کاملاً آفلاین:** چانک اصلی `~514 kB` (`~138 kB` gzip)، بارگذاری تنبل (lazy) برای تنظیمات، حریم خصوصی، آموزش و آسمان من، و فونت‌های self-hosted (`Vazirmatn`، `Plus Jakarta Sans`، `JetBrains Mono`).
-- **دروازهٔ کیفیت فعلی:** `tsc --noEmit` (۰ خطا)، `100/100` تست واحد و رگرسیون، بیلد `vite build` سالم با ورودی‌های precache در PWA. *(مستندات ریشهٔ مخزن برای خلوتی فقط انگلیسی و فارسی هستند، اما خود رابط و تور راهنمای اسپات‌لایت داخل اپ هر ۱۳ زبان را کامل پوشش می‌دهند.)*
+- **دروازهٔ کیفیت فعلی:** `tsc --noEmit` (۰ خطا)، `101/101` تست واحد و رگرسیون، بیلد `vite build` سالم با ورودی‌های precache در PWA. *(مستندات ریشهٔ مخزن برای خلوتی فقط انگلیسی و فارسی هستند، اما خود رابط و تور راهنمای اسپات‌لایت داخل اپ هر ۱۳ زبان را کامل پوشش می‌دهند.)*
 
 ---
 
@@ -448,7 +448,7 @@ npm run dev
 
 ```bash
 npm run lint                                              # بررسی تایپ TypeScript
-./node_modules/.bin/tsx --test src/core/logic.test.ts     # اجرای ۱۰۰ تست واحد و رگرسیون
+./node_modules/.bin/tsx --test src/core/logic.test.ts     # اجرای ۱۰۱ تست واحد و رگرسیون
 npm run build                                             # بیلد تولیدی Vite + PWA
 ```
 

@@ -1629,22 +1629,36 @@ export function popUndoSnapshot(stack: ActionSnapshot[]): {
  * 7. NATURAL BRAIN DUMP PARSER & ANDROID WEB SPEECH DEDUP
  * ============================================================ */
 
+function stripListPrefix(s: string): string {
+  return s
+    .replace(/^(?:[-•*+–—]\s*)+/, '')
+    .replace(/^[0-9۰-۹٠-٩]+[\s.)\-–—:]+/, '')
+    .trim();
+}
+
 export function parseBrainDumpToDrafts(
   rawText: string,
   sessionId: string,
   nowMs: number = Date.now()
 ): TaskItem[] {
-  let rawSegments = rawText
+  const rawLines = rawText
     .split(/\r?\n|[؛;]/)
-    .map((line) => line.replace(/^[-•*0-9.)\s]+/, '').trim())
+    .map((line) => stripListPrefix(line))
     .filter((line) => line.length > 0);
+
+  // Drop pure intro/header lines ending in ":" when real tasks follow (e.g. "امروز کلی کار دارم:")
+  let rawSegments =
+    rawLines.length > 1
+      ? rawLines.filter((line) => !(line.length <= 120 && /[:：]\s*$/.test(line)))
+      : rawLines;
+  if (rawSegments.length === 0) rawSegments = rawLines;
 
   // If the user wrote natural prose on a single paragraph, split gently by sentences or commas
   if (rawSegments.length === 1) {
     const single = rawSegments[0];
     const sentenceParts = single
       .split(/[.!?؟]+/)
-      .map((s) => s.replace(/^[-•*0-9.)\s]+/, '').trim())
+      .map((s) => stripListPrefix(s))
       .filter((s) => s.length >= 4);
 
     if (sentenceParts.length >= 2) {
@@ -1652,7 +1666,7 @@ export function parseBrainDumpToDrafts(
     } else if (/[،,]/.test(single)) {
       const commaParts = single
         .split(/[،,]/)
-        .map((part) => part.replace(/^[-•*0-9.)\s]+/, '').trim())
+        .map((part) => stripListPrefix(part))
         .filter((part) => part.length >= 4);
       if (commaParts.length >= 2) {
         rawSegments = commaParts;
@@ -1661,7 +1675,7 @@ export function parseBrainDumpToDrafts(
       // Gentle transition-word split for long run-on single sentences
       const transitionParts = single
         .split(/\s+(?:و بعدش|بعدش|و همچنین|همچنین|بعدشم|and then|also need to|then i need to|then)\s+/i)
-        .map((s) => s.trim())
+        .map((s) => stripListPrefix(s))
         .filter((s) => s.length >= 5);
       if (transitionParts.length >= 2) {
         rawSegments = transitionParts;
@@ -1697,10 +1711,11 @@ export function parseBrainDumpToDrafts(
 }
 
 /**
- * Safety net for AI boot_up responses: if the user dumped many distinct items (e.g. 20-30+ ADHD dump)
- * and the model omitted any items, restore every unrepresented task up to 40 items without adding filler.
+ * Returns distinct parsed items from dumpText not yet covered by aiCreatedTasks.
+ * Used to run a clean AI continuation pass (so long ADHD dumps produce properly shaped cards
+ * instead of dumping raw verbatim user prose chunks into hidden_queue).
  */
-export function supplementMissingBrainDumpTasks(params: {
+export function findUnextractedBrainDumpLines(params: {
   dumpText: string;
   sessionId: string;
   aiCreatedTasks: TaskItem[];
@@ -1708,13 +1723,8 @@ export function supplementMissingBrainDumpTasks(params: {
 }): TaskItem[] {
   const nowMs = params.nowMs ?? Date.now();
   const parsedDrafts = parseBrainDumpToDrafts(params.dumpText, params.sessionId, nowMs);
-  if (parsedDrafts.length <= 1) {
-    return params.aiCreatedTasks;
-  }
-
-  if (params.aiCreatedTasks.length >= parsedDrafts.length) {
-    return params.aiCreatedTasks;
-  }
+  if (parsedDrafts.length <= 1) return [];
+  if (params.aiCreatedTasks.length >= parsedDrafts.length) return [];
 
   const extractMatchTokens = (norm: string): string[] =>
     norm.split(' ').filter((w) => w.length >= 2 || /\d/.test(w));
@@ -1725,9 +1735,9 @@ export function supplementMissingBrainDumpTasks(params: {
   const aiWordSets = aiKeys.map((k) => new Set(extractMatchTokens(k)));
   const aiDigitSigs = aiKeys.map(extractDigits);
 
-  const additions: TaskItem[] = [];
+  const missing: TaskItem[] = [];
   for (const draft of parsedDrafts) {
-    if (params.aiCreatedTasks.length + additions.length >= 40) break;
+    if (params.aiCreatedTasks.length + missing.length >= 40) break;
     const draftKey = draft.normalizedKey;
     if (!draftKey || draftKey.length < 3) continue;
 
@@ -1752,17 +1762,32 @@ export function supplementMissingBrainDumpTasks(params: {
     });
 
     if (!alreadyCovered) {
-      additions.push({
-        ...draft,
-        status:
-          params.aiCreatedTasks.length === 0 && additions.length === 0 ? 'active' : 'hidden_queue',
-        shownOnScreenAt:
-          params.aiCreatedTasks.length === 0 && additions.length === 0 ? nowMs : null,
-        createdAt: nowMs + params.aiCreatedTasks.length + additions.length + 1,
-      });
+      missing.push(draft);
     }
   }
+  return missing;
+}
 
+/**
+ * Safety net for AI boot_up responses (offline or failed continuation pass): if the user dumped
+ * many distinct items and the model omitted any items, restore every unrepresented task up to 40 items.
+ */
+export function supplementMissingBrainDumpTasks(params: {
+  dumpText: string;
+  sessionId: string;
+  aiCreatedTasks: TaskItem[];
+  nowMs?: number;
+}): TaskItem[] {
+  const nowMs = params.nowMs ?? Date.now();
+  const missing = findUnextractedBrainDumpLines(params);
+  if (missing.length === 0) return params.aiCreatedTasks;
+
+  const additions: TaskItem[] = missing.map((draft, i) => ({
+    ...draft,
+    status: params.aiCreatedTasks.length === 0 && i === 0 ? 'active' : 'hidden_queue',
+    shownOnScreenAt: params.aiCreatedTasks.length === 0 && i === 0 ? nowMs : null,
+    createdAt: nowMs + params.aiCreatedTasks.length + i + 1,
+  }));
   return [...params.aiCreatedTasks, ...additions];
 }
 
@@ -4116,9 +4141,18 @@ const NEGATED_URGENCY_PATTERN =
 
 const URGENCY_STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'this', 'that', 'from', 'task', 'card', 'today', 'tomorrow', 'must', 'need', 'have',
+  'are', 'you', 'your', 'about', 'into', 'onto', 'over', 'want', 'make', 'take', 'give', 'keep', 'send', 'read', 'write', 'check', 'all', 'some', 'one', 'two',
   'کار', 'تسک', 'کارت', 'باید', 'برای', 'واسه', 'امروز', 'فردا', 'مهم', 'مهمه', 'فوری', 'حیاتی', 'ضروری', 'واجب', 'انجام', 'کنم', 'بزنم', 'بدم', 'برم', 'روی', 'توی',
-  'مهمة', 'اليوم', 'غدا',
+  'رو', 'را', 'به', 'از', 'با', 'در', 'تا', 'که', 'یه', 'یک', 'هم', 'بر', 'تو', 'می', 'بی', 'هر', 'چه', 'کی', 'چند', 'درباره', 'قبل', 'بعد', 'کردن', 'دادن', 'زدن', 'شدن', 'بودن', 'رفتن', 'آوردن', 'گرفتن', 'ببینم', 'بنویسم', 'بخونم', 'بخرم', 'بشورم', 'دارم', 'هست', 'نیست', 'این', 'اون', 'همه', 'خیلی', 'فقط', 'کمی', 'یکم', 'یادم', 'بگیرم', 'بتونم', 'باشه', 'شده', 'کنه', 'کنید', 'کنیم', 'بکنم', 'بشه',
+  'مهمة', 'اليوم', 'غدا', 'على', 'في', 'من', 'إلى', 'عن', 'مع',
 ]);
+
+const PERSIAN_CHECK_VERB_MASK =
+  /(?<![\p{L}\p{N}])چک(?:\s*(?:کردن|کنم|کن|کنید|کنیم|بشه|می[\s\u200c]*کنم|بکنم|بکن|بکنیم|لیست|باکس))(?![\p{L}\p{N}])/giu;
+
+function maskNonFinancialCheckPhrases(s: string): string {
+  return s.replace(PERSIAN_CHECK_VERB_MASK, ' بررسی ');
+}
 
 function splitUrgencyClauses(text: string): string[] {
   return text
@@ -4130,13 +4164,18 @@ function splitUrgencyClauses(text: string): string[] {
 function extractMatchKeywords(title: string): string[] {
   return normalizeTaskKey(title)
     .split(/\s+/)
-    .filter((w) => w.length >= 2 && !URGENCY_STOP_WORDS.has(w));
+    .filter((w) => (w.length >= 3 || /\d/.test(w)) && !URGENCY_STOP_WORDS.has(w));
+}
+
+function clauseMatchesKeywords(clause: string, keywords: string[]): boolean {
+  if (keywords.length === 0) return false;
+  const wordSet = new Set(normalizeTaskKey(clause).split(/\s+/).filter(Boolean));
+  return keywords.some((kw) => wordSet.has(kw));
 }
 
 /**
  * Returns true only when the user explicitly signals real-world urgency, a hard deadline,
- * or critical importance for the specific task (per-clause negation prevents "X is not important"
- * from wiping out urgency on another task in the same brain dump).
+ * or critical importance for the specific task (word-level matching + zero cross-clause bleed).
  */
 export function hasExplicitUrgencyOrCriticalCue(
   text: string | null | undefined,
@@ -4144,9 +4183,10 @@ export function hasExplicitUrgencyOrCriticalCue(
 ): boolean {
   const cleanTitle = (taskTitle ?? '').trim();
   if (cleanTitle) {
+    const maskedTitle = maskNonFinancialCheckPhrases(cleanTitle);
     if (
-      EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(cleanTitle) &&
-      !NEGATED_URGENCY_PATTERN.test(cleanTitle)
+      EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(maskedTitle) &&
+      !NEGATED_URGENCY_PATTERN.test(maskedTitle)
     ) {
       return true;
     }
@@ -4158,37 +4198,41 @@ export function hasExplicitUrgencyOrCriticalCue(
   if (cleanTitle) {
     const keywords = extractMatchKeywords(cleanTitle);
     if (keywords.length > 0) {
-      const matchedClauses = clauses.filter((clause) => {
-        const normClause = normalizeTaskKey(clause);
-        return keywords.some((kw) => normClause.includes(kw));
-      });
+      const matchedClauses = clauses.filter((clause) => clauseMatchesKeywords(clause, keywords));
       if (matchedClauses.length > 0) {
-        return matchedClauses.some(
-          (clause) =>
-            EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(clause) &&
-            !NEGATED_URGENCY_PATTERN.test(clause)
-        );
+        return matchedClauses.some((clause) => {
+          const masked = maskNonFinancialCheckPhrases(clause);
+          return (
+            EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(masked) &&
+            !NEGATED_URGENCY_PATTERN.test(masked)
+          );
+        });
       }
-      // Multiple distinct clauses and none mention this task: do not borrow urgency from another task
-      if (clauses.length > 1) {
+      // Never bleed urgency from unrelated clauses in a multi-task dump onto this task
+      if (clauses.length > 1 || text.length > cleanTitle.length + 25) {
         return false;
       }
+    } else if (clauses.length > 1 || text.length > cleanTitle.length + 25) {
+      return false;
     }
   }
 
-  return clauses.some(
-    (clause) =>
-      EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(clause) &&
-      !NEGATED_URGENCY_PATTERN.test(clause)
-  );
+  return clauses.some((clause) => {
+    const masked = maskNonFinancialCheckPhrases(clause);
+    return (
+      EXPLICIT_URGENCY_OR_CRITICAL_PATTERN.test(masked) &&
+      !NEGATED_URGENCY_PATTERN.test(masked)
+    );
+  });
 }
 
 const UNAMBIGUOUS_CRITICAL_STAKES_PATTERN =
-  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|ددلاین|امتحان(?:ات|م|ت|ش|مان|تان|شان)?|آزمون(?:م|ت|ش)?|کنکور(?:م|ت)?|قبض(?:ها|های|م|ت|ش)?|قسط(?:ها|های|م|ت|ش)?|چک(?:ها|های|م|ت|ش)?|مالیات(?:ها|م|ت|ش)?|بیمه(?:\u200c?ام|\u200c?ات|\u200c?اش)?|وام(?:م|ت|ش|ها)?|دارو(?:ها|های|م|ت|ش|خانه)?|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز(?:م|ت|ش)?|بلیت|بلیط|دادگاه|پایان[\s\u200c]*نامه|دفاع(?:م|ت|ش)?|پاسپورت|ویزا|سایت\s*خوابیده|باگ\s*تولید|آخرین\s*مهلت|critical|urgent|emergency|deadline|exam(?:s)?|overdue|outage|production\s+bug|hospital|court|flight(?:s)?|thesis|defense|tax(?:es)?|invoice(?:s)?|bill(?:s)?|rent|medicine(?:s)?|passport|visa|عاجل|ضروري|فاتورة|ضريبة|محكمة|رحلة|جواز|تأشيرة|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|ددلاین|امتحان(?:ات|م|ت|ش|مان|تان|شان)?|آزمون(?:م|ت|ش)?|کنکور(?:م|ت)?|قبض(?:ها|های|م|ت|ش)?|قسط(?:ها|های|م|ت|ش)?|(?:چک\s*(?:بانکی|صیادی|اجاره|قسط|حقوق|مشتری|پاس|برگشت|سررسید)|(?:پرداخت|پاس\s*کردن|صدور|کشیدن|وصول)\s+چک)|مالیات(?:ها|م|ت|ش)?|بیمه(?:\u200c?ام|\u200c?ات|\u200c?اش)?|وام(?:م|ت|ش|ها)?|دارو(?:ها|های|م|ت|ش|خانه)?|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز(?:م|ت|ش)?|بلیت|بلیط|دادگاه|پایان[\s\u200c]*نامه|دفاع(?:م|ت|ش)?|پاسپورت|ویزا|سایت\s*خوابیده|باگ\s*تولید|آخرین\s*مهلت|critical|urgent|emergency|deadline|exam(?:s)?|overdue|outage|production\s+bug|hospital|court|flight(?:s)?|thesis|defense|tax(?:es)?|invoice(?:s)?|bill(?:s)?|rent|medicine(?:s)?|passport|visa|عاجل|ضروري|فاتورة|ضريبة|محكمة|رحلة|جواز|تأشيرة|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
 
 /**
  * Narrow high-precision detector used to rescue real critical tasks even when a lite AI model
- * forgets to tag priority as CRITICAL. Excludes generic words like "important" or "must".
+ * forgets to tag priority as CRITICAL. Uses whole-word matching, masks Persian "چک کردن" ("to check"),
+ * and strictly prevents urgency bleeding across unrelated tasks in a brain dump.
  */
 export function hasUnambiguousCriticalCue(
   text: string | null | undefined,
@@ -4196,33 +4240,42 @@ export function hasUnambiguousCriticalCue(
 ): boolean {
   const cleanTitle = (taskTitle ?? '').trim();
   if (cleanTitle) {
+    const maskedTitle = maskNonFinancialCheckPhrases(cleanTitle);
     if (
-      UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(cleanTitle) &&
-      !NEGATED_URGENCY_PATTERN.test(cleanTitle)
+      UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(maskedTitle) &&
+      !NEGATED_URGENCY_PATTERN.test(maskedTitle)
     ) {
       return true;
     }
   }
   if (!text || typeof text !== 'string') return false;
   const clauses = splitUrgencyClauses(text);
+  if (clauses.length === 0) return false;
   if (cleanTitle) {
     const keywords = extractMatchKeywords(cleanTitle);
     if (keywords.length > 0) {
-      const matched = clauses.filter((c) => {
-        const nc = normalizeTaskKey(c);
-        return keywords.some((kw) => nc.includes(kw));
-      });
+      const matched = clauses.filter((c) => clauseMatchesKeywords(c, keywords));
       if (matched.length > 0) {
-        return matched.some(
-          (c) => UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(c) && !NEGATED_URGENCY_PATTERN.test(c)
-        );
+        return matched.some((c) => {
+          const masked = maskNonFinancialCheckPhrases(c);
+          return (
+            UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(masked) &&
+            !NEGATED_URGENCY_PATTERN.test(masked)
+          );
+        });
       }
-      if (clauses.length > 1) return false;
+      if (clauses.length > 1 || text.length > cleanTitle.length + 25) return false;
+    } else if (clauses.length > 1 || text.length > cleanTitle.length + 25) {
+      return false;
     }
   }
-  return clauses.some(
-    (c) => UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(c) && !NEGATED_URGENCY_PATTERN.test(c)
-  );
+  return clauses.some((c) => {
+    const masked = maskNonFinancialCheckPhrases(c);
+    return (
+      UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(masked) &&
+      !NEGATED_URGENCY_PATTERN.test(masked)
+    );
+  });
 }
 
 /**

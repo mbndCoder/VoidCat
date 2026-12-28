@@ -710,7 +710,7 @@ async function rawProviderCall(
     };
     const payload = {
       model: model || 'claude-3-5-haiku-latest',
-      max_tokens: 1400,
+      max_tokens: 4096,
       system: systemInstruction,
       messages: [{ role: 'user', content: userPrompt }],
     };

@@ -4,12 +4,7 @@ import { SplashScreen } from '@capacitor/splash-screen';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { useVoidCatStore } from './store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from './locales';
-import {
-  calcRestRemainingAndOvertime,
-  calcTaskAccumulatedWorkMs,
-  formatTimerMMSS,
-} from './core/logic';
-import { isTauriDesktop, setImmersiveFullscreen } from './services/platformBridge';
+import { setImmersiveFullscreen } from './services/platformBridge';
 import { preloadVoidCatAvatars } from './components/VoidCatAvatar';
 import { FixedHud } from './components/FixedHud';
 import { ScreenZero } from './components/ScreenZero';
@@ -44,95 +39,6 @@ const SettingsModal = lazy(() =>
 const QaTimeTravelDrawer = lazy(() =>
   import('./components/QaTimeTravelDrawer').then((m) => ({ default: m.QaTimeTravelDrawer }))
 );
-
-/**
- * Tauri-desktop-only compact focus pill. Never rendered on Web/PWA.
- */
-function CompactFocusBar() {
-  const settings = useVoidCatStore((s) => s.settings);
-  const currentStation = useVoidCatStore((s) => s.currentStation);
-  const activeTimerId = useVoidCatStore((s) => s.activeTimerId);
-  const activeRestTimerId = useVoidCatStore((s) => s.activeRestTimerId);
-  const timerSessions = useVoidCatStore((s) => s.timerSessions);
-  const getActiveTask = useVoidCatStore((s) => s.getActiveTask);
-
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const visible =
-    isTauriDesktop() &&
-    settings.desktopMiniPillEnabled &&
-    (currentStation === 'zen_tunnel' ||
-      currentStation === 'rest_active' ||
-      currentStation === 'rest_overtime');
-
-  useEffect(() => {
-    if (!visible) return;
-    setNowMs(Date.now());
-    const id = setInterval(() => setNowMs(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [visible, activeTimerId, activeRestTimerId]);
-
-  if (!visible) return null;
-
-  const activeTask = getActiveTask();
-  const workTimer = activeTimerId
-    ? timerSessions.find((t) => t.id === activeTimerId) ?? null
-    : null;
-  const restTimer = activeRestTimerId
-    ? timerSessions.find((t) => t.id === activeRestTimerId) ?? null
-    : null;
-
-  let timerText = '00:00';
-  let labelText = activeTask?.title ?? '';
-  let isOvertime = false;
-
-  if (currentStation === 'rest_active' || currentStation === 'rest_overtime') {
-    const rest = calcRestRemainingAndOvertime(
-      restTimer?.restStartedAt ?? null,
-      restTimer?.restAgreedMinutes ?? null,
-      nowMs
-    );
-    isOvertime = rest.isOvertime;
-    timerText = rest.isOvertime
-      ? `+${formatTimerMMSS(rest.overtimeMs)}`
-      : formatTimerMMSS(rest.remainingMs);
-    labelText = translate(
-      settings.uiLanguage,
-      rest.isOvertime ? 'restOvertime.title' : 'restActive.title'
-    );
-  } else if (activeTask) {
-    timerText = formatTimerMMSS(
-      calcTaskAccumulatedWorkMs({
-        taskId: activeTask.id,
-        sessionId: activeTask.sessionId,
-        timerSessions,
-        activeTimerId,
-        nowMs,
-      })
-    );
-  }
-
-  return (
-    <div
-      data-testid="compact-focus-bar"
-      className="fixed top-2.5 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center gap-3 max-w-[55vw] px-3.5 py-1.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)]/95 text-xs pointer-events-none"
-    >
-      <span
-        className={`font-timer font-medium shrink-0 ${
-          isOvertime
-            ? 'text-[var(--vc-redline)]'
-            : workTimer
-            ? 'text-[var(--vc-amber)]'
-            : 'text-[var(--vc-text-muted)]'
-        }`}
-      >
-        {timerText}
-      </span>
-      {labelText && (
-        <span className="truncate text-[var(--vc-text-muted)]">{labelText}</span>
-      )}
-    </div>
-  );
-}
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -333,7 +239,6 @@ export default function App() {
           className="vc-app-fade-in min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
         >
           <FixedHud />
-          {isTauriDesktop() && <CompactFocusBar />}
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div

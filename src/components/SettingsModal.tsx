@@ -42,7 +42,6 @@ import { exportFullBackup, importFullBackup } from '../db/dexieDb';
 import {
   getCurrentNotificationPermission,
   hashPasscode,
-  isTauriDesktop,
   openExternalUrlIfNative,
   requestNotificationPermissionSafe,
   sendTestSilentNotification,
@@ -1358,20 +1357,6 @@ export const SettingsModal: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                )}
-
-                {isTauriDesktop() && (
-                  <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
-                    <span className="text-[var(--vc-text)]">{translate(lang, 'settings.miniPill')}</span>
-                    <input
-                      type="checkbox"
-                      className="vc-check"
-                      checked={settings.desktopMiniPillEnabled}
-                      onChange={(e) =>
-                        void updateSettings({ desktopMiniPillEnabled: e.target.checked })
-                      }
-                    />
-                  </label>
                 )}
               </section>
             </>

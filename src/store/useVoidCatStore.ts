@@ -75,6 +75,7 @@ import {
   shouldOfferPostTaskRest,
   shouldExecuteUndoFromDispatch,
   shouldRunWeeklyAutopsy,
+  findUnextractedBrainDumpLines,
   shouldTriggerEmergencyFreezeCheck,
   shouldTriggerQuickSwipeNudge,
   stripInternalMemoryTags,
@@ -2515,9 +2516,11 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
         let res: Awaited<ReturnType<typeof invokeVoidCatAI<BootUpParseResponse>>>;
         let ghostIds: string[] = [];
+        let bootSystemPrompt = '';
         try {
           const ctxRes = await buildCurrentPromptContext(get(), battery, 'boot_up', dumpText);
           ghostIds = ctxRes.ghostIds;
+          bootSystemPrompt = ctxRes.systemPrompt;
           res = await invokeVoidCatAI<BootUpParseResponse>({
             settings: state.settings,
             systemInstruction: ctxRes.systemPrompt,
@@ -2702,13 +2705,101 @@ export const useVoidCatStore = create<VoidCatStore>()(
           await db.activeProjects.bulkPut(mergedProjects);
         }
 
-        // Restore any distinct items from long messy ADHD brain dumps (up to 40) that the AI may have omitted
-        const enrichedTasks = supplementMissingBrainDumpTasks({
-          dumpText,
-          sessionId: session.id,
-          aiCreatedTasks: createdTasks,
-          nowMs: now,
-        });
+        // If a long messy ADHD dump still has unextracted tasks after pass 1, run up to 2 clean AI
+        // continuation passes so EVERY task gets a properly shaped title/estimate/priority card
+        // instead of slicing raw verbatim user prose into hidden_queue.
+        let enrichedTasks = createdTasks;
+        const maxContinuationPasses = 2;
+        for (let pass = 0; pass < maxContinuationPasses; pass++) {
+          if (enrichedTasks.length === 0 || enrichedTasks.length >= 40) break;
+          if (!bootSystemPrompt) break;
+          const missingDrafts = findUnextractedBrainDumpLines({
+            dumpText,
+            sessionId: session.id,
+            aiCreatedTasks: enrichedTasks,
+            nowMs: now,
+          });
+          if (missingDrafts.length === 0) break;
+          const contDumpText = missingDrafts.map((d, i) => `${i + 1}. ${d.title}`).join('\n');
+          try {
+            const contRes = await invokeVoidCatAI<BootUpParseResponse>({
+              settings: state.settings,
+              systemInstruction: bootSystemPrompt,
+              userPrompt: JSON.stringify({
+                mode: 'boot_up',
+                live_local_clock: buildCompactLiveClockContext(now, lang, contDumpText),
+                brain_dump_text: contDumpText,
+                already_extracted_titles: enrichedTasks.map((t) => t.title),
+                continuation_note:
+                  'Extract ONLY the remaining distinct tasks not already represented in already_extracted_titles. Rewrite each into a clean, separate, concise actionable card with accurate estimated_minutes, category, and calibrated priority (default NORMAL). Skip non-task intros.',
+                reply_language_rule: buildReplyLanguageDirective(contDumpText, lang),
+                battery_percent: battery,
+              }),
+              validate: (obj) => typeof obj.system_dialogue === 'string',
+            });
+            if (!contRes.ok || !contRes.data) {
+              // Network/quota error during continuation -> deterministic fallback preserves items cleanly
+              enrichedTasks = supplementMissingBrainDumpTasks({
+                dumpText,
+                sessionId: session.id,
+                aiCreatedTasks: enrichedTasks,
+                nowMs: now,
+              });
+              break;
+            }
+            const contParsed = contRes.data;
+            const contRaw = [
+              ...(contParsed.primary_task?.title ? [contParsed.primary_task] : []),
+              ...(Array.isArray(contParsed.hidden_queue) ? contParsed.hidden_queue : []),
+            ];
+            if (contRaw.length === 0) break;
+            const existingNorms = new Set(enrichedTasks.map((t) => t.normalizedKey));
+            let addedInPass = 0;
+            contRaw.forEach((item, idx) => {
+              if (!item?.title || enrichedTasks.length >= 40) return;
+              const cleanItemTitle = stripInternalMemoryTags(stripEmojis(item.title));
+              if (isMetaPlaceholderTaskTitle(cleanItemTitle)) return;
+              const norm = normalizeTaskKey(cleanItemTitle);
+              if (!norm || existingNorms.has(norm)) return;
+              existingNorms.add(norm);
+              enrichedTasks = [
+                ...enrichedTasks,
+                {
+                  id: createId(),
+                  sessionId: session.id,
+                  parentTaskId: null,
+                  chunkOrder: null,
+                  title: cleanItemTitle,
+                  normalizedKey: norm,
+                  priority: resolveSafeTaskPriority(item.priority, contDumpText, undefined, cleanItemTitle),
+                  category: item.category ?? 'growth_skill',
+                  status: 'hidden_queue',
+                  estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
+                  actualDeepWorkMinutes: 0,
+                  startedAt: null,
+                  shownOnScreenAt: null,
+                  completedAt: null,
+                  isSuspectFakeSwipe: false,
+                  isExtrovertTask: Boolean(item.is_extrovert_task),
+                  copyablePayload: item.copyable_payload ?? null,
+                  projectId: item.project_id ?? null,
+                  deferralUntil: null,
+                  createdAt: now + enrichedTasks.length + idx + 1,
+                },
+              ];
+              addedInPass++;
+            });
+            if (addedInPass === 0) break;
+          } catch {
+            enrichedTasks = supplementMissingBrainDumpTasks({
+              dumpText,
+              sessionId: session.id,
+              aiCreatedTasks: enrichedTasks,
+              nowMs: now,
+            });
+            break;
+          }
+        }
 
         const existingSessionTasks = get().tasks.filter(
           (t) =>
@@ -4859,6 +4950,17 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 };
               })
           : [];
+
+        // Deterministically strip unsolicited `start_rest` chips (e.g. on "I have a headache")
+        // unless the user explicitly asked to rest/nap OR earned real sustained focus (>=25m).
+        const userAskedForRest =
+          /(استراحت|بریک|چرت|بخواب|خواب|مکث|وقفه|rest|break|nap|sleep|pause|راحة|قيلولة|نوم|mola|uyku|descanso|siesta|pause|repos|pausa|ruhe|schlaf|перерыв|отдых|сон|休息|睡觉|休憩|휴식|आराम)/i.test(
+            cleanMsg
+          );
+        const liveTelemetry = getActiveDailyTelemetry(fresh.currentSession, fresh.tasks, fresh.timerSessions);
+        if (!userAskedForRest && liveTelemetry.deepWorkMinutes < 25) {
+          suggestedActions = suggestedActions.filter((a) => a.kind !== 'start_rest');
+        }
 
         // Synthesize explicit preview-and-confirm action when urge_surfing is returned
         if (

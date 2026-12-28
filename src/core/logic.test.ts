@@ -6047,6 +6047,68 @@ test('rc6 fixes: 25-task ADHD brain dump zero-drop, lite-model CRITICAL rescue, 
   assert.ok(faJson['lock.biometricUnavailable'].includes('دستگاه'));
 });
 
+test('v1.0.1 fixes: zero CRITICAL bleed from Persian stop words/"چک کردن", intro/number stripping, continuation pass, tinyasr constraint ladder, and removed duplicate compact focus bar', () => {
+  // 1. Multi-task Persian dump with 2 real critical items must NEVER bleed CRITICAL onto ordinary tasks
+  const realDump = `سلام کلی کار ریخته رو سرم اصلا نمیدونم از کجا شروع کنم:
+۱- فردا امتحان دارم باید فصل ۴ رو بخونم
+۲- قبض برق امروز آخرین مهلتشه باید پرداخت کنم
+۳- آوردن دفترچه یادداشت رو میز
+۴- تمرین پیاده‌روی ۲۰ دقیقه‌ای
+۵- چک کردن پیام‌های تلگرام
+۶- پیام به علی درباره فایل
+۷- پرداخت چک اجاره امروز`;
+
+  const drafts = parseBrainDumpToDrafts(realDump, 'v101-sess', 1000);
+  // Intro header ending in ":" must be stripped; Persian numbering stripped
+  assert.equal(drafts.length, 7, `Expected 7 real tasks (intro skipped), got ${drafts.length}`);
+  assert.equal(drafts[0].title.startsWith('۱'), false, 'Persian numbering prefix must be stripped');
+  assert.equal(drafts[0].priority, 'CRITICAL', 'Exam task must be CRITICAL');
+  assert.equal(drafts[1].priority, 'CRITICAL', 'Electricity bill must be CRITICAL');
+  assert.equal(drafts[2].priority, 'NORMAL', 'Task with "رو" must NOT match "امروز"');
+  assert.equal(drafts[3].priority, 'NORMAL', 'Walk task with "رو" must NOT match "امروز"');
+  assert.equal(drafts[4].priority, 'NORMAL', '"چک کردن" (to check) must NOT match bank check');
+  assert.equal(drafts[5].priority, 'NORMAL', 'Routine message must stay NORMAL');
+  assert.equal(drafts[6].priority, 'CRITICAL', 'Bank rent check must be CRITICAL');
+
+  // Paraphrased AI titles inside a multi-task dump must NEVER inherit CRITICAL from another sentence
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'آوردن دفترچه یادداشت رو میز'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'تمرین پیاده‌روی ۲۰ دقیقه‌ای'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'چک کردن پیام‌های تلگرام'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'پیام به علی درباره فایل'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'مرتب کردن کشوی کمد'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'پرداخت قبض برق'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'خواندن فصل ۴ امتحان فردا'), 'CRITICAL');
+
+  // 2. tinyAsr + stt desktop constraints drop video:false and implement progressive device fallback
+  const tinyAsrSrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
+  assert.equal(tinyAsrSrc.includes('video: false'), false, 'tinyAsr must not pass video:false (causes Invalid constraint on WebKitGTK/desktop)');
+  assert.ok(tinyAsrSrc.includes('enumerateDevices'), 'tinyAsr must fall back to enumerated audioinput devices');
+  assert.ok(tinyAsrSrc.includes('AUDIO_CONSTRAINT_UNSUPPORTED'));
+  assert.ok(tinyAsrSrc.includes('NO_MICROPHONE_FOUND'));
+
+  const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
+  assert.equal(sttSrc.includes('video: false'), false, 'stt desktop meter must not pass video:false');
+
+  // 3. Long boot_up continuation pass & Anthropic 4096 max_tokens
+  const adapterSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
+  assert.ok(adapterSrc.includes('max_tokens: 4096'), 'Anthropic max_tokens must support long 25-40 task dumps');
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok(storeSrc.includes('findUnextractedBrainDumpLines'), 'boot_up must detect unextracted items for AI continuation pass');
+  assert.ok(storeSrc.includes('already_extracted_titles'), 'continuation pass must pass already_extracted_titles');
+
+  // 4. Duplicate unclickable CompactFocusBar + unused mini_focus_pill window removed
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes('CompactFocusBar'), false);
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.equal(settingsSrc.includes('settings.miniPill'), false);
+  const tauriConf = fs.readFileSync(path.resolve('src-tauri/tauri.conf.json'), 'utf8');
+  assert.equal(tauriConf.includes('mini_focus_pill'), false);
+  const tauriCap = fs.readFileSync(path.resolve('src-tauri/capabilities/default.json'), 'utf8');
+  assert.equal(tauriCap.includes('mini_focus_pill'), false);
+  // Deterministic guard strips unsolicited start_rest chips (e.g. on "I have a headache")
+  assert.ok(storeSrc.includes("suggestedActions.filter((a) => a.kind !== 'start_rest')"));
+});
+
 
 
 

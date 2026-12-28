@@ -255,7 +255,6 @@ class PatchedWebSpeechProvider implements SttProvider {
           noiseSuppression: true,
           autoGainControl: false,
         },
-        video: false,
       });
       if (this.isUserStopped || !this.isListening) {
         stream.getTracks().forEach((t) => t.stop());

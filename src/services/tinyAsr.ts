@@ -638,32 +638,80 @@ class TinyAsrRuntime implements SttProvider {
   }
 
   private async openAudioPipeline(): Promise<void> {
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        video: false,
-      });
-    } catch (firstErr) {
-      const name = firstErr instanceof Error ? firstErr.name : '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        throw new Error('MIC_PERMISSION_DENIED');
-      }
-      // Mobile WebViews can reject strict audio constraints; retry default audio stream
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error('NO_MICROPHONE_FOUND');
+    }
+
+    const isPermissionError = (err: unknown): boolean => {
+      const name = err instanceof Error ? err.name : '';
+      return name === 'NotAllowedError' || name === 'PermissionDeniedError';
+    };
+
+    const tryAcquire = async (constraints: MediaStreamConstraints): Promise<MediaStream> => {
+      return navigator.mediaDevices.getUserMedia(constraints);
+    };
+
+    // Progressive constraint ladder avoids OverconstrainedError ("Invalid constraint") on
+    // Linux WebKitGTK/PipeWire, Firefox, and desktop audio drivers without affecting mobile.
+    let stream: MediaStream | null = null;
+    let lastErr: unknown = null;
+    const candidateConstraints: MediaStreamConstraints[] = [
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } },
+      { audio: true },
+    ];
+
+    for (const c of candidateConstraints) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      } catch (secondErr) {
-        const n2 = secondErr instanceof Error ? secondErr.name : '';
-        if (n2 === 'NotAllowedError' || n2 === 'PermissionDeniedError') {
-          throw new Error('MIC_PERMISSION_DENIED');
-        }
-        throw secondErr;
+        stream = await tryAcquire(c);
+        break;
+      } catch (err) {
+        if (isPermissionError(err)) throw new Error('MIC_PERMISSION_DENIED');
+        lastErr = err;
       }
     }
+
+    if (!stream && typeof navigator.mediaDevices.enumerateDevices === 'function') {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const mics = devices.filter((d) => d.kind === 'audioinput');
+        if (mics.length === 0) {
+          throw new Error('NO_MICROPHONE_FOUND');
+        }
+        for (const mic of mics) {
+          if (!mic.deviceId) continue;
+          try {
+            stream = await tryAcquire({ audio: { deviceId: { ideal: mic.deviceId } } });
+            break;
+          } catch (err) {
+            if (isPermissionError(err)) throw new Error('MIC_PERMISSION_DENIED');
+            lastErr = err;
+          }
+        }
+      } catch (enumErr) {
+        if (enumErr instanceof Error && enumErr.message === 'NO_MICROPHONE_FOUND') {
+          throw enumErr;
+        }
+        if (isPermissionError(enumErr)) throw new Error('MIC_PERMISSION_DENIED');
+        lastErr = lastErr ?? enumErr;
+      }
+    }
+
+    if (!stream) {
+      const name = lastErr instanceof Error ? lastErr.name : '';
+      const rawMsg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? '');
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        throw new Error('NO_MICROPHONE_FOUND');
+      }
+      if (
+        name === 'OverconstrainedError' ||
+        name === 'ConstraintNotSatisfiedError' ||
+        /invalid constraint/i.test(rawMsg)
+      ) {
+        throw new Error('AUDIO_CONSTRAINT_UNSUPPORTED');
+      }
+      throw lastErr instanceof Error ? lastErr : new Error(rawMsg || 'AUDIO_OPEN_FAILED');
+    }
+
     if (!this.isListening) {
       stream.getTracks().forEach((t) => t.stop());
       return;
@@ -677,7 +725,10 @@ class TinyAsrRuntime implements SttProvider {
     }
     const ctx = new AudioCtx();
     if (ctx.state === 'suspended') {
-      await ctx.resume().catch(() => undefined);
+      await Promise.race([
+        ctx.resume().catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ]);
     }
     const src = ctx.createMediaStreamSource(stream);
     this.audioStream = stream;
@@ -807,8 +858,20 @@ class TinyAsrRuntime implements SttProvider {
         } else if (msg === 'MIC_PERMISSION_DENIED') {
           opts.onError(
             isFa
-              ? 'دسترسی میکروفون داده نشده. از تنظیمات گوشی/مرورگر اجازه میکروفون را برای VoidCat روشن کن.'
-              : 'Microphone permission denied. Enable microphone access for VoidCat in device/browser settings.'
+              ? 'دسترسی میکروفون داده نشده. از تنظیمات دستگاه اجازه میکروفون را برای VoidCat روشن کن.'
+              : 'Microphone permission denied. Enable microphone access for VoidCat in device settings.'
+          );
+        } else if (msg === 'NO_MICROPHONE_FOUND') {
+          opts.onError(
+            isFa
+              ? 'میکروفون فعالی روی این دستگاه پیدا نشد. اتصال میکروفون را بررسی کن.'
+              : 'No active microphone was found on this device. Check your audio input device.'
+          );
+        } else if (msg === 'AUDIO_CONSTRAINT_UNSUPPORTED') {
+          opts.onError(
+            isFa
+              ? 'درایور صوتی این دستگاه اجازه ضبط با تنظیمات فعلی را نداد. میکروفون پیش‌فرض سیستم را بررسی کن یا تایپ کن.'
+              : 'This device audio driver rejected the microphone capture request. Check your default input device or type instead.'
           );
         } else if (msg === 'TINYASR_INIT_TIMEOUT') {
           opts.onError(

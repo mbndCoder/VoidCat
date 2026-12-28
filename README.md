@@ -14,7 +14,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-100%2F100%20passing-18181b?style=flat-square" alt="Tests: 100/100 Passing" />
+  <img src="https://img.shields.io/badge/tests-101%2F101%20passing-18181b?style=flat-square" alt="Tests: 101/101 Passing" />
 </p>
 
 <p>
@@ -443,7 +443,7 @@ Yes. Automated tests verify deterministic layout, browser-safe DOM height cappin
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
 - **Voice input honesty:** Android uses Google's native speech dialog (`popup: true`) for reliable error reporting; desktop browsers without a built-in cloud key (Firefox, open-source Chromium, Linux WebKitGTK, or restricted networks) should enable the optional one-time offline `tinyasr` pack in Settings.
 - **Bundle efficiency:** Main app JS bundle is `~514 kB` (`~138 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `100/100` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
+- **Quality gate:** `tsc --noEmit` (0 errors), `101/101` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---
 
@@ -466,7 +466,7 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 
 ```bash
 npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 100 unit & regression tests
+./node_modules/.bin/tsx --test src/core/logic.test.ts   # 101 unit & regression tests
 npm run build                                     # Production Vite + PWA build
 ```
 
