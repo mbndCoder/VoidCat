@@ -55,6 +55,23 @@ function hasIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+interface TauriGlobal {
+  core?: { invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+  event?: {
+    listen?: <T = unknown>(
+      event: string,
+      handler: (ev: { payload: T }) => void
+    ) => Promise<() => void>;
+  };
+}
+
+function getTauriGlobal(): TauriGlobal | null {
+  if (typeof window === 'undefined') return null;
+  const t = (window as unknown as { __TAURI__?: TauriGlobal }).__TAURI__;
+  if (t?.core?.invoke && t?.event?.listen) return t;
+  return null;
+}
+
 export function isTinyAsrSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -62,8 +79,8 @@ export function isTinyAsrSupported(): boolean {
     typeof Worker !== 'undefined' &&
     (hasCacheStorage() || hasIndexedDb()) &&
     typeof DecompressionStream !== 'undefined' &&
-    typeof navigator !== 'undefined' &&
-    Boolean(navigator.mediaDevices?.getUserMedia)
+    (Boolean(getTauriGlobal()) ||
+      (typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia)))
   );
 }
 
@@ -554,6 +571,9 @@ class TinyAsrRuntime implements SttProvider {
   private workletNode: AudioWorkletNode | null = null;
   private scriptNode: ScriptProcessorNode | null = null;
   private workletBlobUrl: string | null = null;
+  private nativeMicActive = false;
+  private nativeUnlistenPcm: (() => void) | null = null;
+  private nativeUnlistenErr: (() => void) | null = null;
   private visListenerAttached = false;
   private configuredModelFile: string | null = null;
 
@@ -818,14 +838,76 @@ class TinyAsrRuntime implements SttProvider {
     this.scriptNode = node;
   }
 
+  private async openNativeTauriMic(): Promise<boolean> {
+    const tauri = getTauriGlobal();
+    if (!tauri?.core?.invoke || !tauri?.event?.listen) return false;
+
+    const myGen = this.sessionGen;
+    const unlistenPcm = await tauri.event.listen<number[]>('voidcat-native-mic-pcm', (ev) => {
+      if (!this.isListening || this.sessionGen !== myGen) return;
+      if (Array.isArray(ev.payload) && ev.payload.length > 0) {
+        this.pushAudioChunk(Float32Array.from(ev.payload));
+      }
+    });
+    const unlistenErr = await tauri.event.listen<string>('voidcat-native-mic-error', (ev) => {
+      if (!this.isListening || this.sessionGen !== myGen) return;
+      const msg = String(ev.payload || 'AUDIO_OPEN_FAILED');
+      this.isListening = false;
+      this.teardownAudio();
+      const opts = this.activeOpts;
+      this.activeOpts = null;
+      opts?.onLevel?.(0);
+      opts?.onStateChange(false);
+      opts?.onError(msg);
+    });
+    this.nativeUnlistenPcm = unlistenPcm;
+    this.nativeUnlistenErr = unlistenErr;
+
+    try {
+      await tauri.core.invoke('start_native_mic');
+      if (!this.isListening || this.sessionGen !== myGen) {
+        void tauri.core.invoke('stop_native_mic').catch(() => undefined);
+        this.teardownAudio();
+        return true;
+      }
+      this.nativeMicActive = true;
+      return true;
+    } catch (err) {
+      this.nativeUnlistenPcm?.();
+      this.nativeUnlistenPcm = null;
+      this.nativeUnlistenErr?.();
+      this.nativeUnlistenErr = null;
+      const raw = err instanceof Error ? err.message : String(err);
+      if (/NO_MICROPHONE_FOUND/i.test(raw)) {
+        // Still allow browser getUserMedia fallback in case WebKit sees a virtual mic
+        return false;
+      }
+      return false;
+    }
+  }
+
   private async openAudioPipeline(): Promise<void> {
+    // On desktop Tauri (Linux AppImage/deb/rpm, Windows exe/msi, macOS dmg), prefer native cpal
+    // 16 kHz PCM capture so broken AppImage GStreamer plugins and WebView quirks never break voice.
+    if (getTauriGlobal()) {
+      const startedNative = await this.openNativeTauriMic();
+      if (startedNative) return;
+    }
+
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        throw new Error('INSECURE_CONTEXT');
+      }
       throw new Error('NO_MICROPHONE_FOUND');
     }
 
     const isPermissionError = (err: unknown): boolean => {
       const name = err instanceof Error ? err.name : '';
-      return name === 'NotAllowedError' || name === 'PermissionDeniedError';
+      return name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError';
+    };
+    const isBusyError = (err: unknown): boolean => {
+      const name = err instanceof Error ? err.name : '';
+      return name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError';
     };
 
     const tryAcquire = async (constraints: MediaStreamConstraints): Promise<MediaStream> => {
@@ -856,6 +938,9 @@ class TinyAsrRuntime implements SttProvider {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const mics = devices.filter((d) => d.kind === 'audioinput');
         if (mics.length === 0) {
+          // Do NOT mask NotReadableError / AbortError / busy mic behind a fake NO_MICROPHONE_FOUND
+          if (isBusyError(lastErr)) throw new Error('MIC_BUSY_OR_UNREADABLE');
+          if (isPermissionError(lastErr)) throw new Error('MIC_PERMISSION_DENIED');
           throw new Error('NO_MICROPHONE_FOUND');
         }
         for (const mic of mics) {
@@ -869,7 +954,12 @@ class TinyAsrRuntime implements SttProvider {
           }
         }
       } catch (enumErr) {
-        if (enumErr instanceof Error && enumErr.message === 'NO_MICROPHONE_FOUND') {
+        if (
+          enumErr instanceof Error &&
+          (enumErr.message === 'NO_MICROPHONE_FOUND' ||
+            enumErr.message === 'MIC_BUSY_OR_UNREADABLE' ||
+            enumErr.message === 'MIC_PERMISSION_DENIED')
+        ) {
           throw enumErr;
         }
         if (isPermissionError(enumErr)) throw new Error('MIC_PERMISSION_DENIED');
@@ -880,6 +970,9 @@ class TinyAsrRuntime implements SttProvider {
     if (!stream) {
       const name = lastErr instanceof Error ? lastErr.name : '';
       const rawMsg = lastErr instanceof Error ? lastErr.message : String(lastErr ?? '');
+      if (isBusyError(lastErr)) {
+        throw new Error('MIC_BUSY_OR_UNREADABLE');
+      }
       if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         throw new Error('NO_MICROPHONE_FOUND');
       }
@@ -941,6 +1034,27 @@ class TinyAsrRuntime implements SttProvider {
   }
 
   private teardownAudio(): void {
+    if (this.nativeMicActive) {
+      this.nativeMicActive = false;
+      const tauri = getTauriGlobal();
+      void tauri?.core?.invoke?.('stop_native_mic').catch(() => undefined);
+    }
+    if (this.nativeUnlistenPcm) {
+      try {
+        this.nativeUnlistenPcm();
+      } catch {
+        // ignore
+      }
+      this.nativeUnlistenPcm = null;
+    }
+    if (this.nativeUnlistenErr) {
+      try {
+        this.nativeUnlistenErr();
+      } catch {
+        // ignore
+      }
+      this.nativeUnlistenErr = null;
+    }
     if (this.workletNode) {
       try {
         this.workletNode.disconnect();
@@ -1041,6 +1155,18 @@ class TinyAsrRuntime implements SttProvider {
             isFa
               ? 'دسترسی میکروفون داده نشده. از تنظیمات دستگاه اجازه میکروفون را برای VoidCat روشن کن.'
               : 'Microphone permission denied. Enable microphone access for VoidCat in device settings.'
+          );
+        } else if (msg === 'INSECURE_CONTEXT') {
+          opts.onError(
+            isFa
+              ? 'دسترسی به میکروفون فقط روی HTTPS یا localhost یا نسخهٔ نصب‌شده فعال است.'
+              : 'Microphone access requires HTTPS, localhost, or the installed desktop/mobile app.'
+          );
+        } else if (msg === 'MIC_BUSY_OR_UNREADABLE') {
+          opts.onError(
+            isFa
+              ? 'میکروفون توسط برنامهٔ دیگری درگیر است یا قابل خواندن نبود. برنامهٔ دیگر را ببند و دوباره بزن.'
+              : 'The microphone is busy or unreadable (possibly used by another app). Close it and try again.'
           );
         } else if (msg === 'NO_MICROPHONE_FOUND') {
           opts.onError(

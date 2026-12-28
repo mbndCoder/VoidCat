@@ -6222,6 +6222,119 @@ test('v1.0.2 fixes: Linux WebKitGTK mic permission, BYOK Gemini audio fallback, 
   }
 });
 
+test('v1.0.3 fixes: native cpal desktop mic, Eisenhower boot sorting, Ebbinghaus spaced review, memory reminder OS notifications, and Tauri notification bridge', async () => {
+  const {
+    sortTasksByEisenhowerBattery,
+    parseSpacedReviewLine,
+    computeNextEbbinghausReview,
+    getDueEbbinghausReviews,
+    listScheduledMemoryReminders,
+    pruneExpiredMemoryReminders,
+    formatMemoryLineForDisplay,
+    stripInternalMemoryTags,
+  } = await import('./logic');
+
+  // 1. Eisenhower × Battery sorting promotes CRITICAL even when returned after a NORMAL chore
+  const mkTask = (id: string, priority: 'CRITICAL' | 'NORMAL', category: 'urgent_survival' | 'growth_skill' | 'mechanical_body', createdAt: number) => ({
+    id,
+    sessionId: 's1',
+    parentTaskId: null,
+    chunkOrder: null,
+    title: id,
+    normalizedKey: id,
+    priority,
+    category,
+    status: 'hidden_queue' as const,
+    estimatedMinutes: 15,
+    actualDeepWorkMinutes: 0,
+    startedAt: null,
+    shownOnScreenAt: null,
+    completedAt: null,
+    isSuspectFakeSwipe: false,
+    isExtrovertTask: false,
+    copyablePayload: null,
+    projectId: null,
+    deferralUntil: null,
+    createdAt,
+  });
+  const sortedHigh = sortTasksByEisenhowerBattery(
+    [mkTask('water', 'NORMAL', 'mechanical_body', 1), mkTask('study', 'NORMAL', 'growth_skill', 2), mkTask('rent', 'CRITICAL', 'urgent_survival', 3)],
+    85
+  );
+  assert.deepEqual(sortedHigh.map((t) => t.id), ['rent', 'study', 'water']);
+  const sortedLow = sortTasksByEisenhowerBattery(
+    [mkTask('study', 'NORMAL', 'growth_skill', 1), mkTask('dishes', 'NORMAL', 'mechanical_body', 2)],
+    15
+  );
+  assert.deepEqual(sortedLow.map((t) => t.id), ['dishes', 'study']);
+
+  // 2. Ebbinghaus spaced review curve (1 -> 3 -> 7 -> 14 -> 30 -> graduated; lapse resets to s=0, +1d)
+  const parsedRev = parseSpacedReviewLine('[REVIEW:2026-12-28|s=1] Verb conjugation');
+  assert.deepEqual(parsedRev, {
+    isoDate: '2026-12-28',
+    stage: 1,
+    topic: 'Verb conjugation',
+    rawLine: '[REVIEW:2026-12-28|s=1] Verb conjugation',
+  });
+  assert.deepEqual(computeNextEbbinghausReview('Verb conjugation', 1, '2026-12-29', true), {
+    graduated: false,
+    nextIsoDate: '2027-01-05',
+    nextStage: 2,
+    line: '[REVIEW:2027-01-05|s=2] Verb conjugation',
+  });
+  assert.deepEqual(computeNextEbbinghausReview('Verb conjugation', 3, '2026-12-29', false), {
+    graduated: false,
+    nextIsoDate: '2026-12-30',
+    nextStage: 0,
+    line: '[REVIEW:2026-12-30|s=0] Verb conjugation',
+  });
+  assert.equal(computeNextEbbinghausReview('Verb conjugation', 4, '2026-12-29', true).graduated, true);
+
+  const memText = [
+    '[REMIND:2026-12-20] Old expired errand',
+    '[REVIEW:2026-12-27|s=0] Spaced item overdue',
+    '[REVIEW:2026-12-29|s=2] Spaced item due today',
+    '[REMIND:2030-05-10T14:30] Dentist checkup',
+  ].join('\n');
+  const pruned = pruneExpiredMemoryReminders(memText, [], '2026-12-29');
+  assert.equal(pruned.removedCount, 1);
+  assert.ok(pruned.prunedText.includes('Spaced item overdue'), 'overdue Ebbinghaus review must not be pruned');
+  const due = getDueEbbinghausReviews(pruned.prunedText, '2026-12-29');
+  assert.deepEqual(due.map((r) => r.topic), ['Spaced item overdue', 'Spaced item due today']);
+  assert.equal(stripInternalMemoryTags('Hi [REVIEW:2026-12-30|s=0] test'), 'Hi test');
+  assert.equal(formatMemoryLineForDisplay('[REVIEW:2026-12-29|s=2] SQL joins', 'en').text, 'SQL joins');
+
+  // 3. Future [REMIND:...] and [REVIEW:...] convert into exact OS reminder entries
+  const scheduled = listScheduledMemoryReminders(
+    '[REMIND:2030-05-10T14:30] Dentist\n[REVIEW:2030-05-12|s=0] Calculus\n[REMIND:2020-01-01] Past',
+    new Date(2026, 11, 29, 2, 0).getTime()
+  );
+  assert.equal(scheduled.length, 2);
+  assert.ok(scheduled.every((r) => r.id.startsWith('mem-remind-')));
+  assert.equal(scheduled[0].body, 'Dentist');
+  assert.equal(scheduled[1].kind, 'review');
+
+  // 4. Native cpal desktop mic + Tauri notification bridge + accurate error codes
+  const cargoToml = fs.readFileSync(path.resolve('src-tauri/Cargo.toml'), 'utf8');
+  assert.ok(cargoToml.includes('cpal = "0.15"'));
+  const libRs = fs.readFileSync(path.resolve('src-tauri/src/lib.rs'), 'utf8');
+  assert.ok(libRs.includes('start_native_mic') && libRs.includes('stop_native_mic'));
+  assert.ok(libRs.includes('register_uri_scheme_as_secure("tauri")'));
+  const tinyAsrSrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
+  assert.ok(tinyAsrSrc.includes('openNativeTauriMic'));
+  assert.ok(tinyAsrSrc.includes('INSECURE_CONTEXT'));
+  assert.ok(tinyAsrSrc.includes('MIC_BUSY_OR_UNREADABLE'));
+  const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
+  assert.ok(bridgeSrc.includes('plugin:notification|notify'));
+  assert.ok(bridgeSrc.includes('syncMemoryReminders'));
+  const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.ok(promptSrc.includes('due_spaced_reviews_today'));
+  assert.ok(promptSrc.includes('Ebbinghaus spaced review'));
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok(storeSrc.includes('sortTasksByEisenhowerBattery'));
+  assert.ok(storeSrc.includes('syncMemoryRemindersToPlatform'));
+});
+
 
 
 

@@ -13,6 +13,7 @@ import {
   buildSystemTemporalGrounding,
   countRecentLowWorkDays,
   getDueAndUpcomingReminders,
+  getDueEbbinghausReviews,
   getScopedMemoryEntries,
   hasArabicOrPersianScript,
 } from './logic';
@@ -418,6 +419,10 @@ export function buildMasterSystemPrompt(
     ctx.compactedMemory.coreMemoryText,
     temporal.gregorian_iso
   );
+  const dueReviewsToday = getDueEbbinghausReviews(
+    ctx.compactedMemory.coreMemoryText,
+    temporal.gregorian_iso
+  );
   const needsNotificationsBlock =
     !mode ||
     mode === 'cat_dispatch' ||
@@ -533,6 +538,9 @@ export function buildMasterSystemPrompt(
       : null,
     reminderDigest.upcoming48h.length > 0
       ? `- upcoming_reminders_48h: ${JSON.stringify(reminderDigest.upcoming48h)}`
+      : null,
+    dueReviewsToday.length > 0
+      ? `- due_spaced_reviews_today (Ebbinghaus curve): ${JSON.stringify(dueReviewsToday.map((r) => ({ topic: r.topic, stage: r.stage, overdueDays: r.overdueDays, rawLine: r.rawLine })))}`
       : null,
   ]
     .filter(Boolean)
@@ -670,7 +678,9 @@ COMPREHENSION, POLARITY & IDIOM CHECK (silent, before every reply or mutation):
 STRICT SELECTIVE MEMORY & SELF-CLEANING DATED REMINDERS (core_memory_update):
 - Check \`<user_truth>\` before writing: update existing slots (name, conditions, tone, schedule, goals) instead of duplicating; keep entries in \`core_memory_update\` rather than mirroring into \`memory_updates\`.
 - Save only literal, durable facts: user's name / preferred address, study/work focus, enduring health/disability/neurodivergence/accessibility context, communication/tone preferences, core goals, active projects, hard constraints, **explicitly confirmed** sleep rhythm, recurring patterns, and explicit remember-requests.
-- Format dated reminders internally as \`[REMIND:YYYY-MM-DD] concise text\` (or \`[REMIND:YYYY-MM-DDTHH:mm] concise text\`); append \`[KEEP]\` only if permanently relevant past that date. NEVER include raw [REMIND:...] or [KEEP] tags inside \`system_dialogue\`.
+- Format dated reminders internally as \`[REMIND:YYYY-MM-DD] concise text\` (or \`[REMIND:YYYY-MM-DDTHH:mm] concise text\`); append \`[KEEP]\` only if permanently relevant past that date.
+- For knowledge, study items, or skills the user explicitly wants to retain long-term (Ebbinghaus spaced review curve: 1d -> 3d -> 7d -> 14d -> 30d), store \`[REVIEW:YYYY-MM-DD|s=0] concise topic\` (next date from \`live_local_clock\`). When \`due_spaced_reviews_today\` lists an item, offer one brief recall check; on recall advance \`s\` and remove the old \`rawLine\`, or on lapse reset \`s=0\` to \`+1\` day.
+- NEVER include raw [REMIND:...], [REVIEW:...], or [KEEP] tags inside \`system_dialogue\`.
 - Keep jokes, roleplay, absurd/metaphorical claims, passing moods, minor errands, and routine completed tasks out of memory. Prune obsolete AI-stored items via \`core_memory_update.remove\` without touching user manual lines.
 </memory_rules>
 

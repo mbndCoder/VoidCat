@@ -47,6 +47,7 @@ import {
   isMetaPlaceholderTaskTitle,
   isSameLocalCalendarDayOrWithin24h,
   isZombieTimer,
+  listScheduledMemoryReminders,
   mergeConstellationEchoLines,
   normalizeTaskKey,
   parseBrainDumpToDrafts,
@@ -80,6 +81,7 @@ import {
   shouldRunBrainDumpAuditPass,
   shouldTriggerEmergencyFreezeCheck,
   shouldTriggerQuickSwipeNudge,
+  sortTasksByEisenhowerBattery,
   stripInternalMemoryTags,
   supplementMissingBrainDumpTasks,
   syncDurableEntriesToCoreMemory,
@@ -824,6 +826,21 @@ function applyMemoryUpdatesToMemory(
   };
 }
 
+function syncMemoryRemindersToPlatform(
+  coreMemoryText: string | undefined,
+  nowMs: number = Date.now()
+): void {
+  const scheduled = listScheduledMemoryReminders(coreMemoryText, nowMs);
+  void platformBridge.syncMemoryReminders?.(
+    scheduled.map((r) => ({
+      id: r.id,
+      triggerAtMs: r.triggerAtMs,
+      title: 'VoidCat',
+      body: r.body,
+    }))
+  );
+}
+
 function applyAndPruneCoreMemory(
   existingText: string | undefined,
   updateOp: Parameters<typeof applyCoreMemoryUpdateText>[1],
@@ -833,7 +850,9 @@ function applyAndPruneCoreMemory(
 ): string {
   const merged = applyCoreMemoryUpdateText(existingText, updateOp, manualLines);
   const todayIso = buildSystemTemporalGrounding(nowMs, uiLanguage).gregorian_iso;
-  return pruneExpiredMemoryReminders(merged, manualLines, todayIso).prunedText;
+  const pruned = pruneExpiredMemoryReminders(merged, manualLines, todayIso).prunedText;
+  syncMemoryRemindersToPlatform(pruned, nowMs);
+  return pruned;
 }
 
 async function buildCurrentPromptContext(
@@ -1452,6 +1471,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
         // Promote any scheduled/deferred tasks whose reminder timestamp has already arrived
         await get().checkDueScheduledTasks();
+        syncMemoryRemindersToPlatform(hydratedMemory.coreMemoryText, now);
 
         await platformBridge.syncWidgetState(
           nextStation === 'hibernation'
@@ -2831,7 +2851,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
             t.sessionId === session.id &&
             (t.status === 'hidden_queue' || t.status === 'active')
         );
-        const combined = [...existingSessionTasks, ...enrichedTasks];
+        // Enforce hidden Eisenhower × Battery ordering on every brain dump so CRITICAL/high-impact
+        // items always surface first even if the LLM returned them further down hidden_queue.
+        const sortedNewTasks = sortTasksByEisenhowerBattery(enrichedTasks, battery).map((t) => ({
+          ...t,
+          status: 'hidden_queue' as const,
+          shownOnScreenAt: null,
+        }));
+        const combined = [...existingSessionTasks, ...sortedNewTasks];
 
         let hasActive = false;
         const normalizedCombined = combined.map((t) => {
@@ -7668,6 +7695,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
           );
 
           if (created.length > 0 && canCreateTasks) {
+            const orderedCreated = sortTasksByEisenhowerBattery(created, battery).map((t, i) => ({
+              ...t,
+              status: (i === 0 ? 'active' : 'hidden_queue') as TaskItem['status'],
+              shownOnScreenAt: i === 0 ? now : null,
+            }));
+            created.splice(0, created.length, ...orderedCreated);
             if (!nextSession && sessionId) {
               const createdSession: DailySession = {
                 id: sessionId,
@@ -8701,6 +8734,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const now = Date.now();
         const reconciled = reconcileMemoryAfterManualEdit(prev, clean, now);
         await db.compactedMemory.put(reconciled);
+        syncMemoryRemindersToPlatform(reconciled.coreMemoryText, now);
         if (!clean) {
           await Promise.all([db.coreGoals.clear(), db.dailyAutopsyLogs.clear()]);
           set({

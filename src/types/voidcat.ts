@@ -302,6 +302,9 @@ export interface PlatformBridge {
     body: string
   ): Promise<void>;
   cancelTaskReminder?(taskId: string): void;
+  syncMemoryReminders?(
+    reminders: Array<{ id: string; triggerAtMs: number; title: string; body: string }>
+  ): Promise<void>;
   notifyBreakEnded(title: string, body: string, opts?: { skipInAppChime?: boolean }): Promise<void>;
   notifyPomodoroEnded?(title: string, body: string, opts?: { skipInAppChime?: boolean }): Promise<void>;
   notifyTaskOverrun?(title: string, body: string): Promise<void>;

@@ -416,6 +416,21 @@ export function getCurrentNotificationPermission(): VoidNotificationPermissionSt
  * so mobile and desktop browsers preserve transient user activation and show the native
  * OS/browser permission prompt.
  */
+function getTauriNotifInvoker():
+  | (<T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>)
+  | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    __TAURI__?: {
+      core?: { invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+    };
+    __TAURI_INTERNALS__?: {
+      invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+    };
+  };
+  return w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke ?? null;
+}
+
 export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotificationPermissionState> {
   if (typeof window === 'undefined') return 'unsupported';
 
@@ -428,6 +443,20 @@ export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotif
       if (perm?.display === 'granted') return 'granted';
       if (perm?.display === 'denied') return 'denied';
       if (perm?.display) return 'default';
+    } catch {
+      // fall through to Web Notification API
+    }
+  }
+
+  // Prefer native Tauri notification plugin on Linux/Windows/macOS desktop
+  const tauriInvoke = getTauriNotifInvoker();
+  if (tauriInvoke && isTauriDesktop()) {
+    try {
+      const granted = await tauriInvoke<boolean>('plugin:notification|is_permission_granted');
+      if (granted) return 'granted';
+      const perm = await tauriInvoke<string>('plugin:notification|request_permission');
+      if (perm === 'granted') return 'granted';
+      if (perm === 'denied') return 'denied';
     } catch {
       // fall through to Web Notification API
     }
@@ -525,6 +554,28 @@ async function dispatchGentleNotification(
       }
     } catch {
       // fall through to Web Notification API
+    }
+  }
+
+  // Native Tauri desktop notification plugin (Linux notify-rust, Windows toast, macOS UserNotifications)
+  if (!osDelivered && isTauriDesktop()) {
+    const tauriInvoke = getTauriNotifInvoker();
+    if (tauriInvoke) {
+      try {
+        let granted = await tauriInvoke<boolean>('plugin:notification|is_permission_granted');
+        if (!granted) {
+          const perm = await tauriInvoke<string>('plugin:notification|request_permission');
+          granted = perm === 'granted';
+        }
+        if (granted) {
+          await tauriInvoke('plugin:notification|notify', {
+            options: { title, body },
+          });
+          osDelivered = true;
+        }
+      } catch {
+        // fall through to Web Notification API
+      }
     }
   }
 
@@ -1044,6 +1095,21 @@ class DefaultWebPlatformBridge implements PlatformBridge {
           notifications: [{ id: stableTaskNotifId(taskId) }],
         }).catch(() => undefined);
       }
+    }
+  }
+
+  async syncMemoryReminders(
+    reminders: Array<{ id: string; triggerAtMs: number; title: string; body: string }>
+  ): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const activeIds = new Set(reminders.map((r) => r.id));
+    for (const existing of readStoredTaskReminders()) {
+      if (existing.taskId.startsWith('mem-remind-') && !activeIds.has(existing.taskId)) {
+        this.cancelTaskReminder(existing.taskId);
+      }
+    }
+    for (const rem of reminders) {
+      await this.scheduleTaskReminder(rem.id, rem.triggerAtMs, rem.title, rem.body);
     }
   }
 
