@@ -54,14 +54,7 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
     if (settings.localSttDownloaded !== hasActive && st.supported) {
       void updateSettings({
         localSttDownloaded: hasActive,
-        ...(hasActive
-          ? {}
-          : {
-              sttEngine:
-                settings.sttEngine === 'decoupled_tinyasr_silero_vad'
-                  ? 'web_speech_patched'
-                  : settings.sttEngine,
-            }),
+        sttEngine: 'decoupled_tinyasr_silero_vad',
       });
     }
   };
@@ -107,8 +100,6 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
   const activeSpec = getTinyAsrModelByFile(selectedPack) ?? recommended;
   const isSelectedInstalled =
     cacheStatus.runtimeReady && cacheStatus.installedModels.includes(activeSpec.file);
-  const isTinyAsrActive =
-    settings.sttEngine === 'decoupled_tinyasr_silero_vad' && isSelectedInstalled;
   const downloadMb = cacheStatus.runtimeReady
     ? activeSpec.mb
     : Number((activeSpec.mb + TINYASR_RUNTIME_OVERHEAD_MB).toFixed(1));
@@ -157,26 +148,11 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
         await updateSettings({
           localSttModelPack: nextModel,
           localSttDownloaded: Boolean(nextModel),
-          sttEngine: nextModel ? settings.sttEngine : 'web_speech_patched',
+          sttEngine: 'decoupled_tinyasr_silero_vad',
         });
       }
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleSelectEngine = (useOffline: boolean) => {
-    setErrorMsg(null);
-    if (!useOffline) {
-      void updateSettings({ sttEngine: 'web_speech_patched' });
-      return;
-    }
-    if (isSelectedInstalled) {
-      void updateSettings({
-        sttEngine: 'decoupled_tinyasr_silero_vad',
-        localSttModelPack: activeSpec.file,
-        localSttDownloaded: true,
-      });
     }
   };
 
@@ -196,35 +172,6 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
         <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
           {translate(lang, 'settings.tinyasrDesc')}
         </p>
-      </div>
-
-      {/* Equal-height matte engine segmented control matching VoidCat Timer Mode cards */}
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          data-testid="stt-engine-web"
-          onClick={() => handleSelectEngine(false)}
-          className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs flex items-center justify-center transition-colors ${
-            !isTinyAsrActive
-              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium'
-              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
-          }`}
-        >
-          {translate(lang, 'settings.sttWeb')}
-        </button>
-        <button
-          type="button"
-          data-testid="stt-engine-tinyasr"
-          disabled={!isSelectedInstalled}
-          onClick={() => handleSelectEngine(true)}
-          className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs flex items-center justify-center transition-colors disabled:opacity-45 ${
-            isTinyAsrActive
-              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/12 text-[var(--vc-text)] font-medium'
-              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
-          }`}
-        >
-          {translate(lang, 'settings.tinyasrOfflineMode')}
-        </button>
       </div>
 
       {!cacheStatus.supported ? (

@@ -110,7 +110,7 @@ export function createDefaultSettings(): AppSettings {
     baseUrl: '',
     apiKey: '',
     customModelId: '',
-    sttEngine: 'web_speech_patched',
+    sttEngine: 'decoupled_tinyasr_silero_vad',
     localSttModelPack: null,
     localSttDownloaded: false,
     theme: 'auto',

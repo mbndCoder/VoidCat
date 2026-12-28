@@ -14,7 +14,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-101%2F101%20passing-18181b?style=flat-square" alt="Tests: 101/101 Passing" />
+  <img src="https://img.shields.io/badge/tests-102%2F102%20passing-18181b?style=flat-square" alt="Tests: 102/102 Passing" />
 </p>
 
 <p>
@@ -170,16 +170,16 @@ VoidCat looks deceptively minimal on the surface because the complexity lives un
 | **My Sky (Zero Numbers)** | Each closed day becomes a calm star on a scrollable night horizon (`1,200+` stars with viewport culling). No scores, no streaks, no red gaps. | Shows continuity without punishing a missed day. |
 | **Unified Living Memory** | Stores enduring name, constraints, goals, and `[REMIND:YYYY-MM-DDTHH:mm]` reminders. User manual lines are locked read-only; jokes are filtered out. | Stops the assistant from forgetting your context or fabricating absurd traits. |
 | **Deadlock-Free Offline Mode + Ghost Sync** | Direct manual queue, shredder, add, critical defer, and urge pause with zero network dependency. Syncs a quiet summary when AI returns. | Bad internet or missing keys never trap you mid-day. |
-| **Optional `tinyasr` Offline Speech & Native Android STT** | On Android, uses Google's native speech dialog (`popup: true`) for reliable error reporting on HyperOS/MIUI/VPN; optional one-time quantized `tinyasr` v10 WASM packs (`~30–38 MiB`) cover all 13 UI languages inside Settings. | Reliable on-device dictation without swallowed errors or audio uploads. |
+| **Optional `tinyasr` Offline Speech (All Platforms)** | In-app voice input uses only the optional one-time quantized `tinyasr` v10 WASM pack (`~30–38 MiB`, all 13 languages) with CacheStorage + IndexedDB persistence across Web, Linux, Windows, macOS, Android, and iOS. For online dictation, use your OS or mobile keyboard directly. | Zero cloud audio uploads, zero broken browser speech hacks, works offline everywhere. |
 | **Live Multi-Calendar Clock** | Reads exact device clock, timezone, and weekday across Gregorian, Shamsi (Solar Hijri), and Qamari (Lunar Hijri) when relevant. | Makes "push to Thursday 5pm" or "in 3 days at 17:00" mathematically exact. |
 | **Three-Strike Mirror & Minimalist Trap** | Detects cards skipped/deferred 3+ times or tiny low-stakes tasks shielding a stalled `CRITICAL` item, then names the friction directly without mockery. | Exposes chronic procrastination patterns hidden inside "busy" days. |
 | **20-Day Stagnant Project Review & Analysis-Loop Signal** | Flags projects untouched for 20+ days (keep, archive, or delete) and spots 5+ chat turns with zero verified work during ordinary avoidance. | Clears dead commitments and breaks endless talking-instead-of-starting loops. |
-| **Return Gate, Emergency Freeze & Copyable Payload** | Closes leftover sessions cleanly (including aborted empty wakes), supports crisis/external emergency freezes with repeat checks, and attaches optional `copyable_payload` text inside cards. | Real-world interruptions never leave broken states or red backlog guilt. |
+| **Adaptive Return Gate, Emergency Freeze & Copyable Payload** | Skips friction on short same-day breaks (`<3h`); shows exact elapsed time (`days/hours/minutes`), real verified work summary, star preview, and active `dayCutoffHour` when `>=3h`; auto-rolls over cleanly past your circadian cutoff; supports emergency freezes and optional `copyable_payload` text. | Real-world interruptions never leave broken states, static "over 2 hours" labels, or fake stars. |
 | **Critical Pre-Reminders, Multi-Tab Sync & Persistence** | Schedules `15`-minute advance reminders on long-horizon `CRITICAL` deferrals, syncs open tabs via `BroadcastChannel`, and requests `navigator.storage.persist()` with a local-only `AppErrorBoundary`. | Protects deadlines and prevents lost progress across tabs or phone restarts. |
 | **Confirmation Safety Gates** | AI can never mark a task Done. Unsolicited `void_active`, `delete_queued`, `clear_non_critical_queue`, or `defer_active` calls convert to one-tap confirmation cards (with date/time shown). | Defense-in-depth in code so a lighter model never silently wipes your work when you report pain. |
 | **Hidden Eisenhower × 80/20 & Parked Critical** | Silently scores tasks by energy and impact, and safely parks `CRITICAL` items across nights instead of letting them vanish. | Keeps priority logic out of your face while protecting urgent commitments. |
 | **Zombie Timer (`>180m`) & Return Recalibration (`35m+`)** | Flags timers left running past 3 hours to ask real worked minutes; offers a calm energy check and 2-minute bridge step after extended leisure. | Keeps logged effort honest without penalizing real life interruptions. |
-| **Custom Style Firewall, Localized Digits & Voice Polish** | Adjusts Void's linguistic tone without weakening honesty/safety; normalizes Persian/Arabic/Latin digits; deduplicates Android STT chunks with silence-gated RMS waveforms; includes a one-tap free API key guide link in Settings. | Smooth everyday ergonomics across languages, devices, and accents. |
+| **Custom Style Firewall, Localized Digits & Full App Control** | Adjusts Void's tone without weakening honesty; normalizes Persian/Arabic/Latin digits; executes explicit consent-bound `app_actions` (battery, theme, language, font scale, timer mode, cutoff hour, sound, stealth, offline, views); includes a one-tap free API key guide link in Settings. | Smooth everyday ergonomics across languages, devices, and user preferences. |
 | **Readable Text Scale, 2-Step Lock & Biometrics** | Offers `Normal / Large / XL` app text scale, two-step confirmed local passcode (no forgot-password backdoor), and native fingerprint/face unlock on supported devices. | Accessible reading on small phones and safer local privacy without accounts. |
 | **Live Background Timer, Instant Alerts & True Fullscreen** | Android runs a native chronometer foreground service (`VoidCatTimerService`, honey-amber `#E59A46`) that keeps ticking live even when WebView is backgrounded, delivers immediate heads-up alerts (`voidcat_reminders_v2`, full-color expanded `largeIcon`) plus silent overrun nudges (`voidcat_soft_nudges`), supports hours+minutes standby intervals, and keeps the **entire app** fullscreen in Stealth Focus Mode. | Accurate background focus tracking, reliable reminders across all 13 locales, and distraction-free full-screen execution. |
 | **Chat-Aware Next Step, 24h Smart Rollover & Unified Stars** | Asking Void for the next task reads real user chat turns only (ignoring prior `next_task` prompts and tracking `already_suggested_do_not_repeat`) plus honesty telemetry (`verified` vs `rapid_unverified`, 5-minute grace window on `≥7m` tasks). Sessions roll over adaptively across **all 24 hours** using circular mean math (handling early sleepers, night owls, and shift workers alike, plus a custom matte 24h manual picker). Both manual End Day and auto rollover plot stars **strictly** for verified work. | Prevents fake praise, never repeats the last suggestion, respects every sleep rhythm across 24h, and keeps the sky honest. |
@@ -441,9 +441,9 @@ Yes. Automated tests verify deterministic layout, browser-safe DOM height cappin
 ### Security & Engineering Highlights
 - **SSRF-hardened proxy (`server.ts`):** blocks private LAN IPs, cloud metadata endpoints, embedded URL credentials, and DNS-alias wildcards while permitting DNS-resolved TUN fake-IP VPN routes. Sets `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api`, forces non-HTML/SVG responses on `/api/ai/proxy`, and redacts leaked secrets from errors.
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
-- **Voice input honesty:** Android uses Google's native speech dialog (`popup: true`) for reliable error reporting; desktop browsers without a built-in cloud key (Firefox, open-source Chromium, Linux WebKitGTK, or restricted networks) should enable the optional one-time offline `tinyasr` pack in Settings.
+- **Voice input honesty:** In-app voice uses **offline-only `tinyasr` WASM** across Web, Linux, Windows, macOS, Android, and iOS (tapping the mic before downloading jumps straight to Settings > Voice Pack). Online voice is cleanly left to your device or mobile keyboard.
 - **Bundle efficiency:** Main app JS bundle is `~514 kB` (`~138 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `101/101` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
+- **Quality gate:** `tsc --noEmit` (0 errors), `102/102` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---
 
@@ -466,7 +466,7 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 
 ```bash
 npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 101 unit & regression tests
+./node_modules/.bin/tsx --test src/core/logic.test.ts   # 102 unit & regression tests
 npm run build                                     # Production Vite + PWA build
 ```
 
@@ -509,7 +509,7 @@ Pre-built binaries are published on the **[GitHub Releases page](https://github.
 ## Roadmap
 
 - **PWA (ready):** Installable web app with offline cache and Cloudflare Workers Static Assets (`wrangler.jsonc`, `public/_headers`).
-- **Android (`Capacitor 9`):** Automated single universal signed release APK (`VoidCat-android-universal-release.apk`) with live background timer service, native speech recognition, biometric unlock, and immersive Stealth fullscreen.
+- **Android (`Capacitor 9`):** Automated single universal signed release APK (`VoidCat-android-universal-release.apk`) with live background timer service, offline `tinyasr` voice pack, biometric unlock, and immersive Stealth fullscreen.
 - **Desktop (`Tauri 2.0`):** Automated builds for Linux (`x86_64` & `arm64`: `.AppImage`, `.deb`, `.rpm`), Windows (`x64` & `arm64`: `.msi`, NSIS `.exe`), and macOS (`arm64` & `x64`: `.dmg`, **unsigned / not notarized**).
 - **iOS (`Capacitor 9`):** Automated **unsigned** sideloadable `.ipa` (`VoidCat-ios-unsigned.ipa`).
 - **Eitaa / Telegram Mini App:** Lightweight WebApp packaging planned next.

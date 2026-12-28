@@ -13,6 +13,8 @@ import {
 } from './tinyAsrModels';
 
 const CACHE_NAME = 'voidcat-tinyasr-v1';
+const IDB_DB_NAME = 'voidcat-tinyasr-store-v1';
+const IDB_STORE_NAME = 'assets';
 
 export interface TinyAsrProgress {
   loadedBytes: number;
@@ -38,12 +40,27 @@ type TinyAsrEvent =
   | { type: 'replace'; words: TinyAsrWord[] }
   | { type: 'partial'; open: TinyAsrWord[]; tail: TinyAsrWord[] };
 
+interface StoredAssetRecord {
+  key: string;
+  bytes: ArrayBuffer;
+  contentType: string;
+  byteLength: number;
+}
+
+function hasCacheStorage(): boolean {
+  return typeof caches !== 'undefined';
+}
+
+function hasIndexedDb(): boolean {
+  return typeof indexedDB !== 'undefined';
+}
+
 export function isTinyAsrSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
     typeof WebAssembly !== 'undefined' &&
     typeof Worker !== 'undefined' &&
-    typeof caches !== 'undefined' &&
+    (hasCacheStorage() || hasIndexedDb()) &&
     typeof DecompressionStream !== 'undefined' &&
     typeof navigator !== 'undefined' &&
     Boolean(navigator.mediaDevices?.getUserMedia)
@@ -52,6 +69,101 @@ export function isTinyAsrSupported(): boolean {
 
 function keyFor(assetName: string): string {
   return `https://voidcat-local-cache.invalid/tinyasr/${assetName}`;
+}
+
+function openTinyAsrIdb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+        db.createObjectStore(IDB_STORE_NAME, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IDB_OPEN_FAILED'));
+  });
+}
+
+async function idbPutAsset(assetName: string, copy: ArrayBuffer, contentType: string): Promise<void> {
+  const db = await openTinyAsrIdb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      tx.objectStore(IDB_STORE_NAME).put({
+        key: assetName,
+        bytes: copy,
+        contentType,
+        byteLength: copy.byteLength,
+      } satisfies StoredAssetRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IDB_PUT_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function idbGetAsset(assetName: string): Promise<ArrayBuffer | null> {
+  const db = await openTinyAsrIdb();
+  try {
+    return await new Promise<ArrayBuffer | null>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const req = tx.objectStore(IDB_STORE_NAME).get(assetName);
+      req.onsuccess = () => {
+        const rec = req.result as StoredAssetRecord | undefined;
+        resolve(rec?.bytes ?? null);
+      };
+      req.onerror = () => reject(req.error ?? new Error('IDB_GET_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function idbDeleteAsset(assetName: string): Promise<void> {
+  const db = await openTinyAsrIdb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      tx.objectStore(IDB_STORE_NAME).delete(assetName);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IDB_DEL_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function idbClearAllAssets(): Promise<void> {
+  const db = await openTinyAsrIdb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      tx.objectStore(IDB_STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('IDB_CLEAR_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function idbListAssetMeta(): Promise<Array<{ name: string; byteLength: number }>> {
+  const db = await openTinyAsrIdb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const req = tx.objectStore(IDB_STORE_NAME).getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredAssetRecord[] | undefined) ?? [];
+        resolve(rows.map((r) => ({ name: r.key, byteLength: r.byteLength ?? r.bytes?.byteLength ?? 0 })));
+      };
+      req.onerror = () => reject(req.error ?? new Error('IDB_LIST_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 async function gunzipIfNeeded(buf: ArrayBuffer): Promise<ArrayBuffer> {
@@ -108,31 +220,73 @@ async function fetchAssetWithProgress(
   throw lastErr ?? new Error('Download failed');
 }
 
-async function putCachedBytes(
-  cache: Cache,
+async function writeAssetBytes(
   assetName: string,
   bytes: Uint8Array,
   contentType: string
 ): Promise<void> {
   const copy = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(copy).set(bytes);
-  await cache.put(
-    keyFor(assetName),
-    new Response(copy, {
-      headers: {
-        'Content-Type': contentType,
-        'Content-Length': String(bytes.byteLength),
-      },
-    })
-  );
+  if (hasCacheStorage()) {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.put(
+        keyFor(assetName),
+        new Response(copy.slice(0), {
+          headers: {
+            'Content-Type': contentType,
+            'Content-Length': String(bytes.byteLength),
+          },
+        })
+      );
+      return;
+    } catch {
+      // Fall through to IndexedDB on restricted schemes (tauri://, capacitor://, private mode)
+    }
+  }
+  if (hasIndexedDb()) {
+    await idbPutAsset(assetName, copy, contentType);
+    return;
+  }
+  throw new Error('TINYASR_STORAGE_UNAVAILABLE');
+}
+
+async function deleteAssetBytes(assetName: string): Promise<void> {
+  if (hasCacheStorage()) {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.delete(keyFor(assetName));
+    } catch {
+      // ignore
+    }
+  }
+  if (hasIndexedDb()) {
+    try {
+      await idbDeleteAsset(assetName);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 async function getCachedBuffer(assetName: string): Promise<ArrayBuffer | null> {
-  if (typeof caches === 'undefined') return null;
-  const cache = await caches.open(CACHE_NAME);
-  const hit = await cache.match(keyFor(assetName));
-  if (!hit) return null;
-  return hit.arrayBuffer();
+  if (hasCacheStorage()) {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const hit = await cache.match(keyFor(assetName));
+      if (hit) return await hit.arrayBuffer();
+    } catch {
+      // Fall through to IndexedDB
+    }
+  }
+  if (hasIndexedDb()) {
+    try {
+      return await idbGetAsset(assetName);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
@@ -140,35 +294,54 @@ export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
   if (!supported) {
     return { supported: false, runtimeReady: false, installedModels: [], totalBytes: 0 };
   }
-  try {
-    const cache = await caches.open(CACHE_NAME);
-    const keys = await cache.keys();
-    let hasWasm = false;
-    let hasVad = false;
-    let totalBytes = 0;
-    const installedModels: string[] = [];
+  let hasWasm = false;
+  let hasVad = false;
+  let totalBytes = 0;
+  const installedModels: string[] = [];
+  const seenNames = new Set<string>();
 
-    for (const req of keys) {
-      const name = req.url.split('/').pop() ?? '';
-      if (name === TINYASR_WASM_PLAIN || name === TINYASR_WASM_RELAXED) hasWasm = true;
-      if (name === TINYASR_VAD_FILE) hasVad = true;
-      if (name.endsWith('.tzf.gz')) {
-        installedModels.push(name.replace(/\.gz$/, ''));
-      }
-      const res = await cache.match(req);
-      const len = Number(res?.headers.get('content-length') ?? 0);
-      if (Number.isFinite(len) && len > 0) totalBytes += len;
+  const ingest = (name: string, len: number) => {
+    if (!name || seenNames.has(name)) return;
+    seenNames.add(name);
+    if (name === TINYASR_WASM_PLAIN || name === TINYASR_WASM_RELAXED) hasWasm = true;
+    if (name === TINYASR_VAD_FILE) hasVad = true;
+    if (name.endsWith('.tzf.gz')) {
+      installedModels.push(name.replace(/\.gz$/, ''));
     }
+    if (Number.isFinite(len) && len > 0) totalBytes += len;
+  };
 
-    return {
-      supported: true,
-      runtimeReady: hasWasm && hasVad,
-      installedModels: Array.from(new Set(installedModels)),
-      totalBytes,
-    };
-  } catch {
-    return { supported: true, runtimeReady: false, installedModels: [], totalBytes: 0 };
+  if (hasCacheStorage()) {
+    try {
+      const cache = await caches.open(CACHE_NAME);
+      const keys = await cache.keys();
+      for (const req of keys) {
+        const name = req.url.split('/').pop() ?? '';
+        const res = await cache.match(req);
+        const len = Number(res?.headers.get('content-length') ?? 0);
+        ingest(name, len);
+      }
+    } catch {
+      // Fallback to IndexedDB listing below
+    }
   }
+  if (hasIndexedDb()) {
+    try {
+      const rows = await idbListAssetMeta();
+      for (const row of rows) {
+        ingest(row.name, row.byteLength);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    supported: true,
+    runtimeReady: hasWasm && hasVad,
+    installedModels: Array.from(new Set(installedModels)),
+    totalBytes,
+  };
 }
 
 export async function downloadTinyAsrPack(
@@ -181,7 +354,6 @@ export async function downloadTinyAsrPack(
     throw new Error('TINYASR_UNSUPPORTED');
   }
 
-  const cache = await caches.open(CACHE_NAME);
   const status = await getTinyAsrCacheStatus();
   const estRuntimeBytes = status.runtimeReady ? 0 : Math.round(3.55 * 1024 * 1024);
   const estModelBytes = Math.round(expectedModelMb * 1024 * 1024);
@@ -197,7 +369,6 @@ export async function downloadTinyAsrPack(
 
   if (!status.runtimeReady) {
     report('runtime');
-    // Pick relaxed-SIMD build when browser validates it; otherwise plain SIMD/WASM
     const cachedPlain = await getCachedBuffer(TINYASR_WASM_PLAIN);
     const cachedRelaxed = await getCachedBuffer(TINYASR_WASM_RELAXED);
     if (!cachedPlain && !cachedRelaxed) {
@@ -211,7 +382,7 @@ export async function downloadTinyAsrPack(
         const copy = new ArrayBuffer(relaxed.bytes.byteLength);
         new Uint8Array(copy).set(relaxed.bytes);
         if (WebAssembly.validate(copy)) {
-          await putCachedBytes(cache, TINYASR_WASM_RELAXED, relaxed.bytes, 'application/wasm');
+          await writeAssetBytes(TINYASR_WASM_RELAXED, relaxed.bytes, 'application/wasm');
           saved = true;
         }
       } catch (err) {
@@ -223,7 +394,7 @@ export async function downloadTinyAsrPack(
           (d) => report('runtime', d),
           signal
         );
-        await putCachedBytes(cache, TINYASR_WASM_PLAIN, plain.bytes, 'application/wasm');
+        await writeAssetBytes(TINYASR_WASM_PLAIN, plain.bytes, 'application/wasm');
       }
     }
 
@@ -236,7 +407,7 @@ export async function downloadTinyAsrPack(
         (d) => report('runtime', d),
         signal
       );
-      await putCachedBytes(cache, TINYASR_VAD_FILE, vad.bytes, 'application/gzip');
+      await writeAssetBytes(TINYASR_VAD_FILE, vad.bytes, 'application/gzip');
     }
 
     if (!(await getCachedBuffer(TINYASR_PARA_FILE))) {
@@ -249,7 +420,7 @@ export async function downloadTinyAsrPack(
           (d) => report('runtime', d),
           signal
         );
-        await putCachedBytes(cache, TINYASR_PARA_FILE, para.bytes, 'application/gzip');
+        await writeAssetBytes(TINYASR_PARA_FILE, para.bytes, 'application/gzip');
       } catch (err) {
         if (signal?.aborted) throw err;
         // tinypar is optional (paragraph breaks)
@@ -264,9 +435,9 @@ export async function downloadTinyAsrPack(
     (d) => report('model', d),
     signal
   );
-  await putCachedBytes(cache, gzName, model.bytes, 'application/gzip');
+  await writeAssetBytes(gzName, model.bytes, 'application/gzip');
 
-  // Request persistent storage so mobile browsers keep the downloaded voice model across cleanups
+  // Request persistent storage so mobile browsers & WebViews retain the downloaded model
   try {
     await navigator.storage?.persist?.();
   } catch {
@@ -277,14 +448,25 @@ export async function downloadTinyAsrPack(
 }
 
 export async function deleteTinyAsrPack(modelFile: string): Promise<void> {
-  if (typeof caches === 'undefined') return;
-  const cache = await caches.open(CACHE_NAME);
   const gzName = modelFile.endsWith('.gz') ? modelFile : `${modelFile}.gz`;
-  await cache.delete(keyFor(gzName));
+  await deleteAssetBytes(gzName);
   tinyAsrRuntime.evictModel(modelFile);
   const after = await getTinyAsrCacheStatus();
   if (after.installedModels.length === 0) {
-    await caches.delete(CACHE_NAME);
+    if (hasCacheStorage()) {
+      try {
+        await caches.delete(CACHE_NAME);
+      } catch {
+        // ignore
+      }
+    }
+    if (hasIndexedDb()) {
+      try {
+        await idbClearAllAssets();
+      } catch {
+        // ignore
+      }
+    }
     tinyAsrRuntime.dispose();
   }
 }
@@ -553,9 +735,8 @@ class TinyAsrRuntime implements SttProvider {
               [`${TINYASR_GH_WEB_BASE}${TINYASR_WASM_PLAIN}`],
               () => undefined
             );
-            const cache = await caches.open(CACHE_NAME);
-            await putCachedBytes(cache, TINYASR_WASM_PLAIN, fetched.bytes, 'application/wasm');
-            await cache.delete(keyFor(TINYASR_WASM_RELAXED));
+            await writeAssetBytes(TINYASR_WASM_PLAIN, fetched.bytes, 'application/wasm');
+            await deleteAssetBytes(TINYASR_WASM_RELAXED);
             const plainCopy = new ArrayBuffer(fetched.bytes.byteLength);
             new Uint8Array(plainCopy).set(fetched.bytes);
             fallbackPlain = plainCopy;

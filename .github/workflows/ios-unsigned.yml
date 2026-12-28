@@ -37,8 +37,8 @@ jobs:
           with open(p, "rb") as f:
               data = plistlib.load(f)
           data["CFBundleDisplayName"] = "VoidCat"
-          data["NSMicrophoneUsageDescription"] = "VoidCat uses the microphone only when you tap voice input (offline tinyasr or browser speech)."
-          data["NSSpeechRecognitionUsageDescription"] = "VoidCat transcribes your voice input into text when you dictate tasks or messages."
+          data["NSMicrophoneUsageDescription"] = "VoidCat uses the microphone only when you tap voice input for offline on-device transcription (tinyasr)."
+          data.pop("NSSpeechRecognitionUsageDescription", None)
           with open(p, "wb") as f:
               plistlib.dump(data, f)
           PY

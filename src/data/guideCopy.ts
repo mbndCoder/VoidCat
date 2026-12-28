@@ -35,7 +35,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_dump_mic: {
     title: 'دکمه میکروفون',
-    body: 'اگر حوصله تایپ نداری بزن روش و حرف بزن. روی اندروید از تشخیص گفتار بومی دستگاه استفاده می‌کنه و اگه سرویس گفتار در دسترس نبود، می‌تونی بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا یک‌بار دانلود کنی.',
+    body: 'اگر حوصله تایپ نداری بزن روش: اگه بسته صوتی آفلاین (tinyasr) دانلود شده باشه همه‌چیز بدون اینترنت روی همین دستگاه به متن تبدیل میشه، و اگر هنوز دانلود نکردی مستقیم می‌برتت به بخش دانلودش. (همیشه می‌تونی از دیکته کیبورد خود گوشی یا سیستم هم استفاده کنی.)',
   },
   g_dump_next: {
     title: 'ادامه به مرحله انرژی',
@@ -87,7 +87,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_chat_mic: {
     title: 'ورودی صوتی داخل چت',
-    body: 'مستقیم با صدا پیامت رو توی کادر چت بیار. روی اندروید از تشخیص گفتار بومی استفاده میشه و افزونه صوتی آفلاین (tinyasr) هم توی تنظیمات صدا هست.',
+    body: 'با بسته صوتی آفلاین (tinyasr) مستقیم با صدا پیامت رو بنویس. اگر هنوز دانلود نشده باشه، با زدنش مستقیم به تنظیمات دانلود هدایت میشی. (دیکته کیبورد خود دستگاه هم همیشه در دسترسه.)',
   },
   g_chat_send: {
     title: 'دکمه ارسال',
@@ -288,7 +288,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_dump_mic: {
     title: 'Voice Input Button',
-    body: 'Tap to dictate instead of typing. On Android it uses native speech recognition; if unavailable, download the optional offline voice pack (tinyasr) in Voice Settings.',
+    body: 'Tap to dictate completely offline using the tinyasr voice pack. If it is not downloaded yet, tapping takes you straight to the download card. (You can also use your phone or OS keyboard dictation anytime.)',
   },
   g_dump_next: {
     title: 'Continue to Energy',
@@ -340,7 +340,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_chat_mic: {
     title: 'Chat Microphone',
-    body: 'Dictate straight into the message box. Android uses native speech recognition, with the optional offline voice pack (tinyasr) in Voice Settings.',
+    body: 'Dictate straight into the chat box using the offline tinyasr voice pack. If not installed yet, tapping jumps right to its download card. (Your device or keyboard voice typing always works too.)',
   },
   g_chat_send: {
     title: 'Send',

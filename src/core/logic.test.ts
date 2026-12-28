@@ -265,6 +265,14 @@ test('state machine transitions distinguish temporary_nap, clean_end_day, aborte
       hasRunningTimer: false,
       nowMs: now,
     }),
+    'zen_tunnel'
+  );
+  assert.equal(
+    resolveReturnGateDestination({
+      lastActiveInteractionAt: now - 210 * 60_000,
+      hasRunningTimer: false,
+      nowMs: now,
+    }),
     'return_gate_long'
   );
 
@@ -755,14 +763,14 @@ test('battery scoring, aborted_empty_wake, emergency_freeze, 35m return gate, an
     { destination: 'boot_dump', preservesBoard: false }
   );
 
-  // Return gate short absence (45 min >= 35m and < 2h)
+  // Return gate keeps short same-day breaks (< 3h) friction-free straight to zen_tunnel
   assert.equal(
     resolveReturnGateDestination({
       lastActiveInteractionAt: now - 45 * 60_000,
       hasRunningTimer: false,
       nowMs: now,
     }),
-    'return_gate_short'
+    'zen_tunnel'
   );
 
   // Battery-weighted scoring: mechanical_body outranks growth_skill at <=25%, CRITICAL always dominates
@@ -3353,6 +3361,11 @@ test('Priority safety, unsolicited chat mutation filtering, zero hardcoded verif
   // 1. Ordinary tasks must default to NORMAL even if AI hallucinates CRITICAL
   assert.equal(hasExplicitUrgencyOrCriticalCue('مرتب کردن میز و خرید شیر'), false);
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'مرتب کردن میز و خرید شیر'), 'NORMAL');
+  const runOnDump =
+    'وای سرم شلوغه باید صبح مسواک بزنم یه لیوان آب بخورم گزارش مالی مشتری تا امشب ددلاین داره پرداخت قبض برق فردا سررسیده داروهای مادربزرگ رو بگیرم گلدونا آب بدم پیاده روی برم کتاب بخونم پلی لیست بسازم لباسا رو بشورم';
+  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'نوشیدن یک لیوان آب'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'ساخت پلی‌لیست جدید'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', runOnDump, undefined, 'آماده‌سازی و ارسال گزارش مالی مشتری'), 'CRITICAL');
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'Read two chapters of my book'), 'NORMAL');
 
   // Explicit urgency/deadline/critical markers DO preserve CRITICAL
@@ -3529,8 +3542,11 @@ test('Next-task suggestion excludes done/voided/deferred duplicates, blocks empt
   const nextTaskEnd = storeSrc.indexOf('initiateShutdown: async () =>', nextTaskStart);
   const nextTaskBody = storeSrc.slice(nextTaskStart, nextTaskEnd);
   assert.ok(
-    nextTaskBody.includes('chatMessages: [freshPromptMsg]') && nextTaskBody.includes('catPopupOpen: true'),
-    'requestNextTaskFromAI must open a clean fresh prompt with ONLY Void question (never stale history, never locked dead-end)'
+    !nextTaskBody.includes('chatMessages: [freshPromptMsg]') &&
+      nextTaskBody.includes('freshPromptMsg') &&
+      nextTaskBody.includes("m.source !== 'next_task'") &&
+      nextTaskBody.includes('catPopupOpen: true'),
+    'requestNextTaskFromAI must preserve real chat history in UI while excluding old next_task prompts from AI context'
   );
   assert.ok(nextTaskBody.includes('evaluateNextTaskContext'), 'requestNextTaskFromAI must use evaluateNextTaskContext');
   assert.ok(storeSrc.includes('newlyLoggedMs >= 45_000'), 'swipeRightDone must require >= 45s timer before logging 1m');
@@ -4444,11 +4460,11 @@ test('Voice cancel on send, custom VoidCat tinyasr dropdown, STT error jump, and
     assert.ok(src.includes('voiceStt.cancel?.()'), `${rel} must cancel pending STT chunks on submit`);
   }
 
-  // 2. STT providers implement cancel() and suggest offline tinyasr pack on unsupported/network error
+  // 2. Offline-only STT router delegates cancel() to tinyasr and jumps to download when pack missing
   const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
-  assert.ok(sttSrc.includes('cancel(): void') && sttSrc.includes('tinyasr'));
+  assert.ok(sttSrc.includes('cancel: () =>') && sttSrc.includes('tinyAsrProvider') && sttSrc.includes('onMissingPack'));
   const tinySrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
-  assert.ok(tinySrc.includes('sessionGen') && tinySrc.includes('if (!this.activeOpts) return;'));
+  assert.ok(tinySrc.includes('cancel(): void') && tinySrc.includes('sessionGen') && tinySrc.includes('if (!this.activeOpts) return;'));
 
   // 3. TinyAsrSettingsCard uses custom VoidCat listbox dropdown (no native <select>) & Settings routes stt there
   const cardSrc = fs.readFileSync(path.resolve('src/components/TinyAsrSettingsCard.tsx'), 'utf8');
@@ -4566,8 +4582,8 @@ test('Memory unification, boot_up clarification persistence, mode-scoped prompt 
   assert.ok(tinyWorkerSrc.includes('activeSessionGen'));
 
   const sttFileSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
-  assert.ok(sttFileSrc.includes('audioMeterDisabled = true'));
-  assert.ok(sttFileSrc.includes('startupWatchdogMs = isReconnect || isMobileBrowser() ? 5000 : 6500'));
+  assert.ok(sttFileSrc.includes('tinyAsrProvider'));
+  assert.ok(sttFileSrc.includes('onMissingPack'));
 });
 
 test('Analysis-loop telemetry and anti-meta-work / cause-and-effect prompt rules remain lean and secular', () => {
@@ -5586,10 +5602,11 @@ test('rc3 mobile root-cause fixes: tinyasr v10 ABI, native Android STT, swipe lo
   assert.ok(workerSrc.includes('errPtr,\n        512'), 'tinyasr_session_new must pass errPtr, 512');
   assert.equal(workerSrc.includes('sBuf ? sBuf[0] : 0'), false, 'must NOT pass startLang C-string pointer as clock function pointer');
 
-  // 2. Native Android SpeechRecognizer wired in stt.ts
+  // 2. Offline-only tinyasr voice router in stt.ts (online speech removed cleanly)
   const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
-  assert.ok(sttSrc.includes('NativeAndroidSpeechProvider'));
-  assert.ok(sttSrc.includes('@capacitor-community/speech-recognition'));
+  assert.ok(sttSrc.includes('tinyAsrProvider'));
+  assert.equal(sttSrc.includes('@capacitor-community/speech-recognition'), false);
+  assert.equal(sttSrc.includes('NativeAndroidSpeechProvider'), false);
 
   // 3. Swipe safety: handleLostPointerCapture + blur reset + button onPointerDown stopPropagation + global Stealth fullscreen in App.tsx
   const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
@@ -5703,11 +5720,10 @@ test('rc3 instant notification channel, modal animations, single universal APK C
 test('rc4 video-audit fixes: popup:true STT, native chronometer timer, Filesystem+Share backup, motion AnimatePresence, talking coach, adaptive rollover & suspect-parent propagation', async () => {
   const { evaluateNextTaskContext } = await import('./logic');
 
-  // 1. Native Android SpeechRecognition uses popup:true & partialResults:false to avoid swallowed onError rejections
+  // 1. Online Android SpeechRecognition replaced by unified offline-only tinyasr across all platforms
   const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
-  assert.ok(sttSrc.includes('popup: true'));
-  assert.ok(sttSrc.includes('partialResults: false'));
-  assert.ok(sttSrc.includes("msg.trim() === '0'"));
+  assert.ok(sttSrc.includes('tinyAsrProvider'));
+  assert.equal(sttSrc.includes('popup: true'), false);
 
   // 2. Native Android chronometer timer + Capacitor Filesystem/Share backup export
   const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
@@ -6107,6 +6123,103 @@ test('v1.0.1 fixes: zero CRITICAL bleed from Persian stop words/"چک کردن",
   assert.equal(tauriCap.includes('mini_focus_pill'), false);
   // Deterministic guard strips unsolicited start_rest chips (e.g. on "I have a headache")
   assert.ok(storeSrc.includes("suggestedActions.filter((a) => a.kind !== 'start_rest')"));
+});
+
+test('v1.0.2 fixes: Linux WebKitGTK mic permission, BYOK Gemini audio fallback, AI audit pass, calibrated CRITICAL & downgrades, next_task chat preservation, and consent-bound app_actions', async () => {
+  const { shouldRunBrainDumpAuditPass } = await import('./logic');
+
+  // 1. Calibrated CRITICAL: trusts AI on real stakes, rejects distant static nouns, allows explicit downgrade
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'گزارش مدیر تا امشب', undefined, 'ارسال گزارش مدیر'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'تحقیق درباره بیمه درمانی', undefined, 'تحقیق درباره بیمه'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'نوشتن یک پاراگراف از پایان‌نامه', undefined, 'نوشتن فصل پایان‌نامه'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'مطالعه برای امتحان ماه بعد', undefined, 'مطالعه برای امتحان'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'این کارو از حیاتی در بیار', 'CRITICAL', 'ارسال گزارش'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'این کارو حیاتی کن', 'NORMAL', 'ارسال گزارش'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority(null, 'اسمشو کوتاه کن', 'CRITICAL', 'ارسال گزارش'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'Pay rent before Friday', undefined, 'Pay rent'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت اجاره تا جمعه', undefined, 'پرداخت اجاره'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Tax payment due tomorrow and read book', undefined, 'Read book'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'مرتب کردن میز و خرید شیر'), 'NORMAL');
+  const runOnDump =
+    'وای سرم شلوغه باید صبح مسواک بزنم یه لیوان آب بخورم گزارش مالی مشتری تا امشب ددلاین داره پرداخت قبض برق فردا سررسیده داروهای مادربزرگ رو بگیرم گلدونا آب بدم پیاده روی برم کتاب بخونم پلی لیست بسازم لباسا رو بشورم';
+  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'نوشیدن یک لیوان آب'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'ساخت پلی‌لیست جدید'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', runOnDump, undefined, 'آماده‌سازی و ارسال گزارش مالی مشتری'), 'CRITICAL');
+
+  // 2. AI Audit Pass triggers on messy single-paragraph prose dumps, skips tiny 1-task dumps
+  assert.equal(
+    shouldRunBrainDumpAuditPass(
+      'باید به دکتر زنگ بزنم دارو بگیرم مالیات شرکت رو چک کنم قبض آب و برق رو بدم به مدیر ایمیل بزنم اسلاید جلسه فردا رو آماده کنم لباسا رو بندازم ماشین خرید نون و شیر و سبزی برم بسته پستی رو تحویل بدم',
+      5
+    ),
+    true
+  );
+  assert.equal(shouldRunBrainDumpAuditPass('ارسال یک ایمیل کوتاه به مشتری', 1), false);
+
+  // 3. ReturnGate skips < 3h same-day breaks, opens adaptive gate >= 3h
+  const now = Date.now();
+  assert.equal(
+    resolveReturnGateDestination({ lastActiveInteractionAt: now - 120 * 60_000, hasRunningTimer: false, nowMs: now }),
+    'zen_tunnel'
+  );
+  assert.equal(
+    resolveReturnGateDestination({ lastActiveInteractionAt: now - 185 * 60_000, hasRunningTimer: false, nowMs: now }),
+    'return_gate_long'
+  );
+
+  // 4. Linux Tauri WebKitGTK audio-only microphone permission hook + macOS entitlements/Info.plist
+  const libRs = fs.readFileSync(path.resolve('src-tauri/src/lib.rs'), 'utf8');
+  assert.ok(libRs.includes('UserMediaPermissionRequest'), 'lib.rs must allow WebKitGTK UserMediaPermissionRequest');
+  assert.ok(libRs.includes('is_for_audio_device'), 'lib.rs must restrict permission to audio-only');
+  assert.ok(libRs.includes('connect_permission_request'), 'lib.rs must register connect_permission_request');
+  assert.ok(libRs.includes('set_enable_media_stream'), 'lib.rs must enable media stream in WebKitGTK settings');
+  const macPlist = fs.readFileSync(path.resolve('src-tauri/Info.plist'), 'utf8');
+  assert.ok(macPlist.includes('NSMicrophoneUsageDescription'));
+  const macEnt = fs.readFileSync(path.resolve('src-tauri/entitlements.plist'), 'utf8');
+  assert.ok(macEnt.includes('com.apple.security.device.audio-input'));
+
+  // 5. Offline-only tinyasr voice stack with IndexedDB fallback & direct jump-to-download UX
+  const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
+  assert.ok(sttSrc.includes('tinyAsrProvider'));
+  assert.ok(sttSrc.includes('onMissingPack'));
+  assert.equal(sttSrc.includes('GeminiAudioSttProvider'), false);
+  assert.equal(sttSrc.includes('PatchedWebSpeechProvider'), false);
+  assert.equal(sttSrc.includes('NativeAndroidSpeechProvider'), false);
+  const tinyAsrSrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
+  assert.ok(tinyAsrSrc.includes('voidcat-tinyasr-store-v1'), 'tinyasr must fall back to IndexedDB when CacheStorage is unavailable');
+  const tinyCardSrc = fs.readFileSync(path.resolve('src/components/TinyAsrSettingsCard.tsx'), 'utf8');
+  assert.equal(tinyCardSrc.includes('stt-engine-web'), false, 'online/offline voice toggle must be removed');
+  const adapterSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
+  assert.equal(adapterSrc.includes('transcribeAudioWithGemini'), false);
+
+  // 6. Store executes validated app_actions, preserves next_task chat history, runs audit_pass, uses logical-day rollover & effectiveDayCutoffHour
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok(storeSrc.includes('audit_pass: true'), 'boot_up must invoke AI audit_pass');
+  assert.ok(storeSrc.includes('shouldRunBrainDumpAuditPass'), 'boot_up must check shouldRunBrainDumpAuditPass');
+  assert.ok(storeSrc.includes('app_actions'), 'sendCatMessage must execute validated app_actions');
+  assert.ok(storeSrc.includes('set_battery') && storeSrc.includes('set_theme') && storeSrc.includes('open_view'));
+  assert.ok(storeSrc.includes('onMissingPack'), 'configureVoiceStt must route missing pack to Settings download');
+  assert.ok(storeSrc.includes('effectiveDayCutoffHour'), 'store must expose effectiveDayCutoffHour');
+  assert.ok(storeSrc.includes('getLogicalDateKey(openSession.startedAt, cutoffHour)'), 'rollover must check logical start day');
+  assert.equal(storeSrc.includes('chatMessages: [freshPromptMsg]'), false, 'next_task must never wipe chat history');
+  const returnSrc = fs.readFileSync(path.resolve('src/components/HibernationAndReturn.tsx'), 'utf8');
+  assert.ok(returnSrc.includes('returnGate.awayDurationDays'), 'ReturnGateView must format >=24h absences cleanly in days and hours');
+  assert.ok(returnSrc.includes('returnGate.starUnverifiedOnly'), 'ReturnGateView must explain unverified rapid completions');
+
+  // 7. Zero stray single-brace {var} placeholders in any of the 13 locale files
+  const localesDir = path.resolve('src/locales');
+  const localeFiles = fs.readdirSync(localesDir).filter((f) => f.endsWith('.json'));
+  assert.equal(localeFiles.length, 13);
+  for (const lf of localeFiles) {
+    const dict = JSON.parse(fs.readFileSync(path.join(localesDir, lf), 'utf8')) as Record<string, string>;
+    for (const [k, v] of Object.entries(dict)) {
+      assert.equal(
+        /(?<!\{)\{[a-zA-Z0-9_]+\}(?!\})/.test(String(v)),
+        false,
+        `Stray single-brace placeholder in ${lf}:${k} -> ${v}`
+      );
+    }
+  }
 });
 
 

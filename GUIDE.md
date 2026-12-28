@@ -119,13 +119,8 @@ Only **one task card** sits on screen at a time. The rest stay hidden in your qu
 - **Live Background Timer (Android):** While a focus block, Pomodoro, or break timer runs on Android, a silent ongoing honey-amber (`#E59A46`) native chronometer notification (`VoidCatTimerService`) displays the live `MM:SS` countdown/elapsed clock even when WebView is backgrounded.
 - **Adaptive Logical Day Rollover (`dayCutoffHour`):** Smart mode learns your true closing hour across **all 24 hours** (circular mean mod 24, fallback `04:00` if variance is high or `< 3` closes exist) — handling early sleepers, night owls, and shift workers alike. You can also pick **any of the 24 hours (`00:00–23:00`)** inside the custom matte picker in **Settings > Timer**. Both manual End Day and auto rollover plot stars strictly for verified non-suspect work.
 - **Native File Manager Backup (Android):** Tapping **Export JSON** opens Android's native **Files / Save As** picker (`ACTION_CREATE_DOCUMENT`) so you can save directly to Downloads or any folder (no noisy Share sheet).
-- **Voice Input Compatibility (Android, Desktop & Web):**
-  | Platform / Browser | Online Voice | Offline `tinyasr` Pack |
-  |---|---|---|
-  | **Android app** | Works natively via OS speech dialog (`popup: true`) | Works locally on device |
-  | **Desktop Google Chrome (official)** | Works only where Google's speech endpoint is reachable | Works locally (recommended) |
-  | **Desktop Firefox** | Not built into Firefox | Works locally (recommended) |
-  | **Open-source Chromium / Brave / Linux Tauri (WebKitGTK)** | No Google Speech API key bundled (`network` error) | Works locally (recommended) |
+- **Voice Input Compatibility (All Platforms):**
+  In-app voice uses **offline-only `tinyasr` v10 (WASM)** with `CacheStorage` + `IndexedDB` fallback across **Web (Chrome, Edge, Firefox, Safari), Linux (WebKitGTK audio-only permission hook), Windows (WebView2), macOS (WKWebView mic entitlements), Android, and iOS**. Tapping the mic before downloading jumps straight to Settings > Timer > Offline Voice Pack. For online dictation, use your phone or OS keyboard directly.
 - **Break Overtime Grace:** Rest timers include a quiet `2`-minute grace window before counting upward in muted red overtime.
 
 ---
@@ -141,6 +136,7 @@ What you can do in plain language (any of the 13 languages, dialects, or transli
 - **Ask for the next step:** When the queue empties, Void reads your recent chat turns rather than stale morning Brain Dump notes, and asks honestly if nothing concrete remains.
 - **Push back or clarify:** If Void misreads you, say so. Void updates course instead of repeating slogans.
 - **Request a Nap or End Day:** Ask for a nap or sleep card and Void attaches the real `Temporary Nap` or `End Day` button chip.
+- **Full consent-bound app control (`app_actions`):** Ask Void directly to set energy %, switch theme (`auto`/`void`/`clay`), language, font scale, timer mode, `dayCutoffHour`, sound, stealth, offline mode, standby reminders, control the timer, or open any panel/view. Ask to mark or unmark the active task `CRITICAL` and Void updates it immediately.
 - **Safety confirmations:** If you only report pain, illness, or a blocker without asking to delete or reschedule, your card stays untouched (or shows a one-tap confirmation card with the proposed date).
 
 Whenever a direct mutation succeeds (adding, replacing, editing, or deleting a card), Void's popup **closes automatically** so your focus lands straight back on the active card.
@@ -167,12 +163,12 @@ If your connection drops or you deliberately choose Offline Mode:
 
 ---
 
-## 8. Voice Input & Optional Offline `tinyasr` Pack
+## 8. Offline Voice Input (`tinyasr`)
 
-- **Android Native Speech (`@capacitor-community/speech-recognition`):** On native Android builds, VoidCat tries the OS speech recognizer first before falling back to Web Speech.
-- **Default (Web Speech API):** On browsers/desktop, uses the built-in speech service. Note that some desktop/mobile browsers block Web Speech without internet or fail behind restrictive proxies.
-- **Optional Offline Voice Pack (`Settings > Timer > Offline Voice Pack`):** Download a quantized `dkaraush/tinyasr` v10 model (`~30–38 MiB` per pack) **once** for your language (all 13 UI languages supported). After download, speech transcription runs completely locally on-device with WebAssembly and zero audio uploads.
-- When you send a message via voice, the mic stops cleanly and clears the draft text automatically.
+- **One clean offline engine across every platform:** VoidCat intentionally avoids flaky browser/cloud speech APIs. In-app voice runs strictly through the optional `dkaraush/tinyasr` v10 WASM pack (`~30–38 MiB` per language, covering all 13 UI languages).
+- **One-tap setup:** Tap any microphone button before downloading and VoidCat takes you straight to **Settings > Timer > Offline Voice Pack**. Once downloaded, transcription stays local on-device via `CacheStorage` (with `IndexedDB` fallback for `tauri://`, `capacitor://`, and restricted WebViews) and uploads zero audio.
+- **Online dictation:** If you prefer cloud speech-to-text, use your phone or OS keyboard's built-in dictation button anytime.
+- Sending a voice message automatically stops the mic and clears the draft text.
 
 ---
 

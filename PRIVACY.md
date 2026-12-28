@@ -17,8 +17,7 @@ Nothing leaves your device unless you actively turn on a feature that requires a
 | Feature | What Leaves Your Device | Destination |
 |---|---|---|
 | **Offline / Manual Mode** | Nothing | Local device only |
-| **Optional `tinyasr` Offline Speech Pack** | One-time model download request when you press Download in Settings; zero audio ever uploaded afterward | Upstream model host fetched once and cached locally in browser storage |
-| **Browser Web Speech API (default mic)** | Microphone audio processed by your browser's speech engine if you tap the mic without downloading `tinyasr` | Your browser vendor (e.g., Google / Apple / OS speech service) under their privacy policy |
+| **Optional `tinyasr` Offline Speech Pack** | One-time model download request when you press Download in Settings; zero audio ever uploaded afterward (stored locally via CacheStorage with IndexedDB fallback) | Upstream model host fetched once; no online speech API is called by VoidCat |
 | **Online AI (BYOK)** | Current prompt context (`living_core_memory`, active task/queue summary, recent chat turns, clock/timezone, and your message) | Exclusively the `Base URL` and model you configured in Settings (Google Gemini, OpenAI-Compatible endpoint, Anthropic, or local `Ollama` / `LM Studio`) |
 | **Local Express Proxy (`server.ts`)** | Same AI payload routed only to prevent browser CORS blocks on custom endpoints | Public HTTPS destinations validated against SSRF rules (or loopback only if self-hosted intentionally) |
 | **Optional Links (GitHub / Coffee)** | Standard link navigation only when you click them | `github.com/mbndCoder/VoidCat` / `mbnd.ir/coffee` |

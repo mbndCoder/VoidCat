@@ -379,13 +379,11 @@ export function resolveReturnGateDestination(params: {
     return 'zen_tunnel';
   }
   const absenceMs = calcElapsedMs(params.lastActiveInteractionAt, nowMs);
-  if (absenceMs < 35 * 60 * 1000) {
+  // Keep same-day errands and lunch breaks (<3h) friction-free: go straight back to the active card
+  if (absenceMs < 3 * 60 * 60 * 1000) {
     return 'zen_tunnel';
   }
-  if (absenceMs >= TWO_HOURS_MS) {
-    return 'return_gate_long';
-  }
-  return 'return_gate_short';
+  return 'return_gate_long';
 }
 
 export function isAbortedEmptyWake(params: {
@@ -1766,6 +1764,18 @@ export function findUnextractedBrainDumpLines(params: {
     }
   }
   return missing;
+}
+
+/**
+ * Returns true when a brain dump is long or complex enough to warrant an AI audit pass
+ * checking that zero commitments were omitted, merged, or copied verbatim onto cards.
+ */
+export function shouldRunBrainDumpAuditPass(dumpText: string, createdCount: number): boolean {
+  const trimmed = (dumpText || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.length >= 180) return true;
+  if (createdCount >= 8) return true;
+  return parseBrainDumpToDrafts(trimmed, 'audit-check', 0).length >= 6;
 }
 
 /**
@@ -4137,7 +4147,7 @@ const EXPLICIT_TASK_OR_SUGGESTION_PATTERN =
   /(پیشنهاد|خودت\s*(بگو|انتخاب|بچین|بده|یه|یک)|چی\s*کار\s*کنم|چیکار\s*کنم|چه\s*کاری|یه\s*(کار|چیزی)\s*(بگو|بده|انتخاب)|بیکارم|حوصلم\s*سر\s*رفته|حوصله[\u200c\s]*ام\s*سر\s*رفته|کار\s*بعدی|تسک|کار\s*جدید|کارت\s*(بساز|بذار|بزار)|اضافه\s*کن|ب[ذز]ار(ش)?\s*(تو|توی|در|رو|روی|واسه|برای)?|بنویس|بساز|عوض(ش)?\s*کن|جایگزین|تغییر(ش)?\s*بده|برنامه\s*(بچین|بریز|امروز)|باید\s+\S+|(?:^|[\s،.!؟])می[\s\u200c]*خوام\s+(?!خسته)\S+|(?:^|[\s،.!؟])برم\s+\S+|بنداز(ش)?|یادم\s*(باشه|بنداز|بیار)|یادش\s*بنداز|یادآوری|یادآور|مسواک|suggest|recommend|pick\s+(one|something|a\s+task)?\s*(for\s+me)?|you\s+(choose|pick|decide|suggest)|give\s+me\s+(a\s+task|something)|what\s+should\s+i|next\s+task|add\s+(a\s+)?task|create\s+(a\s+)?task|replace|swap|change\s+(the\s+)?task|plan|remind\s+me|defer|postpone|schedule|i\s+(?:want|wanna|need|have|plan|am\s+going|gonna)\s+to\s+\S+|let(?:'s|\s+me)\s+\S+|put\s+.+\s+on\s+a\s+card|اقترح|أضف|أريد\s+أن|مهمة|öner|vorschlag|suggère|sugiere|предложи|建议|提案|추천)/i;
 
 const NEGATED_URGENCY_PATTERN =
-  /(حیاتی\s*نیست|فوری\s*نیست|مهم\s*نیست|واجب\s*نیست|ضروری\s*نیست|نه\s*حیاتی|not\s+(critical|urgent|important)|no\s+longer\s+(critical|urgent|important)|isn['’]t\s+(critical|urgent|important)|don['’]t\s+mark\s+.*\s+critical|ليس\s+(عاجلا|ضروريا|مهما))/i;
+  /(حیاتی\s*نیست|فوری\s*نیست|مهم\s*نیست|واجب\s*نیست|ضروری\s*نیست|نه\s*حیاتی|از\s*حیاتی\s*در\s*(?:بیار|بیارید|آور|بیاور)|حیاتی\s*(?:نکن|نش(?:ه|ود)|ش?\s*رو\s*بردار|نباش(?:ه|د))|غیر[\s\u200c]*(?:حیاتی|فوری)|(?:بذار|بزار)(?:ش)?\s*رو(?:ی)?\s*عادی|عادی(?:ش)?\s*کن|not\s+(?:so\s+)?(?:critical|urgent|important)|no\s+longer\s+(?:critical|urgent|important)|isn['’]t\s+(?:critical|urgent|important)|don['’]t\s+mark\s+.*\s+critical|remove\s+(?:it\s+|this\s+)?from\s+critical|unmark\s+(?:as\s+)?critical|make\s+(?:it|this)\s+normal|downgrade\s+(?:to\s+normal|from\s+critical)|ليس\s+(?:عاجلا|ضروريا|مهما)|اجعل(?:ها|ه)\s*عادية)/i;
 
 const URGENCY_STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'this', 'that', 'from', 'task', 'card', 'today', 'tomorrow', 'must', 'need', 'have',
@@ -4227,7 +4237,7 @@ export function hasExplicitUrgencyOrCriticalCue(
 }
 
 const UNAMBIGUOUS_CRITICAL_STAKES_PATTERN =
-  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|ددلاین|امتحان(?:ات|م|ت|ش|مان|تان|شان)?|آزمون(?:م|ت|ش)?|کنکور(?:م|ت)?|قبض(?:ها|های|م|ت|ش)?|قسط(?:ها|های|م|ت|ش)?|(?:چک\s*(?:بانکی|صیادی|اجاره|قسط|حقوق|مشتری|پاس|برگشت|سررسید)|(?:پرداخت|پاس\s*کردن|صدور|کشیدن|وصول)\s+چک)|مالیات(?:ها|م|ت|ش)?|بیمه(?:\u200c?ام|\u200c?ات|\u200c?اش)?|وام(?:م|ت|ش|ها)?|دارو(?:ها|های|م|ت|ش|خانه)?|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز(?:م|ت|ش)?|بلیت|بلیط|دادگاه|پایان[\s\u200c]*نامه|دفاع(?:م|ت|ش)?|پاسپورت|ویزا|سایت\s*خوابیده|باگ\s*تولید|آخرین\s*مهلت|critical|urgent|emergency|deadline|exam(?:s)?|overdue|outage|production\s+bug|hospital|court|flight(?:s)?|thesis|defense|tax(?:es)?|invoice(?:s)?|bill(?:s)?|rent|medicine(?:s)?|passport|visa|عاجل|ضروري|فاتورة|ضريبة|محكمة|رحلة|جواز|تأشيرة|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|ددلاین|امتحان(?:ات|م|ت|ش|مان|تان|شان)?|آزمون(?:م|ت|ش)?|کنکور(?:م|ت)?|قبض(?:ها|های|م|ت|ش)?|قسط(?:ها|های|م|ت|ش)?|اجاره(?:\s*(?:خانه|خونه|مغازه|واحد|ماهانه))?|(?:چک\s*(?:بانکی|صیادی|اجاره|قسط|حقوق|مشتری|پاس|برگشت|سررسید)|(?:پرداخت|پاس\s*کردن|صدور|کشیدن|وصول)\s+چک)|مالیات(?:ها|م|ت|ش)?|بیمه(?:\u200c?ام|\u200c?ات|\u200c?اش)?|وام(?:م|ت|ش|ها)?|دارو(?:ها|های|م|ت|ش|خانه)?|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز(?:م|ت|ش)?|بلیت|بلیط|دادگاه|پایان[\s\u200c]*نامه|دفاع(?:م|ت|ش)?|پاسپورت|ویزا|سایت\s*خوابیده|باگ\s*تولید|آخرین\s*مهلت|critical|urgent|emergency|deadline|exam(?:s)?|overdue|outage|production\s+bug|hospital|court|flight(?:s)?|thesis|defense|tax(?:es)?|invoice(?:s)?|bill(?:s)?|rent|medicine(?:s)?|passport|visa|عاجل|ضروري|فاتورة|ضريبة|محكمة|رحلة|جواز|تأشيرة|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
 
 /**
  * Narrow high-precision detector used to rescue real critical tasks even when a lite AI model
@@ -4278,10 +4288,26 @@ export function hasUnambiguousCriticalCue(
   });
 }
 
+const ACUTE_URGENCY_MARKER_PATTERN =
+  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|اورژانس|آخرین\s*مهلت|باگ\s*تولید|سایت\s*خوابیده|ددلاین\s*(?:امروز|امشب|فردا)|critical|urgent|emergency|overdue|outage|production\s+bug|عاجل|ضروري|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
+
+const TIME_BOUNDED_DEADLINE_PATTERN =
+  /(?<![\p{L}\p{N}])(?:امروز|امشب|فردا|ساعت|همین\s*الان|ددلاین|سررسید|آخرین\s*مهلت|دیگه\s*وقت\s*نیست|تا\s*(?:شنبه|یک[\s\u200c]*شنبه|دوشنبه|سه[\s\u200c]*شنبه|چهارشنبه|پنج[\s\u200c]*شنبه|جمعه|فردا|امشب|ظهر|عصر|شب|آخر\s*(?:روز|هفته|ماه))|today|tonight|tomorrow|due|deadline|overdue|asap|right\s+now|(?:before|by)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|noon|morning|evening|eod|end\s+of\s+(?:day|week|month))|اليوم|غدا|موعد|قبل\s+(?:غد|الجمعة|الاثنين|الثلاثاء|الأربعاء|الخميس|السبت|الأحد|نهاية))(?![\p{L}\p{N}])/iu;
+
+const OBVIOUS_TRIVIAL_ERRAND_PATTERN =
+  /(?<![\p{L}\p{N}])(?:مسواک|آب\s*خوردن|نوشیدن\s+(?:یک\s+لیوان\s+|کمی\s+)?آب|چای|قهوه|ظرف(?:ا|ها|ای)?|سینک|میز\s*کار|میز|لباس(?:ا|ها)?|لباسشویی|گل(?:‌ها|ها)?|دوش\s*گرفتن|دوش|پیاده[\s\u200c]*روی|آهنگ(?:ا|ای|ها)?|پلی[\s\u200c]*لیست|دانلود(?:ها)?|تلگرام|شارژر|دفترچه|آشغال(?:ا|ها)?|زباله|لبنیات|نان|نون|شیر|کتاب\s*خواندن|خواندن\s+(?:کتاب|رمان|فصل|مقاله)|مطالعه\s+(?:کتاب|مقاله|معمولی)|مرور\s*یادداشت|brush\s+teeth|drink\s+(?:a\s+glass\s+of\s+|some\s+)?water|make\s+tea|coffee|dishes|sink|clean\s+(?:my\s+)?desk|laundry|water\s+plants|shower|walk|playlist|downloads|charger|notebook|trash|garbage|milk|bread|groceries|read\s+(?:a\s+|two\s+|some\s+|the\s+)?(?:chapters?|books?|articles?|novels?|magazines?))(?![\p{L}\p{N}])/iu;
+
+const LOW_PRIORITY_REQUEST_PATTERN =
+  /(?<![\p{L}\p{N}])(?:کار\s*سبک|کار\s*ساده|کار\s*کوچ(?:ی)?ک|light\s+task|easy\s+task|small\s+task|low[\s-]energy\s+task)(?![\p{L}\p{N}])/iu;
+
 /**
- * Enforces that tasks default to NORMAL unless the user explicitly signaled urgency/criticality
- * (or an already-CRITICAL existing task is being edited). Also promotes unambiguous real-world
- * stakes to CRITICAL even if a smaller/lite AI model shyly labeled them NORMAL.
+ * Smart, non-inverted priority resolver:
+ * - Trusts AI's `CRITICAL` judgment for real-world high-consequence tasks even when phrased without
+ *   narrow static nouns (e.g. "report to manager tonight", "client outage", "rent due"), rejecting
+ *   it only when negated or applied to an obvious trivial chore lacking explicit urgency words.
+ * - Promotes AI's `NORMAL` -> `CRITICAL` ONLY for acute emergencies or time-bounded hard stakes
+ *   (NEVER from bare static nouns like "thesis", "insurance", "loan", "exam next month").
+ * - Allows explicit `edit_active` downgrades (`CRITICAL` -> `NORMAL`) when proposedPriority === 'NORMAL'.
  */
 export function resolveSafeTaskPriority(
   proposedPriority: TaskPriority | null | undefined,
@@ -4289,11 +4315,64 @@ export function resolveSafeTaskPriority(
   existingPriority?: TaskPriority | null,
   taskTitle?: string | null
 ): TaskPriority {
-  if (existingPriority === 'CRITICAL') return 'CRITICAL';
-  if (proposedPriority === 'CRITICAL') {
-    return hasExplicitUrgencyOrCriticalCue(userText, taskTitle) ? 'CRITICAL' : 'NORMAL';
+  if (proposedPriority == null) {
+    return existingPriority === 'CRITICAL' ? 'CRITICAL' : 'NORMAL';
   }
-  return hasUnambiguousCriticalCue(userText, taskTitle) ? 'CRITICAL' : 'NORMAL';
+
+  const cleanTitle = (taskTitle ?? '').trim();
+  const maskedTitle = maskNonFinancialCheckPhrases(cleanTitle);
+  const clauses = typeof userText === 'string' && userText.trim() ? splitUrgencyClauses(userText) : [];
+  const keywords = cleanTitle ? extractMatchKeywords(cleanTitle) : [];
+  const matchedClauses =
+    keywords.length > 0 ? clauses.filter((c) => clauseMatchesKeywords(c, keywords)) : [];
+  const isSingleShortContext =
+    typeof userText === 'string' && clauses.length <= 1 && userText.length <= cleanTitle.length + 35;
+  const scopedText =
+    matchedClauses.length > 0 && matchedClauses.every((c) => c.length <= cleanTitle.length + 120)
+      ? matchedClauses.map(maskNonFinancialCheckPhrases).join(' ')
+      : (isSingleShortContext || cleanTitle.length === 0) && typeof userText === 'string'
+        ? maskNonFinancialCheckPhrases(userText)
+        : maskedTitle;
+
+  const isNegated =
+    (maskedTitle.length > 0 && NEGATED_URGENCY_PATTERN.test(maskedTitle)) ||
+    (scopedText.length > 0 && NEGATED_URGENCY_PATTERN.test(scopedText));
+  if (isNegated) return 'NORMAL';
+
+  const hasAcuteExplicit =
+    (maskedTitle.length > 0 && ACUTE_URGENCY_MARKER_PATTERN.test(maskedTitle)) ||
+    (scopedText.length > 0 && ACUTE_URGENCY_MARKER_PATTERN.test(scopedText));
+
+  const trivialTarget = maskedTitle.length > 0 ? maskedTitle : scopedText;
+  const isTrivial =
+    trivialTarget.length > 0 && OBVIOUS_TRIVIAL_ERRAND_PATTERN.test(trivialTarget);
+  const askedForLightTask =
+    typeof userText === 'string' && LOW_PRIORITY_REQUEST_PATTERN.test(userText);
+
+  const combinedForStake = [maskedTitle, scopedText].filter(Boolean).join(' ');
+  const hasHardStake = UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(combinedForStake);
+  const hasDeadline = TIME_BOUNDED_DEADLINE_PATTERN.test(combinedForStake);
+
+  const hasHardStakeOnTitle =
+    maskedTitle.length > 0 && UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(maskedTitle);
+
+  if (proposedPriority === 'CRITICAL') {
+    if (
+      ((isTrivial && !hasHardStakeOnTitle) ||
+        (askedForLightTask && !(hasHardStake && hasDeadline))) &&
+      !hasAcuteExplicit
+    ) {
+      return 'NORMAL';
+    }
+    return 'CRITICAL';
+  }
+
+  // proposedPriority === 'NORMAL': only override AI on acute explicit emergencies or time-bounded hard stakes
+  if (hasAcuteExplicit) return 'CRITICAL';
+  if (hasHardStake && hasDeadline && (!isTrivial || hasHardStakeOnTitle)) {
+    return 'CRITICAL';
+  }
+  return 'NORMAL';
 }
 
 /**
@@ -4435,7 +4514,9 @@ export function reconcileDeleteWithOrphanedReplacementChip(params: {
           : 15,
       priority: resolveSafeTaskPriority(
         candidateChip.priority === 'CRITICAL' ? 'CRITICAL' : 'NORMAL',
-        params.userMessage
+        params.userMessage,
+        undefined,
+        cleanTitle
       ),
       category: null,
       requiresUserConfirm: false,
@@ -4548,13 +4629,14 @@ export function filterUnsolicitedChatMutations(params: {
       continue;
     }
 
-    // Never randomly escalate to CRITICAL unless user explicitly signaled urgency/criticality
+    // Keep user-requested priority changes honest: allow both upgrades and explicit downgrades on edit_active
     const safePriority =
-      m.priority === 'CRITICAL'
+      m.priority === 'CRITICAL' || m.priority === 'NORMAL'
         ? resolveSafeTaskPriority(
-            'CRITICAL',
+            m.priority,
             msg,
-            m.op === 'edit_active' ? activeTask?.priority ?? null : null
+            m.op === 'edit_active' ? activeTask?.priority ?? null : null,
+            m.title ?? (m.op === 'edit_active' ? activeTask?.title ?? null : null)
           )
         : m.priority;
 
@@ -4698,7 +4780,7 @@ export function filterHallucinatedSuggestedActions(params: {
       ...action,
       priority:
         action.priority === 'CRITICAL'
-          ? resolveSafeTaskPriority('CRITICAL', msg)
+          ? resolveSafeTaskPriority('CRITICAL', msg, undefined, action.task_title)
           : action.priority,
     });
   }

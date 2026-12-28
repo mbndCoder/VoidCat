@@ -9,3 +9,5 @@ coverage/
 *.key
 *.pem
 launch-film/.hyperframes/
+src-tauri/target/
+src-tauri/gen/

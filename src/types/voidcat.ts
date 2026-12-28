@@ -526,10 +526,34 @@ export interface CoreMemoryUpdateOp {
   replace_full?: string | null;
 }
 
+export interface AIAppAction {
+  kind:
+    | 'set_battery'
+    | 'set_theme'
+    | 'set_language'
+    | 'set_font_scale'
+    | 'set_timer_mode'
+    | 'set_day_cutoff_hour'
+    | 'set_sound_enabled'
+    | 'set_stealth_mode'
+    | 'set_offline_mode'
+    | 'set_standby_ping'
+    | 'timer_control'
+    | 'open_view';
+  value?: string | number | boolean | null;
+  hours?: number | null;
+  minutes?: number | null;
+  work_minutes?: number | null;
+  short_break_minutes?: number | null;
+  long_break_minutes?: number | null;
+  blocks_before_long_break?: number | null;
+}
+
 export interface CatDispatchResponse {
   intent: CatDispatchIntent;
   system_dialogue: string;
   task_mutations: RawAITaskMutation[];
+  app_actions?: AIAppAction[];
   suggested_actions?: SuggestedVoidAction[];
   memory_updates?: MemoryUpdateOp[];
   core_memory_update?: CoreMemoryUpdateOp | null;

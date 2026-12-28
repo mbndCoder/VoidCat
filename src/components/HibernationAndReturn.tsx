@@ -8,7 +8,7 @@ import {
   verifyNativeBiometric,
   verifyWebAuthnPasskey,
 } from '../services/biometricService';
-import { resolveReturnGateDestination } from '../core/logic';
+import { getActiveDailyTelemetry } from '../core/logic';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { BatteryGauge } from './BatteryGauge';
 import { ErrorActionBanner } from './ErrorActionBanner';
@@ -192,16 +192,56 @@ export const HibernationView: React.FC = () => {
 
 export const ReturnGateView: React.FC = () => {
   const settings = useVoidCatStore((s) => s.settings);
+  const currentSession = useVoidCatStore((s) => s.currentSession);
+  const tasks = useVoidCatStore((s) => s.tasks);
+  const timerSessions = useVoidCatStore((s) => s.timerSessions);
+  const effectiveDayCutoffHour = useVoidCatStore((s) => s.effectiveDayCutoffHour);
   const lastActiveInteractionAt = useVoidCatStore((s) => s.lastActiveInteractionAt);
-  const activeTimerId = useVoidCatStore((s) => s.activeTimerId);
   const returnGateContinue = useVoidCatStore((s) => s.returnGateContinue);
   const returnGateEndPreviousDay = useVoidCatStore((s) => s.returnGateEndPreviousDay);
 
   const lang = settings.uiLanguage;
-  const kind = resolveReturnGateDestination({
-    lastActiveInteractionAt,
-    hasRunningTimer: Boolean(activeTimerId),
-  });
+  const nowMs = Date.now();
+  const awayMs = Math.max(0, nowMs - (lastActiveInteractionAt || nowMs));
+  const totalAwayHours = Math.floor(awayMs / 3_600_000);
+  const awayDays = Math.floor(totalAwayHours / 24);
+  const awayHours = totalAwayHours % 24;
+  const awayMins = Math.floor((awayMs % 3_600_000) / 60_000);
+
+  const sessionTasks = currentSession
+    ? tasks.filter((t) => t.sessionId === currentSession.id)
+    : [];
+  const tel = getActiveDailyTelemetry(currentSession, tasks, timerSessions);
+  const verifiedDone = sessionTasks.filter(
+    (t) => t.parentTaskId === null && t.status === 'done' && !t.isSuspectFakeSwipe
+  ).length;
+  const suspectDone = sessionTasks.filter(
+    (t) => t.parentTaskId === null && t.status === 'done' && t.isSuspectFakeSwipe
+  ).length;
+  const openCount = sessionTasks.filter(
+    (t) => t.status === 'active' || t.status === 'hidden_queue' || t.status === 'deferred'
+  ).length;
+  const willPlotStar = verifiedDone > 0 || tel.deepWorkMinutes > 0;
+  const starHintKey = willPlotStar
+    ? 'returnGate.starWillPlot'
+    : suspectDone > 0
+      ? 'returnGate.starUnverifiedOnly'
+      : 'returnGate.starNoneYet';
+  const cutoffHour =
+    typeof settings.dayCutoffHour === 'number' && Number.isFinite(settings.dayCutoffHour)
+      ? Math.min(23, Math.max(0, Math.round(settings.dayCutoffHour)))
+      : effectiveDayCutoffHour;
+  const cutoffLabel = `${String(cutoffHour).padStart(2, '0')}:00`;
+  const awayCopy =
+    awayDays > 0
+      ? translate(lang, 'returnGate.awayDurationDays', {
+          days: awayDays,
+          hours: awayHours,
+        })
+      : translate(lang, 'returnGate.awayDuration', {
+          hours: totalAwayHours,
+          minutes: awayMins,
+        });
 
   return (
     <main className="vc-station-scroll overflow-x-clip">
@@ -210,9 +250,25 @@ export const ReturnGateView: React.FC = () => {
         <h1 className="text-xl font-semibold text-[var(--vc-text)] mb-3">
           {translate(lang, 'returnGate.title')}
         </h1>
-        <p className="text-sm text-[var(--vc-text-muted)] leading-7 mb-8">
-          {translate(lang, kind === 'return_gate_long' ? 'returnGate.longDesc' : 'returnGate.shortDesc')}
-        </p>
+        <p className="text-sm text-[var(--vc-text-muted)] leading-7 mb-4">{awayCopy}</p>
+        <div
+          data-testid="return-gate-summary"
+          className="w-full rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] px-4 py-3.5 text-xs text-[var(--vc-text-muted)] leading-6 space-y-1.5 mb-7"
+        >
+          <p className="text-[var(--vc-text)] font-medium">
+            {translate(lang, 'returnGate.statsSummary', {
+              done: verifiedDone,
+              min: tel.deepWorkMinutes,
+              open: openCount,
+            })}
+          </p>
+          <p className={willPlotStar ? 'text-[var(--vc-amber)]' : 'text-[var(--vc-text-faint)]'}>
+            {translate(lang, starHintKey)}
+          </p>
+          <p className="text-[var(--vc-text-faint)]">
+            {translate(lang, 'returnGate.autoCutoffNote', { time: cutoffLabel })}
+          </p>
+        </div>
         <div className="w-full flex flex-col gap-3">
           <button
             type="button"
