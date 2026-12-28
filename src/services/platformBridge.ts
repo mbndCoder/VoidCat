@@ -1053,3 +1053,65 @@ class DefaultWebPlatformBridge implements PlatformBridge {
 }
 
 export const platformBridge: PlatformBridge = new DefaultWebPlatformBridge();
+
+/**
+ * Opens an external http(s) URL reliably across ALL platforms:
+ * - Tauri desktop (Linux WebKitGTK, Windows WebView2, macOS WKWebView) via plugin-opener
+ * - Capacitor Android via native Intent.ACTION_VIEW JS bridge (VoidCatExternalLink)
+ * - Capacitor iOS via system browser target
+ * Returns true if handled natively (so caller should preventDefault on <a>).
+ */
+export function openExternalUrlIfNative(rawUrl: string): boolean {
+  if (typeof window === 'undefined') return false;
+  let safeUrl = '';
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    safeUrl = parsed.toString();
+  } catch {
+    return false;
+  }
+
+  // 1. Tauri 2.0 desktop (Linux/macOS/Windows)
+  const w = window as unknown as {
+    __TAURI__?: {
+      opener?: { openUrl?: (url: string) => Promise<void> };
+      core?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+    };
+    VoidCatExternalLink?: { open?: (url: string) => void };
+    Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string };
+  };
+
+  if (w.__TAURI__) {
+    if (typeof w.__TAURI__.opener?.openUrl === 'function') {
+      void w.__TAURI__.opener.openUrl(safeUrl).catch(() => {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+      });
+      return true;
+    }
+    if (typeof w.__TAURI__.core?.invoke === 'function') {
+      void w.__TAURI__.core.invoke('plugin:opener|open_url', { url: safeUrl }).catch(() => {
+        window.open(safeUrl, '_blank', 'noopener,noreferrer');
+      });
+      return true;
+    }
+  }
+
+  // 2. Capacitor Android native Intent.ACTION_VIEW bridge
+  if (w.VoidCatExternalLink?.open) {
+    try {
+      w.VoidCatExternalLink.open(safeUrl);
+      return true;
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3. Capacitor iOS/other native fallback
+  if (w.Capacitor?.isNativePlatform?.()) {
+    window.open(safeUrl, '_system');
+    return true;
+  }
+
+  return false;
+}

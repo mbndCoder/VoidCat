@@ -5916,7 +5916,8 @@ test('rc5 real-device fixes: SAF File Manager export, 24h matte cutoff picker, s
   assert.ok(settingsSrc.includes('Array.from({ length: 24 }'));
   assert.equal(settingsSrc.includes('<select'), false, 'SettingsModal must not use foreign native <select>');
   assert.ok(settingsSrc.includes('VoidCatFileSave'));
-  assert.ok(settingsSrc.includes('export-share-btn'));
+  assert.equal(settingsSrc.includes('export-share-btn'), false, 'Share backup button must be removed');
+  assert.ok(settingsSrc.includes('openExternalUrlIfNative'));
 
   // 4. App transition avoids vertical y shift (no RTL left-edge scrollbar flash) + index.html color-scheme + matte CSS scale
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
@@ -5949,6 +5950,101 @@ test('rc5 real-device fixes: SAF File Manager export, 24h matte cutoff picker, s
   assert.ok(storeSrc.includes("source: 'next_task'"));
   assert.ok(storeSrc.includes('already_suggested_do_not_repeat: avoidRepeatSuggestions'));
   assert.ok(storeSrc.includes('batteryPercent,'));
+});
+
+test('rc6 fixes: 25-task ADHD brain dump zero-drop, lite-model CRITICAL rescue, circular 24h smart cutoff, native external links, and no Share button', () => {
+  // 1. Long messy 25-item ADHD brain dump preserves ALL 25 tasks (never capped at 7!)
+  const items = Array.from({ length: 25 }, (_, i) =>
+    i === 12 ? 'پرداخت قبض برق امروز' : `کار شماره ${i + 1} برای انجام`
+  );
+  const bigDump = items.join('\n');
+  const drafts = parseBrainDumpToDrafts(bigDump, 'adhd-sess', 1000);
+  assert.equal(drafts.length, 25, 'All 25 ADHD brain dump tasks must be preserved');
+  assert.equal(drafts[12].priority, 'CRITICAL', 'Unambiguous bill task must be marked CRITICAL');
+  assert.equal(drafts[0].priority, 'NORMAL', 'Ordinary task must stay NORMAL');
+
+  // If AI only returned 3 cards from a 25-item dump, supplementMissingBrainDumpTasks rescues all missing ones
+  const rescued = supplementMissingBrainDumpTasks({
+    dumpText: bigDump,
+    sessionId: 'adhd-sess',
+    aiCreatedTasks: drafts.slice(0, 3),
+    nowMs: 1000,
+  });
+  assert.equal(rescued.length, 25, 'supplementMissingBrainDumpTasks must rescue omitted ADHD dump tasks');
+
+  // Similar-prefix distinct tasks ("email Ali", "email Sara") must NOT collide
+  const similarDump = 'ایمیل به علی\nایمیل به سارا\nایمیل به مدیر';
+  const similarDrafts = parseBrainDumpToDrafts(similarDump, 'adhd-sess', 1000);
+  const similarRescued = supplementMissingBrainDumpTasks({
+    dumpText: similarDump,
+    sessionId: 'adhd-sess',
+    aiCreatedTasks: similarDrafts.slice(0, 1),
+    nowMs: 1000,
+  });
+  assert.equal(similarRescued.length, 3, 'Distinct recipients sharing a prefix must stay separate');
+
+  // 2. Lite-model CRITICAL rescue: unambiguous hard stakes become CRITICAL even if model proposed NORMAL
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت قبض برق امروز', undefined, 'پرداخت قبض برق امروز'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'Submit tax invoice today', undefined, 'Submit tax invoice'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز', undefined, 'مرتب کردن میز'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز مهم نیست، ولی امتحان فردا مهمه!', undefined, 'امتحان فردا'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز مهم نیست، ولی امتحان فردا مهمه!', undefined, 'مرتب کردن میز'), 'NORMAL');
+  // Boundary safety: substrings inside ordinary words must NOT falsely promote to CRITICAL
+  for (const harmless of [
+    'یک قدم کوچک بردار',
+    'مچکرم بابت راهنمایی',
+    'دوام آوردن توی تمرکز',
+    'Read a different chapter',
+    'Review current parent layout',
+    'Write one example for syntax notes',
+  ]) {
+    assert.equal(
+      resolveSafeTaskPriority('NORMAL', harmless, undefined, harmless),
+      'NORMAL',
+      `Ordinary task falsely promoted to CRITICAL: ${harmless}`
+    );
+  }
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت چک اجاره امروز', undefined, 'پرداخت چک اجاره'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'Pay rent before Friday', undefined, 'Pay rent'), 'CRITICAL');
+
+  // 3. Truly 24-hour circular adaptive day cutoff hour
+  const earlySleepers = [
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 24, 22, 0).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 25, 22, 15).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 26, 21, 50).getTime() },
+  ];
+  assert.equal(computeAdaptiveDayCutoffHour(earlySleepers), 23);
+
+  const shiftWorkers = [
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 24, 13, 0).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 25, 13, 10).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 26, 12, 50).getTime() },
+  ];
+  assert.equal(computeAdaptiveDayCutoffHour(shiftWorkers), 14);
+
+  const erratic = [
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 24, 2, 0).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 25, 14, 0).getTime() },
+    { pauseMode: 'clean_end_day' as const, endedAt: new Date(2026, 11, 26, 21, 0).getTime() },
+  ];
+  assert.equal(computeAdaptiveDayCutoffHour(erratic), 4);
+
+  // 4. Native external URL opening wired on PrivacyModal + SettingsModal + Android patcher
+  const patcherSrc = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
+  assert.ok(patcherSrc.includes('"VoidCatExternalLink"'));
+  const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
+  assert.ok(bridgeSrc.includes('openExternalUrlIfNative'));
+  assert.ok(bridgeSrc.includes('plugin:opener|open_url'));
+  const privacySrc = fs.readFileSync(path.resolve('src/components/PrivacyModal.tsx'), 'utf8');
+  assert.ok(privacySrc.includes('openExternalUrlIfNative'));
+
+  // 5. Device-neutral STT + biometric messages in fa/en
+  const faJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/fa.json'), 'utf8'));
+  const enJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/en.json'), 'utf8'));
+  assert.equal('settings.exportShare' in faJson, false);
+  assert.ok(faJson['stt.unsupported'].includes('دستگاه'));
+  assert.ok(enJson['stt.unsupported'].includes('device'));
+  assert.ok(faJson['lock.biometricUnavailable'].includes('دستگاه'));
 });
 
 

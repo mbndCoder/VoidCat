@@ -1669,8 +1669,8 @@ export function parseBrainDumpToDrafts(
     }
   }
 
-  // Cap natural fallback queue to sensible 7 cards
-  rawSegments = rawSegments.slice(0, 7);
+  // Support long messy ADHD brain dumps up to 40 distinct items (single-card UI still keeps focus calm)
+  rawSegments = rawSegments.slice(0, 40);
 
   return rawSegments.map((title, idx) => ({
     id: createId(),
@@ -1679,8 +1679,8 @@ export function parseBrainDumpToDrafts(
     chunkOrder: null,
     title,
     normalizedKey: normalizeTaskKey(title),
-    priority: 'NORMAL' as TaskPriority,
-    category: 'growth_skill' as TaskCategory,
+    priority: (hasUnambiguousCriticalCue(title) ? 'CRITICAL' : 'NORMAL') as TaskPriority,
+    category: (hasUnambiguousCriticalCue(title) ? 'urgent_survival' : 'growth_skill') as TaskCategory,
     status: idx === 0 ? 'active' : 'hidden_queue',
     estimatedMinutes: 15,
     actualDeepWorkMinutes: 0,
@@ -1697,9 +1697,8 @@ export function parseBrainDumpToDrafts(
 }
 
 /**
- * Safety net for AI boot_up responses: if the user dumped multiple distinct items
- * and the model dropped items (e.g., returned only 1 task with empty hidden_queue),
- * append unrepresented user items up to a clean 7-card cap.
+ * Safety net for AI boot_up responses: if the user dumped many distinct items (e.g. 20-30+ ADHD dump)
+ * and the model omitted any items, restore every unrepresented task up to 40 items without adding filler.
  */
 export function supplementMissingBrainDumpTasks(params: {
   dumpText: string;
@@ -1717,18 +1716,28 @@ export function supplementMissingBrainDumpTasks(params: {
     return params.aiCreatedTasks;
   }
 
+  const extractMatchTokens = (norm: string): string[] =>
+    norm.split(' ').filter((w) => w.length >= 2 || /\d/.test(w));
+  const extractDigits = (norm: string): string =>
+    (norm.match(/\d+/g) ?? []).join(',');
+
   const aiKeys = params.aiCreatedTasks.map((t) => normalizeTaskKey(t.title));
-  const aiWordSets = aiKeys.map((k) => new Set(k.split(' ').filter((w) => w.length >= 2)));
+  const aiWordSets = aiKeys.map((k) => new Set(extractMatchTokens(k)));
+  const aiDigitSigs = aiKeys.map(extractDigits);
 
   const additions: TaskItem[] = [];
   for (const draft of parsedDrafts) {
-    if (params.aiCreatedTasks.length + additions.length >= 7) break;
+    if (params.aiCreatedTasks.length + additions.length >= 40) break;
     const draftKey = draft.normalizedKey;
     if (!draftKey || draftKey.length < 3) continue;
 
-    const draftWords = draftKey.split(' ').filter((w) => w.length >= 2);
+    const draftWords = extractMatchTokens(draftKey);
+    const draftDigits = extractDigits(draftKey);
     const alreadyCovered = aiKeys.some((aiKey, idx) => {
       if (!aiKey) return false;
+      if (aiKey === draftKey) return true;
+      // Distinct numbers (e.g. "Chapter 1" vs "Chapter 2", "کار شماره 1" vs "کار شماره 10") are distinct tasks
+      if (draftDigits && aiDigitSigs[idx] && draftDigits !== aiDigitSigs[idx]) return false;
       if (aiKey.includes(draftKey) || draftKey.includes(aiKey)) return true;
       if (draftWords.length === 0) return false;
       const aiSet = aiWordSets[idx];
@@ -1736,7 +1745,10 @@ export function supplementMissingBrainDumpTasks(params: {
       for (const w of draftWords) {
         if (aiSet.has(w)) overlap++;
       }
-      return overlap / draftWords.length >= 0.5;
+      const coverage = overlap / draftWords.length;
+      const unionSize = new Set([...draftWords, ...aiSet]).size;
+      const jaccard = unionSize > 0 ? overlap / unionSize : 0;
+      return coverage >= 0.75 && jaccard >= 0.6;
     });
 
     if (!alreadyCovered) {
@@ -4171,9 +4183,52 @@ export function hasExplicitUrgencyOrCriticalCue(
   );
 }
 
+const UNAMBIGUOUS_CRITICAL_STAKES_PATTERN =
+  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|ددلاین|امتحان(?:ات|م|ت|ش|مان|تان|شان)?|آزمون(?:م|ت|ش)?|کنکور(?:م|ت)?|قبض(?:ها|های|م|ت|ش)?|قسط(?:ها|های|م|ت|ش)?|چک(?:ها|های|م|ت|ش)?|مالیات(?:ها|م|ت|ش)?|بیمه(?:\u200c?ام|\u200c?ات|\u200c?اش)?|وام(?:م|ت|ش|ها)?|دارو(?:ها|های|م|ت|ش|خانه)?|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز(?:م|ت|ش)?|بلیت|بلیط|دادگاه|پایان[\s\u200c]*نامه|دفاع(?:م|ت|ش)?|پاسپورت|ویزا|سایت\s*خوابیده|باگ\s*تولید|آخرین\s*مهلت|critical|urgent|emergency|deadline|exam(?:s)?|overdue|outage|production\s+bug|hospital|court|flight(?:s)?|thesis|defense|tax(?:es)?|invoice(?:s)?|bill(?:s)?|rent|medicine(?:s)?|passport|visa|عاجل|ضروري|فاتورة|ضريبة|محكمة|رحلة|جواز|تأشيرة|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
+
+/**
+ * Narrow high-precision detector used to rescue real critical tasks even when a lite AI model
+ * forgets to tag priority as CRITICAL. Excludes generic words like "important" or "must".
+ */
+export function hasUnambiguousCriticalCue(
+  text: string | null | undefined,
+  taskTitle?: string | null
+): boolean {
+  const cleanTitle = (taskTitle ?? '').trim();
+  if (cleanTitle) {
+    if (
+      UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(cleanTitle) &&
+      !NEGATED_URGENCY_PATTERN.test(cleanTitle)
+    ) {
+      return true;
+    }
+  }
+  if (!text || typeof text !== 'string') return false;
+  const clauses = splitUrgencyClauses(text);
+  if (cleanTitle) {
+    const keywords = extractMatchKeywords(cleanTitle);
+    if (keywords.length > 0) {
+      const matched = clauses.filter((c) => {
+        const nc = normalizeTaskKey(c);
+        return keywords.some((kw) => nc.includes(kw));
+      });
+      if (matched.length > 0) {
+        return matched.some(
+          (c) => UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(c) && !NEGATED_URGENCY_PATTERN.test(c)
+        );
+      }
+      if (clauses.length > 1) return false;
+    }
+  }
+  return clauses.some(
+    (c) => UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(c) && !NEGATED_URGENCY_PATTERN.test(c)
+  );
+}
+
 /**
  * Enforces that tasks default to NORMAL unless the user explicitly signaled urgency/criticality
- * (or an already-CRITICAL existing task is being edited).
+ * (or an already-CRITICAL existing task is being edited). Also promotes unambiguous real-world
+ * stakes to CRITICAL even if a smaller/lite AI model shyly labeled them NORMAL.
  */
 export function resolveSafeTaskPriority(
   proposedPriority: TaskPriority | null | undefined,
@@ -4181,9 +4236,11 @@ export function resolveSafeTaskPriority(
   existingPriority?: TaskPriority | null,
   taskTitle?: string | null
 ): TaskPriority {
-  if (proposedPriority !== 'CRITICAL') return 'NORMAL';
   if (existingPriority === 'CRITICAL') return 'CRITICAL';
-  return hasExplicitUrgencyOrCriticalCue(userText, taskTitle) ? 'CRITICAL' : 'NORMAL';
+  if (proposedPriority === 'CRITICAL') {
+    return hasExplicitUrgencyOrCriticalCue(userText, taskTitle) ? 'CRITICAL' : 'NORMAL';
+  }
+  return hasUnambiguousCriticalCue(userText, taskTitle) ? 'CRITICAL' : 'NORMAL';
 }
 
 /**
@@ -4958,9 +5015,10 @@ export function toPromptSafeTelemetry<T extends { voidedTitles?: string[] }>(
 }
 
 /**
- * Learns an adaptive local day-cutoff hour from recent cleanly closed sessions (default 04:00 AM).
- * Night owls who consistently close days between 00:00 and 07:59 shift cleanly to [02..08]
- * without drifting randomly across the clock.
+ * Learns a truly 24-hour circular day-cutoff hour from recent cleanly closed sessions (default 04:00 AM).
+ * Handles early sleepers (e.g. closing ~22:00 -> 23:00), late-night workers (~01:30 -> 03:00),
+ * night owls (~05:30 -> 07:00), and shift workers (~13:00 -> 14:00) using circular mean mod 24.
+ * Falls back cleanly to 04:00 when fewer than 3 closes exist or schedule variance is erratic (R < 0.45).
  */
 export function computeAdaptiveDayCutoffHour(
   closedSessions: Array<Pick<DailySession, 'pauseMode' | 'endedAt'>>,
@@ -4969,19 +5027,28 @@ export function computeAdaptiveDayCutoffHour(
   if (typeof explicitCutoffHour === 'number' && Number.isFinite(explicitCutoffHour)) {
     return Math.min(23, Math.max(0, Math.round(explicitCutoffHour)));
   }
-  const nightEnds = closedSessions
+  const closeHours = closedSessions
     .filter((s) => s.pauseMode === 'clean_end_day' && typeof s.endedAt === 'number' && Number.isFinite(s.endedAt))
     .slice(-7)
     .map((s) => {
       const d = new Date(s.endedAt as number);
       return d.getHours() + d.getMinutes() / 60;
-    })
-    .filter((h) => h >= 0 && h < 8);
-  if (nightEnds.length < 3) return 4;
-  nightEnds.sort((a, b) => a - b);
-  const mid = Math.floor(nightEnds.length / 2);
-  const median = nightEnds.length % 2 === 0 ? (nightEnds[mid - 1] + nightEnds[mid]) / 2 : nightEnds[mid];
-  return Math.min(8, Math.max(2, Math.ceil(median) + 1));
+    });
+  if (closeHours.length < 3) return 4;
+
+  const twoPi = Math.PI * 2;
+  let sumSin = 0;
+  let sumCos = 0;
+  for (const h of closeHours) {
+    const angle = (h / 24) * twoPi;
+    sumSin += Math.sin(angle);
+    sumCos += Math.cos(angle);
+  }
+  const resultantR = Math.hypot(sumSin, sumCos) / closeHours.length;
+  if (resultantR < 0.45) return 4;
+
+  const meanHour = ((Math.atan2(sumSin, sumCos) / twoPi) * 24 + 24) % 24;
+  return (Math.round(meanHour) + 1) % 24;
 }
 
 export function getLogicalDateKey(tsMs: number, cutoffHour: number = 4): string {

@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
 import { VOIDCAT_GITHUB_URL } from '../core/logic';
+import { openExternalUrlIfNative } from '../services/platformBridge';
 
 export const PrivacyModal: React.FC = () => {
   const open = useVoidCatStore((s) => s.privacyModalOpen);
@@ -114,6 +115,9 @@ export const PrivacyModal: React.FC = () => {
             href={VOIDCAT_GITHUB_URL}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => {
+              if (openExternalUrlIfNative(VOIDCAT_GITHUB_URL)) e.preventDefault();
+            }}
             data-testid="privacy-github-link"
             className="vc-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm inline-flex items-center gap-2 min-h-[44px]"
           >

@@ -78,6 +78,7 @@ import {
   shouldTriggerEmergencyFreezeCheck,
   shouldTriggerQuickSwipeNudge,
   stripInternalMemoryTags,
+  supplementMissingBrainDumpTasks,
   syncDurableEntriesToCoreMemory,
   toPromptSafeTelemetry,
   validateAndApplyTaskMutations,
@@ -2701,8 +2702,13 @@ export const useVoidCatStore = create<VoidCatStore>()(
           await db.activeProjects.bulkPut(mergedProjects);
         }
 
-        // Online AI succeeded cleanly: keep ONLY the tasks derived directly from the user's brain dump (never materialize unrequested filler steps)
-        const enrichedTasks = createdTasks;
+        // Restore any distinct items from long messy ADHD brain dumps (up to 40) that the AI may have omitted
+        const enrichedTasks = supplementMissingBrainDumpTasks({
+          dumpText,
+          sessionId: session.id,
+          aiCreatedTasks: createdTasks,
+          nowMs: now,
+        });
 
         const existingSessionTasks = get().tasks.filter(
           (t) =>

@@ -43,6 +43,7 @@ import {
   getCurrentNotificationPermission,
   hashPasscode,
   isTauriDesktop,
+  openExternalUrlIfNative,
   requestNotificationPermissionSafe,
   sendTestSilentNotification,
   type VoidNotificationPermissionState,
@@ -853,6 +854,12 @@ export const SettingsModal: React.FC = () => {
                   }#free-api-key`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    const url = `${VOIDCAT_GITHUB_URL}/blob/main/${
+                      lang.toLowerCase().startsWith('fa') ? 'GUIDE.fa.md' : 'GUIDE.md'
+                    }#free-api-key`;
+                    if (openExternalUrlIfNative(url)) e.preventDefault();
+                  }}
                   data-testid="settings-free-apikey-link"
                   className="inline-flex items-center gap-1 mt-1.5 text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] transition-colors underline underline-offset-4 decoration-[var(--vc-border)] hover:decoration-[var(--vc-amber)]"
                 >
@@ -1542,16 +1549,6 @@ export const SettingsModal: React.FC = () => {
                     <Download className="w-4 h-4" />
                     <span>{translate(lang, 'settings.exportJson')}</span>
                   </button>
-                  {Capacitor.isNativePlatform() && (
-                    <button
-                      type="button"
-                      data-testid="export-share-btn"
-                      onClick={() => void handleExport('share')}
-                      className="vc-btn min-h-[44px] px-4 rounded-xl text-xs text-[var(--vc-text-muted)] flex items-center gap-2"
-                    >
-                      <span>{translate(lang, 'settings.exportShare')}</span>
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -1998,6 +1995,9 @@ export const SettingsModal: React.FC = () => {
                   href={VOIDCAT_GITHUB_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (openExternalUrlIfNative(VOIDCAT_GITHUB_URL)) e.preventDefault();
+                  }}
                   data-testid="settings-github-link"
                   className="vc-btn min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"
                 >
@@ -2011,6 +2011,9 @@ export const SettingsModal: React.FC = () => {
                   href={VOIDCAT_COFFEE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (openExternalUrlIfNative(VOIDCAT_COFFEE_URL)) e.preventDefault();
+                  }}
                   data-testid="settings-coffee-link"
                   className="vc-btn min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"
                 >
@@ -2040,6 +2043,9 @@ export const SettingsModal: React.FC = () => {
                       href={SUPPORT_LINK}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        if (openExternalUrlIfNative(SUPPORT_LINK)) e.preventDefault();
+                      }}
                       className="vc-btn inline-flex items-center min-h-[42px] px-4 rounded-xl text-xs font-medium"
                     >
                       {translate(lang, 'settings.supportLinkBtn')}

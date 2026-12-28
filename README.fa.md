@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-99%2F99%20passing-18181b?style=flat-square" alt="Tests: 99/99 Passing" />
+  <img src="https://img.shields.io/badge/tests-100%2F100%20passing-18181b?style=flat-square" alt="Tests: 100/100 Passing" />
 </p>
 
 <p>
@@ -273,10 +273,10 @@ VoidCat آگاهانه از افسانه‌های زرد روان‌شناسی �
     Mark, G., Gudith, D., & Klocke, U. (2008). *The Cost of Interrupted Work: More Speed and Stress*. CHI 2008, 107–110. [doi:10.1145/1357054.1357072](https://doi.org/10.1145/1357054.1357072)
     به همین دلیل عبور از آستانهٔ `max(2x برآورد, برآورد + 10 دقیقه)` فقط یک خط آرام کهربایی زیر تایمر (و در صورت پس‌زمینه بودن، یک اعلان بی‌صدا در کانال `voidcat_soft_nudges`) نشان می‌دهد، نه پاپ‌آپ مسدودکننده.
 
-26. **مدل دوفرآیندی خواب و جت‌لگ اجتماعی (مرز روز تطبیقی)**
+26. **مدل دوفرآیندی خواب و جت‌لگ اجتماعی (مرز روز هوشمند ۲۴ ساعته)**
     Borbély, A. A. (1982). *A two process model of sleep regulation*. Human Neurobiology, 1(3), 195–204.
     Wittmann, M., et al. (2006). *Social Jetlag: Misalignment of Biological and Social Time*. Chronobiology International, 23(1–2), 497–509. [doi:10.1080/07420520500545979](https://doi.org/10.1080/07420520500545979)
-    روز زیستی معمولاً ساعت `00:00` تمام نمی‌شود؛ مرز پیش‌فرض `04:00` است، برای شب‌بیداران خودکار بین `02:00 تا 08:00` تنظیم می‌شود و در **تنظیمات > تایمر** قابل بازنویسی دستی برای سحرخیزهاست.
+    روز زیستی معمولاً ساعت `00:00` تمام نمی‌شود؛ حالت هوشمند با **میانگین دایره‌ای ۲۴ ساعته (Circular Mean mod 24)** ساعت واقعی بستن روز را برای سحرخیزها، شب‌بیداران و شیفت‌کاران یاد می‌گیرد (و در **تنظیمات > تایمر** انتخابگر مات تمام ۲۴ ساعت هم در دسترس است).
 
 27. **پیوستگی ادراکی حرکت و انیمیشن‌های GPU**
     Tversky, B., Morrison, J. B., & Betrancourt, M. (2002). *Animation: can it facilitate?* International Journal of Human-Computer Studies, 57(4), 247–262. [doi:10.1006/ijhc.2002.1017](https://doi.org/10.1006/ijhc.2002.1017)

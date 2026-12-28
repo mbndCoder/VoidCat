@@ -392,6 +392,21 @@ public class VoidCatTimerService extends Service {
                     });
                 }
             }, "VoidCatFileSave");
+            this.bridge.getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void open(final String url) {
+                    runOnUiThread(() -> {
+                        try {
+                            if (url == null || url.isEmpty()) return;
+                            if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+                            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(intent);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                }
+            }, "VoidCatExternalLink");
         }`;
 
     if (/void\s+onCreate\s*\(\s*Bundle\b/.test(java) && /super\.onCreate\([^)]*\);/.test(java)) {

@@ -94,7 +94,7 @@ function isMobileBrowser(): boolean {
 function getMobileResumeHint(lang: string): string {
   const norm = (lang || 'en').toLowerCase().split('-')[0];
   if (norm === 'fa') {
-    return 'ضبط متوقف شد. دوباره روی میکروفون بزن یا بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا دانلود کن.';
+    return 'ضبط متوقف شد. دوباره روی میکروفون بزن یا بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن.';
   }
   if (norm === 'ar') {
     return 'توقف التسجيل. اضغط على الميكروفون للمتابعة أو نزّل حزمة الصوت دون اتصال (tinyasr) من إعدادات الصوت.';
@@ -528,24 +528,24 @@ class PatchedWebSpeechProvider implements SttProvider {
       if (err === 'not-allowed' || err === 'service-not-allowed') {
         opts.onError(
           isFa
-            ? 'دسترسی میکروفون داده نشد. از تنظیمات گوشی/مرورگر اجازه میکروفون را برای VoidCat فعال کن.'
-            : 'Microphone permission was denied. Enable mic access for VoidCat in device/browser settings.'
+            ? 'دسترسی میکروفون روی این دستگاه فعال نیست. اجازه میکروفون را برای VoidCat در تنظیمات دستگاه فعال کن.'
+            : 'Microphone permission is not enabled on this device. Enable mic access for VoidCat in device settings.'
         );
         return;
       }
       if (err === 'audio-capture') {
         opts.onError(
           isFa
-            ? 'میکروفونی روی دستگاه پیدا نشد یا در حال استفاده توسط برنامه دیگری است.'
-            : 'No microphone was found or it is busy in another app.'
+            ? 'میکروفونی روی این دستگاه پیدا نشد یا در حال استفاده توسط برنامه دیگری است.'
+            : 'No microphone was found on this device or it is busy in another app.'
         );
         return;
       }
       if (err === 'network') {
         opts.onError(
           isFa
-            ? 'سرویس تبدیل گفتار مرورگر پاسخ نمی‌دهد. می‌تونی بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا دانلود کنی.'
-            : 'Browser voice recognition is unavailable. You can download the offline voice pack (tinyasr) in Voice Settings.'
+            ? 'تشخیص گفتار آنلاین روی این دستگاه در دسترس نیست. بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن.'
+            : 'Online voice recognition is unavailable on this device. Download the offline voice pack (tinyasr) in Voice Settings.'
         );
         return;
       }
@@ -653,19 +653,11 @@ class PatchedWebSpeechProvider implements SttProvider {
   start(opts: SttSessionOptions): void {
     this.stop();
 
-    const isNativeAndroid = (() => {
-      try {
-        return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
-      } catch {
-        return false;
-      }
-    })();
-
-    if (!this.isSupported() || (isNativeAndroid && !getSpeechCtor())) {
+    if (!this.isSupported() || !getSpeechCtor()) {
       opts.onError(
         (opts.lang || '').toLowerCase().startsWith('fa')
-          ? 'سرویس تبدیل گفتار مرورگر روی این گوشی فعال نیست. بسته صوتی آفلاین (tinyasr) رو از تنظیمات صدا دانلود کن تا آفلاین و بدون قطع‌شدن کار کنه.'
-          : 'Browser voice dictation is unavailable on this device. Download the offline voice pack (tinyasr) in Voice Settings for reliable hands-free capture.'
+          ? 'تشخیص گفتار آنلاین روی این دستگاه فعال نیست. بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن تا آفلاین و بدون قطع‌شدن کار کنه.'
+          : 'Online voice dictation is not enabled on this device. Download the offline voice pack (tinyasr) in Voice Settings for reliable local capture.'
       );
       opts.onStateChange(false);
       return;
@@ -877,8 +869,8 @@ class NativeAndroidSpeechProvider implements SttProvider {
         } else if (msg === 'SPEECH_UNAVAILABLE') {
           curOpts?.onError(
             isFa
-              ? 'سرویس گفتار گوگل روی این گوشی در دسترس نیست. بسته صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن.'
-              : 'Device speech recognition service is unavailable. Download the offline voice pack (tinyasr) in Voice Settings.'
+              ? 'سرویس گفتار آنلاین روی این دستگاه در دسترس نیست. بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن.'
+              : 'Online speech recognition is not enabled on this device. Download the offline voice pack (tinyasr) in Voice Settings.'
           );
         } else {
           curOpts?.onError(

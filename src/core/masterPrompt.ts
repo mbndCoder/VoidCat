@@ -86,7 +86,7 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
   },
   "hidden_queue": [
     {
-      "title": "string (remaining distinct commitments for TODAY from brain_dump_text, ordered by prerequisite dependency, total 1-7 balanced cards)",
+      "title": "string (ALL remaining distinct commitments from brain_dump_text — even 15-30+ in a long messy dump, ordered by prerequisite dependency, NEVER cap at 7 or drop tasks)",
       "priority": "CRITICAL | NORMAL",
       "category": "urgent_survival | growth_skill | mechanical_body",
       "estimated_minutes": 15,
@@ -317,8 +317,8 @@ export function resolveUiLanguageName(code: string): string {
 const MODE_RULE_BLOCKS: Record<VoidCatAIMode, string> = {
   boot_up: `1. mode "boot_up": Accept natural free-form prose, voice transcripts, or short notes.
    - STRICT ZERO-FABRICATION RULE: Extract ONLY concrete tasks that the user explicitly mentioned in \`brain_dump_text\`. NEVER invent extra bonus tasks, filler steps, or unsolicited projects/suggestions when the user says they do not know what task to add yet or did NOT ask for suggestions!
-   - STRICT PRIORITY RULE: Default EVERY task to \`"NORMAL"\`. Mark a task \`"CRITICAL"\` ONLY if the user explicitly signals real-world urgency, a hard deadline, exam/medical/financial stakes, or explicitly calls it critical/vital/urgent — NEVER randomly mark ordinary tasks as \`"CRITICAL"\`.
-   - CLARIFICATION CHECK: If \`brain_dump_text\` is empty, just casual venting, an introduction/long-term goal statement with no concrete task for today (including "I don't know what to pick today"), or too vague to extract a real task the user actually stated (and they did NOT ask for suggestions), set \`needs_clarification=true\`, save any enduring identity/name/goals in \`core_memory_update.append\`, ask 1 crisp natural question in \`clarification_question\` & \`system_dialogue\`, and leave \`primary_task=null\`, \`hidden_queue=[]\`, \`new_or_updated_projects=[]\`. Otherwise set \`needs_clarification=false\` and extract ALL distinct real commitments the user stated for today into 1-7 concrete cards ordered by prerequisite dependency and calibrated to battery & local time of day.
+   - STRICT PRIORITY RULE: Default ordinary tasks to \`"NORMAL"\`. **DO** mark a task \`"CRITICAL"\` whenever it carries real-world urgency or hard stakes (exam, thesis defense, deadline, bill, rent, tax, invoice, check, loan, insurance, medicine, doctor/hospital/lab, flight, interview, contract, court, production outage, or explicitly called critical/vital/urgent) — never shyly downgrade genuine urgent stakes to \`"NORMAL"\`.
+   - CLARIFICATION CHECK: If \`brain_dump_text\` is empty, just casual venting, an introduction/long-term goal statement with no concrete task for today (including "I don't know what to pick today"), or too vague to extract a real task the user actually stated (and they did NOT ask for suggestions), set \`needs_clarification=true\`, save any enduring identity/name/goals in \`core_memory_update.append\`, ask 1 crisp natural question in \`clarification_question\` & \`system_dialogue\`, and leave \`primary_task=null\`, \`hidden_queue=[]\`, \`new_or_updated_projects=[]\`. Otherwise set \`needs_clarification=false\` and extract **ALL** distinct real commitments the user stated (even 15–30+ items in a long messy ADHD brain dump — NEVER cap at 7, NEVER skip or silently merge separate tasks; the single-card UI keeps them calm one at a time!) ordered by prerequisite dependency and calibrated to \`battery_percent\`.
    - Save the user's name, goals, enduring facts, or dated reminders directly in \`core_memory_update.append\`.
    - Favor tangible external-output steps over meta-planning tasks when both appear; keep at most 1 primary heavy cognitive track active (a low-decision physical anchor like exercise/health is fine in parallel).
    - NEVER re-suggest tasks already in today_done_titles.`,
