@@ -78,8 +78,8 @@ export const BootDumpView: React.FC = () => {
   };
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-5 pt-20 pb-8">
-      <div className="w-full max-w-xl flex flex-col">
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-xl flex flex-col">
         <div className="flex items-center justify-between mb-6 gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <VoidCatAvatar state="capture" size={92} />
@@ -267,9 +267,9 @@ export const BootBatteryView: React.FC = () => {
   const lang = settings.uiLanguage;
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md flex flex-col items-center text-center">
-        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'battery_check'} size={136} className="mb-6" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center">
+        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'battery_check'} size={136} className="mb-6 vc-landscape-compact-avatar" />
         <h1 className="text-xl font-semibold text-[var(--vc-text)] mb-6">
           {translate(lang, 'bootBattery.title')}
         </h1>
@@ -357,8 +357,8 @@ export const DumbModeView: React.FC = () => {
   };
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-5 pt-20 pb-8">
-      <div className="w-full max-w-xl space-y-5 min-w-0">
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-xl space-y-5 min-w-0">
         <div className="flex items-center gap-4 min-w-0">
           <VoidCatAvatar state={isErrorFallback ? 'offline' : 'capture'} size={108} />
           <div className="min-w-0 flex-1">

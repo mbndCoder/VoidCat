@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "کار «{title}» از {elapsed} دقیقه گذشت (برآورد {est} دقیقه).",
   "settings.dayCutoffLabel": "مرز شروع روز جدید",
   "settings.dayCutoffDesc": "خودکار شب‌بیداری را یاد می‌گیرد (۰۴:۰۰ تا ۰۸:۰۰). اگر زود می‌خوابی تغییرش بده.",
-  "settings.dayCutoffAuto": "خودکار (هوشمند)"
+  "settings.dayCutoffAuto": "خودکار (هوشمند)",
+  "settings.exportShare": "اشتراک‌گذاری بکاپ",
+  "settings.exportSaved": "بکاپ ذخیره شد.",
+  "settings.exportFailed": "ذخیرهٔ فایل بکاپ ناموفق بود."
 }

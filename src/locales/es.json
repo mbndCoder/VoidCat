@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "«{title}» superó {elapsed} min (est. {est} min).",
   "settings.dayCutoffLabel": "Cambio lógico de día",
   "settings.dayCutoffDesc": "Aprende noches tardías (04:00–08:00). Cámbialo si duermes temprano.",
-  "settings.dayCutoffAuto": "Auto (adaptativo)"
+  "settings.dayCutoffAuto": "Auto (adaptativo)",
+  "settings.exportShare": "Compartir copia",
+  "settings.exportSaved": "Copia guardada.",
+  "settings.exportFailed": "No se pudo guardar la copia."
 }

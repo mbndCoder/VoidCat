@@ -58,8 +58,8 @@ export const ScreenZero: React.FC = () => {
   ];
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-5 py-6">
-      <div className="w-full max-w-lg flex flex-col items-center text-center">
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-lg flex flex-col items-center text-center">
         {/* Language + Theme Selector Bar */}
         <div className="mb-5 w-full flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--vc-text-muted)]">
           <div ref={langMenuRef} className="relative">

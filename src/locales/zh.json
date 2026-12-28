@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "“{title}”已超过 {elapsed} 分钟（预估 {est} 分钟）。",
   "settings.dayCutoffLabel": "逻辑日切时间",
   "settings.dayCutoffDesc": "自动学习晚睡习惯（04:00–08:00）。早睡可手动覆盖。",
-  "settings.dayCutoffAuto": "自动（自适应）"
+  "settings.dayCutoffAuto": "自动（自适应）",
+  "settings.exportShare": "分享备份",
+  "settings.exportSaved": "备份已保存。",
+  "settings.exportFailed": "无法保存备份文件。"
 }

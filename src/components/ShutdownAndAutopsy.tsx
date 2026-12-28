@@ -50,9 +50,9 @@ export const ShutdownValidationView: React.FC = () => {
   };
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-5 py-12">
-      <div className="w-full max-w-xl flex flex-col items-center text-center">
-        <VoidCatAvatar state="stargazer" size={124} className="mb-4" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-xl flex flex-col items-center text-center">
+        <VoidCatAvatar state="stargazer" size={124} className="mb-4 vc-landscape-compact-avatar" />
 
         {shutdownIsEmptyWake ? (
           <div className="w-full max-w-md flex flex-col items-center">
@@ -295,12 +295,12 @@ export const SocraticAutopsyView: React.FC = () => {
   };
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-lg flex flex-col items-center">
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-lg flex flex-col items-center pb-6">
         <VoidCatAvatar
           state={isAiBusy ? 'thinking' : isOfflineDumbMode ? 'offline' : 'stargazer'}
           size={136}
-          className="mb-5"
+          className="mb-5 vc-landscape-compact-avatar"
         />
         {autopsyState?.mode === 'weekly' && (
           <p

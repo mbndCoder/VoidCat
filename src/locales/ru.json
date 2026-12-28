@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "«{title}» идёт уже {elapsed} мин (оценка {est} мин).",
   "settings.dayCutoffLabel": "Граница нового дня",
   "settings.dayCutoffDesc": "Сам подстраивается под поздний сон (04:00–08:00). Задайте вручную, если ложитесь рано.",
-  "settings.dayCutoffAuto": "Авто (адаптивно)"
+  "settings.dayCutoffAuto": "Авто (адаптивно)",
+  "settings.exportShare": "Поделиться",
+  "settings.exportSaved": "Копия сохранена.",
+  "settings.exportFailed": "Не удалось сохранить копию."
 }

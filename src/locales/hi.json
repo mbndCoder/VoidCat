@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "\"{title}\" {elapsed} मि से आगे निकल गया (अनुमान {est} मि)।",
   "settings.dayCutoffLabel": "नए दिन की सीमा",
   "settings.dayCutoffDesc": "देर रात की आदत अपने-आप सीखता है (04:00–08:00)। जल्दी सोते हों तो बदलें।",
-  "settings.dayCutoffAuto": "ऑटो (अनुकूल)"
+  "settings.dayCutoffAuto": "ऑटो (अनुकूल)",
+  "settings.exportShare": "बैकअप शेयर करें",
+  "settings.exportSaved": "बैकअप सहेजा गया।",
+  "settings.exportFailed": "बैकअप सहेजा नहीं जा सका।"
 }

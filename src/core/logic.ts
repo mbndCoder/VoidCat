@@ -446,16 +446,44 @@ export const COMPLETION_GRACE_MINUTES = 5;
 
 /**
  * Returns true when elapsed time satisfies the 5-minute completion grace margin
- * (e.g., finishing a 10m task in 5m never triggers a warning; <=5m tasks pass at >=15s).
+ * (e.g., finishing a 10m task in 5m never triggers a warning).
+ * Tiny tasks (<=6m) still require a realistic floor (>=45s or 15s/est-min) so spam-swipes are caught.
  */
 export function meetsCompletionGraceWindow(estimatedMin: number, elapsedMs: number): boolean {
   if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return false;
   const est = Math.max(1, Number(estimatedMin) || 1);
-  if (est <= COMPLETION_GRACE_MINUTES) {
-    return elapsedMs >= 15_000;
+  if (est <= 6) {
+    return elapsedMs >= Math.max(45_000, est * 15_000);
   }
   const graceMin = Math.max(2, est - COMPLETION_GRACE_MINUTES);
   return elapsedMs >= graceMin * 60_000;
+}
+
+/**
+ * Pure swipe gesture classifier shared by ZenTunnelView pointer/touch handlers and unit tests.
+ */
+export function classifyCardSwipeGesture(params: {
+  dx: number;
+  dy: number;
+  dtMs: number;
+  axisLock?: 'h' | 'v' | null;
+}): 'done' | 'void' | 'shred' | null {
+  const { dx, dy } = params;
+  const dt = Math.max(16, params.dtMs);
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+  const vx = dx / dt;
+  const vy = dy / dt;
+  const lock = params.axisLock ?? null;
+
+  if (lock === 'h' || (lock !== 'v' && absX >= absY * 0.9)) {
+    if (dx > 52 || (dx > 28 && vx > 0.3)) return 'done';
+    if (dx < -52 || (dx < -28 && vx < -0.3)) return 'void';
+  }
+  if (lock === 'v' || (lock !== 'h' && dy > absX * 0.95)) {
+    if (dy > 56 || (dy > 32 && vy > 0.32)) return 'shred';
+  }
+  return null;
 }
 
 /**
@@ -573,7 +601,8 @@ export function shouldTriggerQuickSwipeNudge(params: {
   const baseline = params.task.shownOnScreenAt ?? params.task.createdAt;
   const elapsedOnScreen = Math.max(0, params.completedAtMs - baseline);
   const withinGrace = meetsCompletionGraceWindow(estimatedMin, elapsedOnScreen);
-  const isRapidTimerless = !withinGrace && elapsedOnScreen < 30_000;
+  const rapidWindowMs = estimatedMin >= 10 ? 45_000 : 35_000;
+  const isRapidTimerless = !withinGrace && elapsedOnScreen < rapidWindowMs;
 
   if (!isSingleSuspicious && !isRapidTimerless) {
     return { trigger: false, isSuspectFake: false, nextConsecutiveCount: 0 };

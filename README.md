@@ -14,7 +14,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-98%2F98%20passing-18181b?style=flat-square" alt="Tests: 98/98 Passing" />
+  <img src="https://img.shields.io/badge/tests-99%2F99%20passing-18181b?style=flat-square" alt="Tests: 99/99 Passing" />
 </p>
 
 <p>
@@ -297,6 +297,11 @@ VoidCat intentionally rejects pop-psychology myths (no "21-day habit rule," no l
 27. **Perceptual Motion Continuity & Spatial Affordance**
     Tversky, B., Morrison, J. B., & Betrancourt, M. (2002). *Animation: can it facilitate?* International Journal of Human-Computer Studies, 57(4), 247–262. [doi:10.1006/ijhc.2002.1017](https://doi.org/10.1006/ijhc.2002.1017)
     Each card gesture uses GPU-only `transform`, `opacity`, and `clip-path` transitions that mirror the real operation (3 clipped slices matching 3 shredded micro-steps, full event-horizon sink for discard, elastic spit-back for protected Critical cards).
+
+28. **Readable Default Typography & Touch Target Ergonomics**
+    Legge, G. E., & Bigelow, C. A. (2011). *Does print size matter for reading? A review of findings from vision science and typography*. Journal of Vision, 11(5):8. [doi:10.1167/11.5.8](https://doi.org/10.1167/11.5.8)
+    Fitts, P. M. (1954). *The information capacity of the human motor system in controlling the amplitude of movement*. Journal of Experimental Psychology, 47(6), 381–391. [doi:10.1037/h0055392](https://doi.org/10.1037/h0055392)
+    Why VoidCat ships with a generous default font scale (`17.25px` root, scaling up to `20px`), `≥44px` tap targets, safe top-down scrolling (`my-auto` instead of flex-clipping `justify-center`) so bottom actions stay reachable in landscape and long nightly reviews, and window-scoped pointer+touch drag handling.
 
 > **Honest engineering note on live AI behavior:** No LLM is 100% deterministic. In adversarial red-team runs on `gemini-flash-lite-latest`, Void consistently rejected self-loathing, permanent-surrender pacts ("eat and sleep forever"), victimhood manipulation, AI-dependence isolation, 3-hour Notion procrastination, and fake quick swipes, while honoring genuine pain and self-harm boundaries. Smaller models can still occasionally produce a minor typo or slightly mixed register, which is why hard rules (never auto-marking Done, blocking unsolicited deletions/deferrals on pain reports, filtering jokes out of memory) are enforced in deterministic TypeScript code in `src/core/logic.ts` rather than trusting prompt text alone.
 

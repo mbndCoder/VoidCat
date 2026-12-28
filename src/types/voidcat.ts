@@ -437,6 +437,7 @@ export interface VoidChatMessage {
   text: string;
   timestamp: number;
   animate?: boolean;
+  source?: 'user' | 'chat' | 'next_task' | 'system';
   suggestedActions?: SuggestedVoidAction[];
 }
 

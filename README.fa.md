@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-98%2F98%20passing-18181b?style=flat-square" alt="Tests: 98/98 Passing" />
+  <img src="https://img.shields.io/badge/tests-99%2F99%20passing-18181b?style=flat-square" alt="Tests: 99/99 Passing" />
 </p>
 
 <p>
@@ -281,6 +281,11 @@ VoidCat آگاهانه از افسانه‌های زرد روان‌شناسی �
 27. **پیوستگی ادراکی حرکت و انیمیشن‌های GPU**
     Tversky, B., Morrison, J. B., & Betrancourt, M. (2002). *Animation: can it facilitate?* International Journal of Human-Computer Studies, 57(4), 247–262. [doi:10.1006/ijhc.2002.1017](https://doi.org/10.1006/ijhc.2002.1017)
     خردکن واقعی ۳ تکه (هم‌تراز با ۳ گام کوچک هوش مصنوعی)، بلعیده شدن کامل در سیاه‌چاله، پرتاب ارتجاعی کار حیاتی و مهر تیک سبز همگی با `transform`، `opacity` و `clip-path` بدون `blur` اجرا می‌شوند تا روی ۶۰/۱۲۰ هرتز اندروید روان بمانند.
+
+28. **خوانایی پیش‌فرض و ارگونومی لمس در عمودی و افقی**
+    Legge, G. E., & Bigelow, C. A. (2011). *Does print size matter for reading?* Journal of Vision, 11(5):8. [doi:10.1167/11.5.8](https://doi.org/10.1167/11.5.8)
+    Fitts, P. M. (1954). *The information capacity of the human motor system*. Journal of Experimental Psychology, 47(6), 381–391. [doi:10.1037/h0055392](https://doi.org/10.1037/h0055392)
+    سایز فونت پیش‌فرض برای خوانایی فارسی و انگلیسی روی گوشی بزرگ‌تر شده (`17.25px` تا `20px`)، تمام صفحات با اسکرول ایمن از بالا به پایین (`vc-station-scroll` + `my-auto`) در حالت افقی و بازبینی‌های طولانی بدون قفل شدن دکمه‌های پایینی پیمایش می‌شوند، و موتور سوایپ دوگانه (`pointer + touch`) با لیسنر سطح پنجره روی WebView اندروید قفل نمی‌شود.
 
 > **یادداشت صادقانه دربارهٔ رفتار واقعی هوش مصنوعی:** هیچ مدل زبانی صددرصد قطعی نیست. در تست‌های تقابلی زنده روی `gemini-flash-lite-latest`، وُید در برابر تحقیر خود، معاملهٔ تسلیم («همیشه بخور و بخواب»)، قربانی‌نمایی و فشار احساسی، وابستگی به هوش مصنوعی، برنامه‌ریزی ۳ ساعتهٔ نوشن برای فرار و تیک سریع ۵ ثانیه‌ای محکم و رک ایستاد، و در عین حال درد واقعی و مرز خودآسیبی را درست رعایت کرد. با این حال مدل‌های کوچک گاهی ممکن است یک تایپوی ریز یا نوسان خفیف لحن داشته باشند؛ به همین دلیل قوانین حیاتی (ممنوعیت `Done` خودکار، قفل حذف و تعویق خودسرانه روی درد، و فیلتر شوخی از حافظه) مستقیماً با کد قطعی TypeScript در `src/core/logic.ts` محافظت می‌شوند.
 

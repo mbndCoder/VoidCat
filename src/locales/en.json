@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "\"{title}\" passed {elapsed}m (est. {est}m).",
   "settings.dayCutoffLabel": "Logical day rollover",
   "settings.dayCutoffDesc": "Auto learns late nights (04:00–08:00). Override if you sleep early.",
-  "settings.dayCutoffAuto": "Auto (adaptive)"
+  "settings.dayCutoffAuto": "Auto (adaptive)",
+  "settings.exportShare": "Share backup",
+  "settings.exportSaved": "Backup saved.",
+  "settings.exportFailed": "Could not save backup file."
 }

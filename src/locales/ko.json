@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "\"{title}\" 작업이 {elapsed}분을 지났습니다 (예상 {est}분).",
   "settings.dayCutoffLabel": "하루 전환 시각",
   "settings.dayCutoffDesc": "늦은 취침을 자동 학습(04:00–08:00)합니다. 일찍 자면 직접 지정하세요.",
-  "settings.dayCutoffAuto": "자동 (적응형)"
+  "settings.dayCutoffAuto": "자동 (적응형)",
+  "settings.exportShare": "공유",
+  "settings.exportSaved": "백업을 저장했습니다.",
+  "settings.exportFailed": "백업을 저장하지 못했습니다."
 }

@@ -294,21 +294,35 @@ public class VoidCatTimerService extends Service {
 `;
   fs.writeFileSync(timerServicePath, timerServiceJava, 'utf8');
 
-  if (!java.includes('VoidCatFullscreen') || !java.includes('VoidCatTimer')) {
+  if (!java.includes('VoidCatFullscreen') || !java.includes('VoidCatTimer') || !java.includes('VoidCatFileSave')) {
     const neededImports = [
+      'import android.app.Activity;',
       'import android.content.Intent;',
+      'import android.net.Uri;',
       'import android.os.Build;',
       'import android.os.Bundle;',
       'import android.webkit.JavascriptInterface;',
       'import androidx.core.view.WindowCompat;',
       'import androidx.core.view.WindowInsetsCompat;',
       'import androidx.core.view.WindowInsetsControllerCompat;',
+      'import java.io.OutputStream;',
+      'import java.nio.charset.StandardCharsets;',
     ].filter((imp) => !java.includes(imp));
 
     if (neededImports.length > 0) {
       java = java.replace(
         /import com\.getcapacitor\.BridgeActivity;/,
         `${neededImports.join('\n')}\nimport com.getcapacitor.BridgeActivity;`
+      );
+    }
+
+    if (!java.includes('private String pendingSaveJsonContent')) {
+      java = java.replace(
+        /public class MainActivity extends BridgeActivity\s*\{/,
+        `public class MainActivity extends BridgeActivity {
+    private static final int REQ_SAVE_JSON = 9142;
+    private String pendingSaveJsonContent = null;
+`
       );
     }
 
@@ -360,6 +374,24 @@ public class VoidCatTimerService extends Service {
                     }
                 }
             }, "VoidCatTimer");
+            this.bridge.getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void saveJson(final String fileName, final String content) {
+                    runOnUiThread(() -> {
+                        try {
+                            pendingSaveJsonContent = content != null ? content : "";
+                            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("application/json");
+                            intent.putExtra(Intent.EXTRA_TITLE, fileName != null && !fileName.isEmpty() ? fileName : "voidcat_backup.json");
+                            startActivityForResult(intent, REQ_SAVE_JSON);
+                        } catch (Exception e) {
+                            pendingSaveJsonContent = null;
+                            notifySaveJsonResult("error");
+                        }
+                    });
+                }
+            }, "VoidCatFileSave");
         }`;
 
     if (/void\s+onCreate\s*\(\s*Bundle\b/.test(java) && /super\.onCreate\([^)]*\);/.test(java)) {
@@ -369,8 +401,8 @@ public class VoidCatTimerService extends Service {
       );
     } else {
       java = java.replace(
-        /public class MainActivity extends BridgeActivity\s*\{/,
-        `public class MainActivity extends BridgeActivity {
+        /public class MainActivity extends BridgeActivity\s*\{([\s\S]*?pendingSaveJsonContent = null;\n)/,
+        `public class MainActivity extends BridgeActivity {$1
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -379,6 +411,50 @@ ${bridgesRegisterSnippet}
 `
       );
     }
+
+    if (!java.includes('private void notifySaveJsonResult(')) {
+      const saveResultSnippet = `
+    private void notifySaveJsonResult(final String status) {
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        final String safe = status != null ? status : "error";
+        runOnUiThread(() -> this.bridge.getWebView().evaluateJavascript(
+            "window.__voidcatSaveJsonCallback && window.__voidcatSaveJsonCallback('" + safe + "');",
+            null
+        ));
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SAVE_JSON) return;
+        final String payload = pendingSaveJsonContent;
+        pendingSaveJsonContent = null;
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null || payload == null) {
+            notifySaveJsonResult("cancelled");
+            return;
+        }
+        try {
+            Uri uri = data.getData();
+            OutputStream out = getContentResolver().openOutputStream(uri);
+            if (out == null) {
+                notifySaveJsonResult("error");
+                return;
+            }
+            out.write(payload.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+            notifySaveJsonResult("saved");
+        } catch (Exception e) {
+            notifySaveJsonResult("error");
+        }
+    }
+`;
+      const lastBraceIdx = java.lastIndexOf('}');
+      if (lastBraceIdx !== -1) {
+        java = java.slice(0, lastBraceIdx) + saveResultSnippet + '}\n';
+      }
+    }
+
     fs.writeFileSync(mainActivityPath, java, 'utf8');
   }
 }

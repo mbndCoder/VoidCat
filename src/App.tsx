@@ -338,11 +338,11 @@ export default function App() {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={currentStation}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full min-h-[100dvh]"
+              initial={{ opacity: 0, scale: 0.994 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.996 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full min-h-[100dvh] overflow-x-clip"
             >
               {currentStation === 'privacy_lock' && <PrivacyLockView />}
               {currentStation === 'screen_zero' && <ScreenZero />}

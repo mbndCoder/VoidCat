@@ -161,6 +161,8 @@ export const SettingsModal: React.FC = () => {
 
   // Backup & Reset states
   const [includeSecrets, setIncludeSecrets] = useState(false);
+  const [exportStatus, setExportStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [cutoffPickerOpen, setCutoffPickerOpen] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
@@ -243,6 +245,8 @@ export const SettingsModal: React.FC = () => {
       cancelActivePing();
       setProviderMenuOpen(false);
       setLangMenuOpen(false);
+      setCutoffPickerOpen(false);
+      setExportStatus(null);
       setEditingCoreMemory(false);
       setMemoryDeleteConfirmOpen(false);
       setResetConfirmOpen(false);
@@ -379,12 +383,54 @@ export const SettingsModal: React.FC = () => {
     void updateSettings({ pomodoroConfig: nextCfg });
   };
 
-  const handleExport = async () => {
+  const handleExport = async (mode: 'save' | 'share' = 'save') => {
+    setExportStatus(null);
     const payload = await exportFullBackup(includeSecrets);
     const json = JSON.stringify(payload, null, 2);
     const fileName = `voidcat_backup_${new Date().toISOString().slice(0, 10)}.json`;
-    try {
-      if (Capacitor.isNativePlatform()) {
+
+    // 1. On Android native, open the real OS File Manager Save-As picker (ACTION_CREATE_DOCUMENT)
+    if (mode === 'save' && Capacitor.isNativePlatform()) {
+      const nativeSave = (
+        window as unknown as {
+          VoidCatFileSave?: { saveJson?: (name: string, content: string) => void };
+          __voidcatSaveJsonCallback?: (status: string) => void;
+        }
+      ).VoidCatFileSave;
+      if (nativeSave?.saveJson) {
+        const result = await new Promise<'saved' | 'cancelled' | 'error'>((resolve) => {
+          const w = window as unknown as {
+            __voidcatSaveJsonCallback?: (status: string) => void;
+          };
+          const timer = setTimeout(() => {
+            w.__voidcatSaveJsonCallback = undefined;
+            resolve('cancelled');
+          }, 90_000);
+          w.__voidcatSaveJsonCallback = (status: string) => {
+            clearTimeout(timer);
+            w.__voidcatSaveJsonCallback = undefined;
+            resolve(status === 'saved' ? 'saved' : status === 'error' ? 'error' : 'cancelled');
+          };
+          try {
+            nativeSave.saveJson?.(fileName, json);
+          } catch {
+            clearTimeout(timer);
+            w.__voidcatSaveJsonCallback = undefined;
+            resolve('error');
+          }
+        });
+        if (result === 'saved') {
+          setExportStatus({ ok: true, msg: translate(lang, 'settings.exportSaved') });
+        } else if (result === 'error') {
+          setExportStatus({ ok: false, msg: translate(lang, 'settings.exportFailed') });
+        }
+        return;
+      }
+    }
+
+    // 2. Native Share sheet (explicit Share button, or iOS Files app / older Android fallback)
+    if (Capacitor.isNativePlatform()) {
+      try {
         await Filesystem.writeFile({
           path: fileName,
           data: json,
@@ -400,10 +446,13 @@ export const SettingsModal: React.FC = () => {
           url: uri,
         });
         return;
+      } catch {
+        setExportStatus({ ok: false, msg: translate(lang, 'settings.exportFailed') });
+        return;
       }
-    } catch {
-      // Fall back to standard download if native share sheet unavailable
     }
+
+    // 3. Web / Desktop browser download
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -413,6 +462,7 @@ export const SettingsModal: React.FC = () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setExportStatus({ ok: true, msg: translate(lang, 'settings.exportSaved') });
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -589,7 +639,7 @@ export const SettingsModal: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--vc-border)] shrink-0">
+        <div className="flex items-center justify-between px-5 py-4 [@media(max-height:500px)]:py-2 border-b border-[var(--vc-border)] shrink-0">
           <h2 id="settings-modal-title" className="text-base font-semibold">
             {translate(lang, 'settings.title')}
           </h2>
@@ -607,7 +657,7 @@ export const SettingsModal: React.FC = () => {
         {/* Clean 4-Tab Bar */}
         <div
           role="tablist"
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-4 py-2.5 border-b border-[var(--vc-border)] shrink-0"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-4 py-2.5 [@media(max-height:500px)]:py-1.5 border-b border-[var(--vc-border)] shrink-0"
         >
           {tabs.map((item) => (
             <button
@@ -617,7 +667,7 @@ export const SettingsModal: React.FC = () => {
               aria-selected={tab === item.id}
               data-testid={`settings-tab-${item.id}`}
               onClick={() => setTab(item.id)}
-              className={`min-h-[44px] px-2.5 rounded-lg text-xs text-center truncate transition-all duration-150 ${
+              className={`min-h-[44px] [@media(max-height:500px)]:min-h-[38px] px-2.5 rounded-lg text-xs text-center truncate transition-all duration-150 ${
                 tab === item.id
                   ? 'bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium border border-[var(--vc-amber)]'
                   : 'text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-bg)]/50 border border-transparent'
@@ -1047,45 +1097,85 @@ export const SettingsModal: React.FC = () => {
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-[var(--vc-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <label htmlFor="vc-day-cutoff-select" className="block font-medium text-[var(--vc-text)]">
-                      {translate(lang, 'settings.dayCutoffLabel')}
-                    </label>
-                    <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
-                      {translate(lang, 'settings.dayCutoffDesc')}
-                    </p>
-                  </div>
-                  <div className="relative shrink-0">
-                    <select
-                      id="vc-day-cutoff-select"
-                      data-testid="day-cutoff-select"
-                      dir="auto"
-                      value={
-                        typeof settings.dayCutoffHour === 'number' && Number.isFinite(settings.dayCutoffHour)
-                          ? String(settings.dayCutoffHour)
-                          : ''
-                      }
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        void updateSettings({
-                          dayCutoffHour: raw === '' ? null : Number(raw),
-                        });
-                      }}
-                      className="appearance-none min-h-[38px] min-w-[136px] ps-3.5 pe-8 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)] cursor-pointer"
+                <div className="pt-3 border-t border-[var(--vc-border)] space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <span className="block font-medium text-[var(--vc-text)]">
+                        {translate(lang, 'settings.dayCutoffLabel')}
+                      </span>
+                      <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+                        {translate(lang, 'settings.dayCutoffDesc')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="day-cutoff-trigger"
+                      aria-expanded={cutoffPickerOpen}
+                      onClick={() => setCutoffPickerOpen((v) => !v)}
+                      className="shrink-0 min-h-[40px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text)] inline-flex items-center gap-2 hover:border-[var(--vc-amber)] transition-colors"
                     >
-                      <option value="">{translate(lang, 'settings.dayCutoffAuto')}</option>
-                      {[0, 2, 3, 4, 5, 6, 7, 8, 10, 12, 18, 22].map((hr) => (
-                        <option key={hr} value={String(hr)}>
-                          {String(hr).padStart(2, '0')}:00
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      aria-hidden="true"
-                      className="pointer-events-none w-3.5 h-3.5 text-[var(--vc-text-faint)] absolute top-1/2 -translate-y-1/2 end-2.5"
-                    />
+                      <span className="font-timer">
+                        {typeof settings.dayCutoffHour === 'number' && Number.isFinite(settings.dayCutoffHour)
+                          ? `${String(settings.dayCutoffHour).padStart(2, '0')}:00`
+                          : translate(lang, 'settings.dayCutoffAuto')}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-[var(--vc-text-faint)] transition-transform ${
+                          cutoffPickerOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
                   </div>
+
+                  {cutoffPickerOpen && (
+                    <div
+                      data-testid="day-cutoff-grid"
+                      className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3 space-y-2.5"
+                    >
+                      <button
+                        type="button"
+                        data-testid="day-cutoff-auto-btn"
+                        onClick={() => {
+                          void updateSettings({ dayCutoffHour: null });
+                          setCutoffPickerOpen(false);
+                        }}
+                        className={`w-full min-h-[38px] px-3 rounded-lg border text-xs flex items-center justify-between transition-colors ${
+                          settings.dayCutoffHour === null || settings.dayCutoffHour === undefined
+                            ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
+                            : 'border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
+                        }`}
+                      >
+                        <span>{translate(lang, 'settings.dayCutoffAuto')}</span>
+                        {(settings.dayCutoffHour === null || settings.dayCutoffHour === undefined) && (
+                          <Check className="w-3.5 h-3.5 text-[var(--vc-amber)]" />
+                        )}
+                      </button>
+
+                      <div dir="ltr" className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                        {Array.from({ length: 24 }, (_, hr) => {
+                          const active = settings.dayCutoffHour === hr;
+                          return (
+                            <button
+                              key={hr}
+                              type="button"
+                              data-testid={`day-cutoff-hour-${hr}`}
+                              onClick={() => {
+                                void updateSettings({ dayCutoffHour: hr });
+                                setCutoffPickerOpen(false);
+                              }}
+                              className={`min-h-[36px] rounded-lg border font-timer text-xs transition-colors ${
+                                active
+                                  ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/16 text-[var(--vc-text)] font-semibold'
+                                  : 'border-[var(--vc-border)]/80 bg-[var(--vc-surface)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
+                              }`}
+                            >
+                              {String(hr).padStart(2, '0')}:00
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -1445,12 +1535,23 @@ export const SettingsModal: React.FC = () => {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => void handleExport()}
+                    data-testid="export-json-btn"
+                    onClick={() => void handleExport('save')}
                     className="vc-btn min-h-[44px] px-4 rounded-xl text-xs flex items-center gap-2"
                   >
                     <Download className="w-4 h-4" />
                     <span>{translate(lang, 'settings.exportJson')}</span>
                   </button>
+                  {Capacitor.isNativePlatform() && (
+                    <button
+                      type="button"
+                      data-testid="export-share-btn"
+                      onClick={() => void handleExport('share')}
+                      className="vc-btn min-h-[44px] px-4 rounded-xl text-xs text-[var(--vc-text-muted)] flex items-center gap-2"
+                    >
+                      <span>{translate(lang, 'settings.exportShare')}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -1467,6 +1568,17 @@ export const SettingsModal: React.FC = () => {
                     className="hidden"
                   />
                 </div>
+                {exportStatus && (
+                  <p
+                    role="status"
+                    data-testid="export-status"
+                    className={`text-xs ${
+                      exportStatus.ok ? 'text-[var(--vc-done)]' : 'text-[var(--vc-redline)]'
+                    }`}
+                  >
+                    {exportStatus.msg}
+                  </p>
+                )}
                 {importStatus &&
                   (importStatus === translate(lang, 'settings.importSuccess') ? (
                     <p className="text-xs text-[var(--vc-done)] break-words [overflow-wrap:anywhere]">

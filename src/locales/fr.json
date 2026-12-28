@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "« {title} » a dépassé {elapsed} min (est. {est} min).",
   "settings.dayCutoffLabel": "Bascule logique de journée",
   "settings.dayCutoffDesc": "S’adapte aux nuits tardives (04:00–08:00). Ajustez si vous dormez tôt.",
-  "settings.dayCutoffAuto": "Auto (adaptatif)"
+  "settings.dayCutoffAuto": "Auto (adaptatif)",
+  "settings.exportShare": "Partager",
+  "settings.exportSaved": "Sauvegarde enregistrée.",
+  "settings.exportFailed": "Échec de l’enregistrement."
 }

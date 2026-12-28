@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "تجاوزت «{title}» {elapsed} د (المقدر {est} د).",
   "settings.dayCutoffLabel": "حد بداية اليوم الجديد",
   "settings.dayCutoffDesc": "يتعلم السهر تلقائياً (04:00–08:00). عدّله إن كنت تنام باكراً.",
-  "settings.dayCutoffAuto": "تلقائي (متكيّف)"
+  "settings.dayCutoffAuto": "تلقائي (متكيّف)",
+  "settings.exportShare": "مشاركة النسخة",
+  "settings.exportSaved": "تم حفظ النسخة الاحتياطية.",
+  "settings.exportFailed": "تعذر حفظ ملف النسخة."
 }

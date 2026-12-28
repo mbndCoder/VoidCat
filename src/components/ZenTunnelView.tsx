@@ -28,6 +28,7 @@ import {
   calcRestRemainingAndOvertime,
   calcTaskAccumulatedWorkMs,
   calcTaskOverrunThresholdMinutes,
+  classifyCardSwipeGesture,
   formatTimerMMSS,
   isCriticalDescendant,
   resolveSafePomodoroBaselineMs,
@@ -102,8 +103,7 @@ export const ZenTunnelView: React.FC = () => {
   const isTimerPaused = Boolean(activeTimer && activeTimer.pausedAt !== null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
-  const [dragging, setDragging] = useState(false);
+  const [dragIntentState, setDragIntentState] = useState<'done' | 'void' | 'redline' | 'shred' | null>(null);
   const [redlineSpitback, setRedlineSpitback] = useState(false);
   const [exitAnim, setExitAnim] = useState<CardExitAnim>(null);
   const [awaitingAiTransition, setAwaitingAiTransition] = useState(false);
@@ -128,7 +128,7 @@ export const ZenTunnelView: React.FC = () => {
   const [reportVoiceLevel, setReportVoiceLevel] = useState(0);
   const [reportSttError, setReportSttError] = useState<string | null>(null);
 
-  const pointerStart = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null);
+  const pointerStart = useRef<{ x: number; y: number; time: number; pointerId: number | 'touch' } | null>(null);
   const lastCoordsRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const axisLockRef = useRef<'h' | 'v' | null>(null);
   const movedRef = useRef(false);
@@ -136,11 +136,19 @@ export const ZenTunnelView: React.FC = () => {
   const cardElRef = useRef<HTMLDivElement | null>(null);
   const dragIntentRef = useRef<'done' | 'void' | 'redline' | 'shred' | null>(null);
   const animBusyRef = useRef(false);
+  const animBusySinceRef = useRef(0);
+  const lastTouchGestureAtRef = useRef(0);
+  const isCurrentCriticalRef = useRef(false);
+  const activeTaskRef = useRef(activeTask);
+  const editingCardRef = useRef(editingCard);
   const pomodoroAutoTriggeredRef = useRef<string | null>(null);
   const overrunNotifiedTaskRef = useRef<string | null>(null);
   const [overrunSnoozeExtraMin, setOverrunSnoozeExtraMin] = useState(0);
 
   const isCurrentCritical = activeTask ? isCriticalDescendant(activeTask, tasks) : false;
+  isCurrentCriticalRef.current = isCurrentCritical;
+  activeTaskRef.current = activeTask;
+  editingCardRef.current = editingCard;
   const showRedlineBanner = Boolean(
     redlineBlockedBanner && activeTask && redlineBlockedTaskId === activeTask.id
   );
@@ -154,37 +162,25 @@ export const ZenTunnelView: React.FC = () => {
   const applyDirectCardTransform = useCallback((x: number, y: number, immediate: boolean) => {
     const el = cardElRef.current;
     if (!el) return;
+    el.style.willChange = immediate ? 'transform' : 'auto';
     el.style.transition = immediate
       ? 'none'
-      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background-color 160ms ease';
-    el.style.transform = `translate3d(${x * 0.92}px, ${y * 0.78}px, 0) rotate(${x * 0.024}deg)`;
+      : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background-color 160ms ease';
+    el.style.transform = `translate3d(${x * 0.94}px, ${y * 0.8}px, 0) rotate(${x * 0.024}deg)`;
   }, []);
 
-  const resetPointerDrag = useCallback(
-    (e?: React.PointerEvent<HTMLDivElement>) => {
-      if (dragRafRef.current !== null) {
-        cancelAnimationFrame(dragRafRef.current);
-        dragRafRef.current = null;
-      }
-      pointerStart.current = null;
-      axisLockRef.current = null;
-      movedRef.current = false;
-      dragIntentRef.current = null;
-      setDragging(false);
-      setDragOffset({ x: 0, y: 0 });
-      applyDirectCardTransform(0, 0, false);
-      if (e) {
-        try {
-          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        } catch {
-          // ignore if capture already released
-        }
-      }
-    },
-    [applyDirectCardTransform]
-  );
+  const resetPointerDrag = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+    pointerStart.current = null;
+    axisLockRef.current = null;
+    movedRef.current = false;
+    dragIntentRef.current = null;
+    setDragIntentState(null);
+    applyDirectCardTransform(0, 0, false);
+  }, [applyDirectCardTransform]);
 
   useEffect(() => {
     setEditingCard(false);
@@ -212,10 +208,21 @@ export const ZenTunnelView: React.FC = () => {
 
   // Stealth Mode fullscreen is now enforced globally in App.tsx across the ENTIRE app.
 
+  const isGestureLocked = useCallback(() => {
+    if (!animBusyRef.current) return false;
+    // Watchdog auto-release prevents a permanently frozen swipe lock on slow/interrupted Android animations
+    if (Date.now() - animBusySinceRef.current > 1800) {
+      animBusyRef.current = false;
+      return false;
+    }
+    return true;
+  }, []);
+
   const triggerAnimatedDone = useCallback(async () => {
-    if (!activeTask || animBusyRef.current) return;
+    if (!activeTask || isGestureLocked()) return;
     resetPointerDrag();
     animBusyRef.current = true;
+    animBusySinceRef.current = Date.now();
     try {
       setExitAnim('done');
       await new Promise((r) => setTimeout(r, 420));
@@ -228,13 +235,14 @@ export const ZenTunnelView: React.FC = () => {
       resetPointerDrag();
       animBusyRef.current = false;
     }
-  }, [activeTask, swipeRightDone, resetPointerDrag]);
+  }, [activeTask, isGestureLocked, swipeRightDone, resetPointerDrag]);
 
   const triggerAnimatedVoid = useCallback(async () => {
-    if (!activeTask || animBusyRef.current) return;
+    if (!activeTask || isGestureLocked()) return;
     resetPointerDrag();
     if (isCriticalDescendant(activeTask, tasks)) {
       animBusyRef.current = true;
+      animBusySinceRef.current = Date.now();
       try {
         const res = await swipeLeftVoid();
         if (res === 'redline_blocked') {
@@ -249,6 +257,7 @@ export const ZenTunnelView: React.FC = () => {
       return;
     }
     animBusyRef.current = true;
+    animBusySinceRef.current = Date.now();
     try {
       setExitAnim('void');
       await new Promise((r) => setTimeout(r, 450));
@@ -258,12 +267,13 @@ export const ZenTunnelView: React.FC = () => {
       resetPointerDrag();
       animBusyRef.current = false;
     }
-  }, [activeTask, tasks, swipeLeftVoid, resetPointerDrag]);
+  }, [activeTask, tasks, isGestureLocked, swipeLeftVoid, resetPointerDrag]);
 
   const triggerAnimatedShred = useCallback(async () => {
-    if (!activeTask || animBusyRef.current) return;
+    if (!activeTask || isGestureLocked()) return;
     resetPointerDrag();
     animBusyRef.current = true;
+    animBusySinceRef.current = Date.now();
     try {
       setExitAnim('shred');
       await new Promise((r) => setTimeout(r, 520));
@@ -277,7 +287,7 @@ export const ZenTunnelView: React.FC = () => {
       resetPointerDrag();
       animBusyRef.current = false;
     }
-  }, [activeTask, isOfflineDumbMode, swipeDownShred, resetPointerDrag]);
+  }, [activeTask, isOfflineDumbMode, isGestureLocked, swipeDownShred, resetPointerDrag]);
 
   // Escape & cleanup for Timer Stop modal
   useEffect(() => {
@@ -476,138 +486,181 @@ export const ZenTunnelView: React.FC = () => {
   });
   const showHoardingNudge = pausedSinceStoppedMin >= 5;
 
+  const beginDragGesture = useCallback(
+    (x: number, y: number, id: number | 'touch', target: EventTarget | null) => {
+      if (isGestureLocked() || editingCardRef.current || !activeTaskRef.current) return;
+      if ((target as HTMLElement | null)?.closest?.('button, input, textarea, select')) return;
+      // Auto-heal stale gestures (>2.5s) or interrupted pointer IDs instead of locking forever!
+      pointerStart.current = { x, y, time: Date.now(), pointerId: id };
+      lastCoordsRef.current = { x, y };
+      axisLockRef.current = null;
+      movedRef.current = false;
+      dragIntentRef.current = null;
+      setDragIntentState(null);
+    },
+    [isGestureLocked]
+  );
+
+  const updateDragGesture = useCallback(
+    (x: number, y: number, id: number | 'touch'): boolean => {
+      const start = pointerStart.current;
+      if (!start || start.pointerId !== id || isGestureLocked()) return false;
+      lastCoordsRef.current = { x, y };
+      const rawDx = x - start.x;
+      const rawDy = y - start.y;
+      const absX = Math.abs(rawDx);
+      const absY = Math.abs(rawDy);
+
+      if (!axisLockRef.current && Math.hypot(rawDx, rawDy) > 8) {
+        movedRef.current = true;
+        axisLockRef.current = absX >= absY * 0.9 ? 'h' : rawDy > 0 ? 'v' : 'h';
+      } else if (Math.hypot(rawDx, rawDy) > 8) {
+        movedRef.current = true;
+      }
+
+      const dx = axisLockRef.current === 'v' ? 0 : Math.max(-200, Math.min(200, rawDx));
+      const dy = axisLockRef.current === 'h' ? 0 : Math.max(0, Math.min(165, rawDy));
+
+      if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = requestAnimationFrame(() => {
+        dragRafRef.current = null;
+        applyDirectCardTransform(dx, dy, true);
+      });
+
+      const nextIntent: 'done' | 'void' | 'redline' | 'shred' | null =
+        axisLockRef.current === 'h'
+          ? dx > 34
+            ? 'done'
+            : dx < -34
+              ? isCurrentCriticalRef.current
+                ? 'redline'
+                : 'void'
+              : null
+          : axisLockRef.current === 'v' && dy > 36
+            ? 'shred'
+            : null;
+      if (nextIntent !== dragIntentRef.current) {
+        dragIntentRef.current = nextIntent;
+        setDragIntentState(nextIntent);
+      }
+      return movedRef.current;
+    },
+    [applyDirectCardTransform, isGestureLocked]
+  );
+
+  const commitSwipeGesture = useCallback(
+    async (endX: number, endY: number) => {
+      const start = pointerStart.current;
+      if (!start) return;
+      const dx = endX - start.x;
+      const dy = endY - start.y;
+      const dt = Math.max(16, Date.now() - start.time);
+      const lock = axisLockRef.current;
+      const didMove = movedRef.current;
+      resetPointerDrag();
+
+      const action = classifyCardSwipeGesture({ dx, dy, dtMs: dt, axisLock: lock });
+      if (action === 'done') {
+        await triggerAnimatedDone();
+        return;
+      }
+      if (action === 'void') {
+        await triggerAnimatedVoid();
+        return;
+      }
+      if (action === 'shred') {
+        await triggerAnimatedShred();
+        return;
+      }
+      if (!didMove) {
+        await toggleWorkTimer();
+      }
+    },
+    [resetPointerDrag, triggerAnimatedDone, triggerAnimatedVoid, triggerAnimatedShred, toggleWorkTimer]
+  );
+
+  // Window-scoped pointer + non-passive touch listeners so drags never drop off-card or freeze on Android WebView
+  useEffect(() => {
+    const onWinPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && Date.now() - lastTouchGestureAtRef.current < 500) return;
+      updateDragGesture(e.clientX, e.clientY, e.pointerId);
+    };
+    const onWinPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && Date.now() - lastTouchGestureAtRef.current < 500) return;
+      const start = pointerStart.current;
+      if (!start || start.pointerId !== e.pointerId) return;
+      void commitSwipeGesture(e.clientX, e.clientY);
+    };
+    const onWinPointerCancel = (e: PointerEvent) => {
+      const start = pointerStart.current;
+      if (!start || start.pointerId !== e.pointerId) return;
+      const last = lastCoordsRef.current;
+      if (Math.hypot(last.x - start.x, last.y - start.y) >= 34) {
+        void commitSwipeGesture(last.x, last.y);
+      } else {
+        resetPointerDrag();
+      }
+    };
+    const onWinTouchMove = (e: TouchEvent) => {
+      const start = pointerStart.current;
+      if (!start || start.pointerId !== 'touch') return;
+      const t = e.touches[0];
+      if (!t) return;
+      lastTouchGestureAtRef.current = Date.now();
+      const draggingNow = updateDragGesture(t.clientX, t.clientY, 'touch');
+      if (draggingNow && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+    const onWinTouchEnd = (e: TouchEvent) => {
+      const start = pointerStart.current;
+      if (!start || start.pointerId !== 'touch') return;
+      lastTouchGestureAtRef.current = Date.now();
+      const t = e.changedTouches[0];
+      void commitSwipeGesture(t ? t.clientX : lastCoordsRef.current.x, t ? t.clientY : lastCoordsRef.current.y);
+    };
+    const onWinTouchCancel = () => {
+      const start = pointerStart.current;
+      if (!start || start.pointerId !== 'touch') return;
+      lastTouchGestureAtRef.current = Date.now();
+      const last = lastCoordsRef.current;
+      if (Math.hypot(last.x - start.x, last.y - start.y) >= 34) {
+        void commitSwipeGesture(last.x, last.y);
+      } else {
+        resetPointerDrag();
+      }
+    };
+
+    window.addEventListener('pointermove', onWinPointerMove);
+    window.addEventListener('pointerup', onWinPointerUp);
+    window.addEventListener('pointercancel', onWinPointerCancel);
+    window.addEventListener('touchmove', onWinTouchMove, { passive: false });
+    window.addEventListener('touchend', onWinTouchEnd);
+    window.addEventListener('touchcancel', onWinTouchCancel);
+    return () => {
+      window.removeEventListener('pointermove', onWinPointerMove);
+      window.removeEventListener('pointerup', onWinPointerUp);
+      window.removeEventListener('pointercancel', onWinPointerCancel);
+      window.removeEventListener('touchmove', onWinTouchMove);
+      window.removeEventListener('touchend', onWinTouchEnd);
+      window.removeEventListener('touchcancel', onWinTouchCancel);
+    };
+  }, [updateDragGesture, commitSwipeGesture, resetPointerDrag]);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (animBusyRef.current || editingCard) return;
-    if (pointerStart.current !== null) return;
-    if ((e.target as HTMLElement).closest('button, input, textarea')) return;
-    pointerStart.current = { x: e.clientX, y: e.clientY, time: Date.now(), pointerId: e.pointerId };
-    lastCoordsRef.current = { x: e.clientX, y: e.clientY };
-    axisLockRef.current = null;
-    movedRef.current = false;
-    dragIntentRef.current = null;
-    setDragging(true);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore unsupported capture
-    }
+    if (e.pointerType === 'touch') return;
+    if (e.button !== 0) return;
+    beginDragGesture(e.clientX, e.clientY, e.pointerId, e.target);
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = pointerStart.current;
-    if (!start || start.pointerId !== e.pointerId || animBusyRef.current) return;
-    lastCoordsRef.current = { x: e.clientX, y: e.clientY };
-    const rawDx = e.clientX - start.x;
-    const rawDy = e.clientY - start.y;
-    const absX = Math.abs(rawDx);
-    const absY = Math.abs(rawDy);
-
-    if (!axisLockRef.current && Math.hypot(rawDx, rawDy) > 10) {
-      movedRef.current = true;
-      axisLockRef.current = absX >= absY * 1.1 ? 'h' : rawDy > 0 ? 'v' : 'h';
-    } else if (Math.hypot(rawDx, rawDy) > 10) {
-      movedRef.current = true;
-    }
-
-    const dx = axisLockRef.current === 'v' ? 0 : Math.max(-190, Math.min(190, rawDx));
-    const dy = axisLockRef.current === 'h' ? 0 : Math.max(0, Math.min(150, rawDy));
-
-    // Direct 60/120Hz GPU transform update without per-pixel React re-render
-    if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
-    dragRafRef.current = requestAnimationFrame(() => {
-      dragRafRef.current = null;
-      applyDirectCardTransform(dx, dy, true);
-    });
-
-    // Only trigger React state update when intent badge crosses threshold
-    const nextIntent: 'done' | 'void' | 'redline' | 'shred' | null =
-      axisLockRef.current === 'h'
-        ? dx > 38
-          ? 'done'
-          : dx < -38
-            ? isCurrentCritical
-              ? 'redline'
-              : 'void'
-            : null
-        : axisLockRef.current === 'v' && dy > 42
-          ? 'shred'
-          : null;
-    if (nextIntent !== dragIntentRef.current) {
-      dragIntentRef.current = nextIntent;
-      setDragOffset({ x: dx, y: dy });
-    }
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    lastTouchGestureAtRef.current = Date.now();
+    const t = e.touches[0];
+    beginDragGesture(t.clientX, t.clientY, 'touch', e.target);
   };
 
-  const commitSwipeGesture = async (endX: number, endY: number, e?: React.PointerEvent<HTMLDivElement>) => {
-    const start = pointerStart.current;
-    if (!start) return;
-    const dx = endX - start.x;
-    const dy = endY - start.y;
-    const dt = Math.max(16, Date.now() - start.time);
-    const vx = dx / dt;
-    const vy = dy / dt;
-    const lock = axisLockRef.current;
-    const didMove = movedRef.current;
-    resetPointerDrag(e);
-
-    const swipeRight =
-      (lock === 'h' || Math.abs(dx) > Math.abs(dy) * 1.15) &&
-      (dx > 58 || (dx > 32 && vx > 0.36));
-    const swipeLeft =
-      (lock === 'h' || Math.abs(dx) > Math.abs(dy) * 1.15) &&
-      (dx < -58 || (dx < -32 && vx < -0.36));
-    const swipeDown =
-      (lock === 'v' || dy > Math.abs(dx) * 1.15) &&
-      (dy > 62 || (dy > 36 && vy > 0.38));
-
-    if (swipeRight) {
-      await triggerAnimatedDone();
-      return;
-    }
-    if (swipeLeft) {
-      await triggerAnimatedVoid();
-      return;
-    }
-    if (swipeDown) {
-      await triggerAnimatedShred();
-      return;
-    }
-    if (!didMove) {
-      await toggleWorkTimer();
-    }
-  };
-
-  const handlePointerUp = async (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = pointerStart.current;
-    if (!start || start.pointerId !== e.pointerId) return;
-    await commitSwipeGesture(e.clientX, e.clientY, e);
-  };
-
-  const handleLostPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
-    // On Android WebView, lostpointercapture can fire right BEFORE pointerup during fast flicks.
-    // Commit using last recorded coords if the user already crossed a swipe threshold instead of swallowing it!
-    const start = pointerStart.current;
-    if (!start || start.pointerId !== e.pointerId) return;
-    const last = lastCoordsRef.current;
-    if (Math.hypot(last.x - start.x, last.y - start.y) >= 34) {
-      void commitSwipeGesture(last.x, last.y);
-      return;
-    }
-    resetPointerDrag();
-  };
-
-  const dragIntent: 'done' | 'void' | 'redline' | 'shred' | null =
-    Math.abs(dragOffset.x) > Math.abs(dragOffset.y) * 1.15
-      ? dragOffset.x > 40
-        ? 'done'
-        : dragOffset.x < -40
-        ? isCurrentCritical
-          ? 'redline'
-          : 'void'
-        : null
-      : dragOffset.y > Math.abs(dragOffset.x) * 1.15 && dragOffset.y > 42
-      ? 'shred'
-      : null;
+  const dragIntent = dragIntentState;
 
   const copyPayload = async (text: string) => {
     try {
@@ -658,7 +711,7 @@ export const ZenTunnelView: React.FC = () => {
     (Boolean(activeTimer) || pomodoroCycleElapsedMs > 0 || pomodoroCompletedCycles > 0);
 
   return (
-    <main className="min-h-[100dvh] w-full overflow-x-hidden flex flex-col items-center justify-between px-3 sm:px-5 pt-16 pb-8">
+    <main className="min-h-[100dvh] w-full overflow-x-clip flex flex-col items-center justify-between px-3 sm:px-5 pt-16 pb-8 [@media(max-height:500px)]:pt-14 [@media(max-height:500px)]:pb-4">
       {/* Top Zone: Clickable Timestamp / Pomodoro Timer (+ Classic Pomodoro Phase Step Arrows) */}
       <div className="w-full max-w-xl flex flex-col items-center pt-4">
         <div dir="ltr" className="flex items-center justify-center gap-2 sm:gap-3">
@@ -1032,16 +1085,11 @@ export const ZenTunnelView: React.FC = () => {
                 ref={cardElRef}
                 data-testid="active-task-card"
                 onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={(e) => void handlePointerUp(e)}
-                onPointerCancel={(e) => resetPointerDrag(e)}
-                onLostPointerCapture={handleLostPointerCapture}
+                onTouchStart={handleTouchStart}
                 style={{
                   touchAction: editingCard ? 'auto' : 'none',
-                  willChange: dragging ? 'transform' : undefined,
-                  transition: dragging
-                    ? 'none'
-                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background-color 160ms ease',
+                  transition:
+                    'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 160ms ease, background-color 160ms ease',
                 }}
                 className={`relative w-full select-none cursor-pointer rounded-3xl border p-6 sm:p-9 bg-[var(--vc-surface)] ${
                   redlineSpitback ? 'vc-card-spitback border-[var(--vc-redline)]' : ''
@@ -1204,7 +1252,10 @@ export const ZenTunnelView: React.FC = () => {
                   </div>
                 ) : (
                   <div className="min-w-0">
-                    <h1 className="text-xl sm:text-2xl font-semibold text-[var(--vc-text)] leading-relaxed text-balance break-words [overflow-wrap:anywhere] max-h-48 overflow-y-auto">
+                    <h1
+                      style={{ touchAction: 'none' }}
+                      className="text-[1.35rem] sm:text-2xl font-semibold text-[var(--vc-text)] leading-relaxed text-balance break-words [overflow-wrap:anywhere]"
+                    >
                       {activeTask.title}
                     </h1>
                     {activeTask.microNote && activeTask.microNote.trim().length > 0 && (
@@ -1651,9 +1702,9 @@ export const QueueClearView: React.FC = () => {
       : translate(lang, isOfflineDumbMode ? 'queueClear.offlineSubtitle' : 'queueClear.subtitle');
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md flex flex-col items-center text-center min-w-0">
-        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'empty_box'} size={156} className="mb-6" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center min-w-0">
+        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'empty_box'} size={156} className="mb-6 vc-landscape-compact-avatar" />
         <h1 className="text-xl font-semibold text-[var(--vc-text)] mb-2 break-words [overflow-wrap:anywhere]">
           {translate(lang, 'queueClear.title')}
         </h1>
@@ -1761,9 +1812,9 @@ export const UrgeSurfingView: React.FC = () => {
   const finished = remaining === 0;
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md flex flex-col items-center text-center min-w-0">
-        <VoidCatAvatar state="urge" size={144} className="mb-5" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center min-w-0">
+        <VoidCatAvatar state="urge" size={144} className="mb-5 vc-landscape-compact-avatar" />
 
         <h1 className="text-lg font-semibold text-[var(--vc-text)] mb-2 break-words [overflow-wrap:anywhere] max-w-full">
           {urgeTitle || translate(lang, 'urgeSurfing.title')}
@@ -1914,9 +1965,9 @@ export const RestActiveAndOvertimeView: React.FC = () => {
   const overtimeMinutes = Math.max(2, Math.round(overtimeMs / 60_000));
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-14">
-      <div className="w-full max-w-md flex flex-col items-center text-center">
-        <VoidCatAvatar state={isOvertime ? 'overtime' : 'resting'} size={148} className="mb-6" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center">
+        <VoidCatAvatar state={isOvertime ? 'overtime' : 'resting'} size={148} className="mb-6 vc-landscape-compact-avatar" />
 
         <h1 className="text-lg font-medium text-[var(--vc-text)] mb-1">
           {translate(lang, isOvertime ? 'restOvertime.title' : 'restActive.title')}

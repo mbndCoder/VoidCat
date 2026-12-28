@@ -30,6 +30,7 @@ import {
   calcTaskAccumulatedWorkMs,
   calcTaskOverrunThresholdMinutes,
   capChatMessages,
+  classifyCardSwipeGesture,
   computeAdaptiveDayCutoffHour,
   getLogicalDateKey,
   meetsCompletionGraceWindow,
@@ -5593,7 +5594,8 @@ test('rc3 mobile root-cause fixes: tinyasr v10 ABI, native Android STT, swipe lo
   // 3. Swipe safety: handleLostPointerCapture + blur reset + button onPointerDown stopPropagation + global Stealth fullscreen in App.tsx
   const tunnelSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
-  assert.ok(tunnelSrc.includes('onLostPointerCapture'));
+  assert.ok(tunnelSrc.includes("window.addEventListener('pointerup'"));
+  assert.ok(tunnelSrc.includes("window.addEventListener('touchmove'"));
   assert.ok(tunnelSrc.includes("window.addEventListener('blur'"));
   assert.ok(appSrc.includes('setImmersiveFullscreen'));
   assert.ok(tunnelSrc.includes('onPointerDown={(e) => e.stopPropagation()}'));
@@ -5639,7 +5641,7 @@ test('rc3 mobile root-cause fixes: tinyasr v10 ABI, native Android STT, swipe lo
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
   const nextTaskFn = storeSrc.slice(storeSrc.indexOf('requestNextTaskFromAI: async'));
   assert.ok(nextTaskFn.slice(0, 5000).includes('previous_chat_turns: previousChatTurns'));
-  assert.ok(nextTaskFn.slice(0, 5000).includes("previousChatTurns.length > 0 ? '' : state.currentSession?.brainDumpRaw ?? ''"));
+  assert.ok(nextTaskFn.slice(0, 5000).includes("hasRealUserChat ? '' : state.currentSession?.brainDumpRaw ?? ''"));
 });
 
 test('rc3 instant notification channel, modal animations, single universal APK CI, and 13-language spotlight guide parity', async () => {
@@ -5720,7 +5722,7 @@ test('rc4 video-audit fixes: popup:true STT, native chronometer timer, Filesyste
   for (const rel of ['src/App.tsx', 'src/components/SettingsModal.tsx', 'src/components/CatPopup.tsx', 'src/components/PrivacyModal.tsx']) {
     assert.ok(fs.readFileSync(path.resolve(rel), 'utf8').includes('AnimatePresence'), `${rel} missing AnimatePresence`);
   }
-  assert.ok(fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8').includes('handleLostPointerCapture'));
+  assert.ok(fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8').includes('onWinTouchMove'));
   assert.equal(fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8').includes("dragging ? 'vc-card-enter'"), false);
 
   // 4. Talking coach mouth wired in InteractiveTutorial & CatPopup (only when Void types, never user typing)
@@ -5804,11 +5806,11 @@ test('rc4 video-audit fixes: popup:true STT, native chronometer timer, Filesyste
 });
 
 test('rc4 batch-2 fixes: 5m grace, overrun thresholds, clause-scoped CRITICAL, live clock everywhere, explicit cutoff, unified stars, 3-slice GPU shredder, ar.json fix', () => {
-  // 1. 5-minute grace window: 10m task finished in 5m never warns; <=5m passes at >=15s; instant <4s still flags
+  // 1. 5-minute grace window: 10m task finished in 5m never warns; <=6m tiny tasks keep realistic floor so spam-swipes are caught
   assert.equal(meetsCompletionGraceWindow(10, 5 * 60_000), true);
   assert.equal(meetsCompletionGraceWindow(10, 4 * 60_000), false);
-  assert.equal(meetsCompletionGraceWindow(5, 15_000), true);
-  assert.equal(meetsCompletionGraceWindow(5, 3_000), false);
+  assert.equal(meetsCompletionGraceWindow(5, 75_000), true);
+  assert.equal(meetsCompletionGraceWindow(5, 16_000), false);
 
   const task10m = {
     id: 'g1', sessionId: 's1', parentTaskId: null, chunkOrder: null, title: 'Review PR',
@@ -5826,7 +5828,7 @@ test('rc4 batch-2 fixes: 5m grace, overrun thresholds, clause-scoped CRITICAL, l
       consecutiveQuickSwipesNoTimer: 1,
       completedAtMs: 16_000,
     }).trigger,
-    false
+    true
   );
   assert.equal(detectSuspectFakeSwipe(task10m, 2_000), true);
 
@@ -5883,15 +5885,70 @@ test('rc4 batch-2 fixes: 5m grace, overrun thresholds, clause-scoped CRITICAL, l
   assert.ok(tunnelSrc.includes('timer-overrun-nudge'));
 
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
-  assert.ok(appSrc.includes('className="w-full min-h-[100dvh]"'));
+  assert.ok(appSrc.includes('overflow-x-clip'));
 
   const arJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/ar.json'), 'utf8'));
   assert.equal(arJson['settings.tab.ai'], 'الذكاء والنموذج');
 
   const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
-  assert.ok(settingsSrc.includes('day-cutoff-select'));
+  assert.ok(settingsSrc.includes('day-cutoff-grid'));
   assert.ok(settingsSrc.includes('gemini-helium'));
   assert.ok(settingsSrc.includes('Share.share'));
+});
+
+test('rc5 real-device fixes: SAF File Manager export, 24h matte cutoff picker, swipe classifier, zero-flash transition, energy grounding, next_task isolation & landscape scroll', () => {
+  // 1. Pure swipe classifier handles drags, fast flicks, vertical shred, and ignores taps
+  assert.equal(classifyCardSwipeGesture({ dx: 80, dy: 4, dtMs: 250 }), 'done');
+  assert.equal(classifyCardSwipeGesture({ dx: 35, dy: 2, dtMs: 70 }), 'done');
+  assert.equal(classifyCardSwipeGesture({ dx: -75, dy: 10, dtMs: 220 }), 'void');
+  assert.equal(classifyCardSwipeGesture({ dx: 8, dy: 72, dtMs: 240 }), 'shred');
+  assert.equal(classifyCardSwipeGesture({ dx: 4, dy: 3, dtMs: 120 }), null);
+
+  // 2. Android patcher injects VoidCatFileSave (ACTION_CREATE_DOCUMENT + onActivityResult)
+  const patcherSrc = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
+  assert.ok(patcherSrc.includes('VoidCatFileSave'));
+  assert.ok(patcherSrc.includes('ACTION_CREATE_DOCUMENT'));
+  assert.ok(patcherSrc.includes('onActivityResult'));
+
+  // 3. SettingsModal uses custom 24-hour matte cutoff picker (zero native <select>) + SAF save + Share button
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes('day-cutoff-trigger'));
+  assert.ok(settingsSrc.includes('Array.from({ length: 24 }'));
+  assert.equal(settingsSrc.includes('<select'), false, 'SettingsModal must not use foreign native <select>');
+  assert.ok(settingsSrc.includes('VoidCatFileSave'));
+  assert.ok(settingsSrc.includes('export-share-btn'));
+
+  // 4. App transition avoids vertical y shift (no RTL left-edge scrollbar flash) + index.html color-scheme + matte CSS scale
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes('initial={{ opacity: 0, y: 12 }}'), false);
+  const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(indexHtml.includes('name="color-scheme"'));
+  const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+  assert.ok(cssSrc.includes('font-size: 17.25px;'));
+  assert.ok(cssSrc.includes('.vc-station-scroll'));
+  assert.ok(cssSrc.includes('scrollbar-thumb:hover'));
+
+  // 5. All station screens use safe top-down .vc-station-scroll + my-auto (never justify-center clipping)
+  for (const rel of [
+    'src/components/ShutdownAndAutopsy.tsx',
+    'src/components/BootUpViews.tsx',
+    'src/components/HibernationAndReturn.tsx',
+    'src/components/ScreenZero.tsx',
+  ]) {
+    const content = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.ok(content.includes('vc-station-scroll'), `${rel} must use vc-station-scroll`);
+    assert.ok(content.includes('my-auto'), `${rel} must center via my-auto for safe scrolling`);
+  }
+
+  // 6. Energy grounding in system prompt + next_task isolation + immediate rapid-swipe nudge
+  const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.ok(promptSrc.includes('current_energy_battery:'));
+  assert.ok(promptSrc.includes('already_suggested_do_not_repeat'));
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok(storeSrc.includes('recentNextTaskSuggestions'));
+  assert.ok(storeSrc.includes("source: 'next_task'"));
+  assert.ok(storeSrc.includes('already_suggested_do_not_repeat: avoidRepeatSuggestions'));
+  assert.ok(storeSrc.includes('batteryPercent,'));
 });
 
 

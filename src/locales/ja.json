@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "「{title}」が{elapsed}分を経過（予定{est}分）。",
   "settings.dayCutoffLabel": "日付切り替え時刻",
   "settings.dayCutoffDesc": "夜更かしを自動学習（04:00–08:00）。早寝の場合は指定できます。",
-  "settings.dayCutoffAuto": "自動（適応）"
+  "settings.dayCutoffAuto": "自動（適応）",
+  "settings.exportShare": "共有",
+  "settings.exportSaved": "バックアップを保存しました。",
+  "settings.exportFailed": "保存できませんでした。"
 }

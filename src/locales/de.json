@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "„{title}“ läuft seit {elapsed} Min. (Schätzung {est} Min.).",
   "settings.dayCutoffLabel": "Logischer Tageswechsel",
   "settings.dayCutoffDesc": "Lernt späte Nächte automatisch (04:00–08:00). Bei frühem Schlaf überschreiben.",
-  "settings.dayCutoffAuto": "Auto (adaptiv)"
+  "settings.dayCutoffAuto": "Auto (adaptiv)",
+  "settings.exportShare": "Backup teilen",
+  "settings.exportSaved": "Backup gespeichert.",
+  "settings.exportFailed": "Backup konnte nicht gespeichert werden."
 }

@@ -442,6 +442,7 @@ export interface VoidCatStore {
   midDayDumpCount: number;
   consecutiveTasksSinceBreak: number;
   consecutiveQuickSwipesNoTimer: number;
+  recentNextTaskSuggestions: string[];
   tutorialMode: 'ai' | 'offline';
   skippedLongBreakAt: number | null;
   pendingTimerCheck: PendingTimerCheck | null;
@@ -869,7 +870,7 @@ async function buildCurrentPromptContext(
     .map((t) => t.title);
   const memoryEpochAt = state.memory.memoryEpochAt ?? 0;
   const recentChatSummary =
-    mode === 'cat_dispatch'
+    mode === 'cat_dispatch' || mode === 'next_task'
       ? []
       : state.chatMessages
           .filter((m) => memoryEpochAt === 0 || m.timestamp >= memoryEpochAt)
@@ -915,6 +916,7 @@ async function buildCurrentPromptContext(
       hoursSinceLastEmergencyFreeze: hoursSinceFreeze,
       customStyleOverride: state.settings.customStyleOverride,
       uiLanguage: state.settings.uiLanguage,
+      batteryPercent,
       latestUserText: latestUserText ?? null,
       offlineSyncDelta: unsyncedGhost.map((g) => g.payloadJson),
       notificationStatus: { inAppEnabled, osPermission, deviceHint },
@@ -1057,6 +1059,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       midDayDumpCount: 0,
       consecutiveTasksSinceBreak: 0,
       consecutiveQuickSwipesNoTimer: 0,
+      recentNextTaskSuggestions: [],
       tutorialMode: 'ai',
       skippedLongBreakAt: null,
       pendingTimerCheck: null,
@@ -2172,6 +2175,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             userPrompt: JSON.stringify({
               mode: 'catch_up_autopsy',
               live_local_clock: buildCompactLiveClockContext(Date.now(), lang),
+              battery_percent: session?.batteryStart ?? 50,
               telemetry: toPromptSafeTelemetry(telemetry),
             }),
           });
@@ -3401,6 +3405,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               userPrompt: JSON.stringify({
                 mode: 'timer_stop_eval',
                 live_local_clock: buildCompactLiveClockContext(Date.now(), lang, combinedReport),
+                battery_percent: state.currentSession?.batteryStart ?? 50,
                 elapsed_minutes: effectiveMin,
                 was_zombie_timer_over_180m: check.isZombie,
                 user_classification: classification,
@@ -4107,10 +4112,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
           quickSwipeCheck.trigger && nextStation !== 'rest_active' && !state.isOfflineDumbMode;
 
         if (quickSwipeCheck.trigger && nextStation !== 'rest_active') {
-          if (state.isOfflineDumbMode) {
-            nextDialogue = translate(state.settings.uiLanguage, 'store.quickSwipeNudge');
-            nextDialogueTaskId = nextTask?.id ?? null;
-          }
+          // Always show an immediate honest nudge (both offline AND online while quick_swipe_eval loads);
+          // if online AI returns a sharper reply, it upgrades this line cleanly, and on silent failure this stays visible.
+          nextDialogue = translate(state.settings.uiLanguage, 'store.quickSwipeNudge');
+          nextDialogueTaskId = nextTask?.id ?? null;
           nextSilentEvents.push({
             kind: 'rapid_unverified_completion',
             summary: `User marked "${activeTask.title}" (est. ${activeTask.estimatedMinutes}m) done almost instantly without verified timer work (rapid count: ${quickSwipeCheck.nextConsecutiveCount}). Break blocked and reality-check nudge shown.`,
@@ -4514,6 +4519,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             userPrompt: JSON.stringify({
               mode: 'grinder',
               live_local_clock: buildCompactLiveClockContext(Date.now(), state.settings.uiLanguage, activeTask.title),
+              battery_percent: state.currentSession?.batteryStart ?? 50,
               parent_task_id: activeTask.id,
               task_title: activeTask.title,
               ancestor_titles: ancestorTitles,
@@ -4742,6 +4748,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           userPrompt: JSON.stringify({
             mode: 'cat_dispatch',
             live_local_clock: buildCompactLiveClockContext(now, lang, cleanMsg),
+            battery_percent: state.currentSession?.batteryStart ?? 50,
             current_station: state.currentStation,
             user_message: cleanMsg,
             reply_language_rule: buildReplyLanguageDirective(cleanMsg, lang),
@@ -7187,13 +7194,18 @@ export const useVoidCatStore = create<VoidCatStore>()(
         );
 
         const memEpoch = state.memory.memoryEpochAt ?? 0;
-        const previousChatTurns = (state.chatMessages ?? [])
-          .filter((m) => memEpoch === 0 || m.timestamp >= memEpoch)
-          .slice(-10)
-          .map((m) => ({ role: m.role, text: m.text }));
-        // Never re-inject the stale morning brainDumpRaw once the user has already talked to Void in chat
+        // Isolate real user chat turns from auto-generated next_task prompts so repeated taps
+        // on "Ask Void for Next Step" never cling to or echo the previous next_task reply.
+        const realChatMessages = (state.chatMessages ?? []).filter(
+          (m) => (memEpoch === 0 || m.timestamp >= memEpoch) && m.source !== 'next_task'
+        );
+        const hasRealUserChat = realChatMessages.some((m) => m.role === 'user');
+        const previousChatTurns = hasRealUserChat
+          ? realChatMessages.slice(-10).map((m) => ({ role: m.role, text: m.text }))
+          : [];
+        // Never re-inject the stale morning brainDumpRaw once the user has actually talked to Void in chat
         const effectiveBrainDumpForNext =
-          previousChatTurns.length > 0 ? '' : state.currentSession?.brainDumpRaw ?? '';
+          hasRealUserChat ? '' : state.currentSession?.brainDumpRaw ?? '';
 
         const evalCtx = evaluateNextTaskContext({
           sessionTasks,
@@ -7207,8 +7219,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           todayIso,
         });
 
-        const previousVoidMessage =
-          state.lastDialogueTaskId === null && state.lastDialogue ? state.lastDialogue : null;
+        const avoidRepeatSuggestions = (state.recentNextTaskSuggestions ?? []).slice(-6);
+        const previousVoidMessage = null;
 
         set({
           isAiBusy: true,
@@ -7267,7 +7279,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
               core_goals: state.coreGoals.map((g) => g.title),
               battery_percent: battery,
               previous_chat_turns: previousChatTurns,
-              previous_void_message: previousVoidMessage,
+              already_suggested_do_not_repeat: avoidRepeatSuggestions,
+              ...(previousVoidMessage ? { previous_void_message: previousVoidMessage } : {}),
             }),
             validate: (obj) =>
               typeof obj.system_dialogue === 'string' ||
@@ -7425,6 +7438,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
               pomodoroCycleBaselineMs: 0,
               lastDialogue: normalizedDialogue,
               lastDialogueTaskId: created[0]?.id ?? null,
+              recentNextTaskSuggestions: [
+                ...(get().recentNextTaskSuggestions ?? []),
+                created[0].title,
+              ].slice(-8),
               pendingMutations: [],
               pendingDeferralOffer: null,
               pendingEscapeCheck: null,
@@ -7449,6 +7466,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             text: honestReply,
             timestamp: Date.now(),
             animate: true,
+            source: 'next_task',
           };
           set({
             isAiBusy: false,
@@ -7457,6 +7475,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
             lastAiErrorMessage: null,
             lastDialogue: honestReply,
             lastDialogueTaskId: null,
+            recentNextTaskSuggestions: [
+              ...(get().recentNextTaskSuggestions ?? []),
+              honestReply.slice(0, 120),
+            ].slice(-8),
             chatMessages: [freshPromptMsg],
             pendingMutations: [],
             pendingDeferralOffer: null,
@@ -7786,6 +7808,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             userPrompt: JSON.stringify({
               mode: aiMode,
               live_local_clock: buildCompactLiveClockContext(Date.now(), lang),
+              battery_percent: session?.batteryStart ?? 50,
               turn: 1,
               telemetry: toPromptSafeTelemetry(telemetry),
               ...(autopsyChatSignal.userTurnsThisSession > 0
@@ -7935,6 +7958,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             userPrompt: JSON.stringify({
               mode: replyMode,
               live_local_clock: buildCompactLiveClockContext(Date.now(), lang, clean),
+              battery_percent: session?.batteryStart ?? 50,
               turn: nextTurn,
               previous_question: current.question,
               user_reply: clean,
@@ -8188,6 +8212,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           silentSystemEvents: [],
           undoStack: [],
           consecutiveQuickSwipesNoTimer: 0,
+          recentNextTaskSuggestions: [],
           consecutiveTasksSinceBreak: 0,
           pomodoroCompletedCycles: 0,
           pomodoroExtraMinutes: 0,
@@ -8526,6 +8551,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           lastAiErrorMessage: null,
           lastDialogue: null,
           lastDialogueTaskId: null,
+          recentNextTaskSuggestions: [],
           dumbModeDrafts: [],
           catEyeState: 'ready',
           lastActiveInteractionAt: Date.now(),

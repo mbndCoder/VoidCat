@@ -604,5 +604,8 @@
   "tunnel.overrunNotifBody": "\"{title}\" passou de {elapsed} min (est. {est} min).",
   "settings.dayCutoffLabel": "Virada lógica do dia",
   "settings.dayCutoffDesc": "Aprende madrugadas automaticamente (04:00–08:00). Ajuste se dorme cedo.",
-  "settings.dayCutoffAuto": "Auto (adaptativo)"
+  "settings.dayCutoffAuto": "Auto (adaptativo)",
+  "settings.exportShare": "Compartilhar",
+  "settings.exportSaved": "Backup salvo.",
+  "settings.exportFailed": "Não foi possível salvar o backup."
 }

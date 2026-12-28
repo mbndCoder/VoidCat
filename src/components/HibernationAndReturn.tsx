@@ -82,9 +82,9 @@ export const PrivacyLockView: React.FC = () => {
   }, []);
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-10">
-      <div className="w-full max-w-sm flex flex-col items-center text-center">
-        <VoidCatAvatar state="privacy_lock" size={140} className="mb-6" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-sm flex flex-col items-center text-center">
+        <VoidCatAvatar state="privacy_lock" size={140} className="mb-6 vc-landscape-compact-avatar" />
         <div className="flex items-center gap-2 text-base font-medium text-[var(--vc-text-muted)] mb-5">
           <Lock className="w-4 h-4" />
           <h1>{translate(lang, 'lock.title')}</h1>
@@ -147,9 +147,9 @@ export const HibernationView: React.FC = () => {
   const isNap = lastClosedSession?.pauseMode === 'temporary_nap';
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md flex flex-col items-center text-center">
-        <VoidCatAvatar state="hibernation" size={190} className="mb-8" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center">
+        <VoidCatAvatar state="hibernation" size={190} className="mb-8 vc-landscape-compact-avatar" />
         <h1 className="text-lg font-medium text-[var(--vc-text)] mb-2">
           {translate(lang, 'hibernation.title')}
         </h1>
@@ -204,9 +204,9 @@ export const ReturnGateView: React.FC = () => {
   });
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md flex flex-col items-center text-center">
-        <VoidCatAvatar state="coach" size={144} className="mb-6" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center">
+        <VoidCatAvatar state="coach" size={144} className="mb-6 vc-landscape-compact-avatar" />
         <h1 className="text-xl font-semibold text-[var(--vc-text)] mb-3">
           {translate(lang, 'returnGate.title')}
         </h1>
@@ -258,9 +258,9 @@ export const ReEntryRecalibrationView: React.FC = () => {
   }, [cancelReEntryRecalibration, isAiBusy, settingsOpen, catPopupOpen, skyOverlayOpen]);
 
   return (
-    <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 py-12">
-      <div className="w-full max-w-md flex flex-col items-center text-center">
-        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'coach'} size={140} className="mb-6" />
+    <main className="vc-station-scroll overflow-x-clip">
+      <div className="my-auto w-full max-w-md flex flex-col items-center text-center">
+        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'coach'} size={140} className="mb-6 vc-landscape-compact-avatar" />
         <h1 className="text-xl font-semibold text-[var(--vc-text)] mb-2">
           {translate(lang, 'reEntry.title')}
         </h1>

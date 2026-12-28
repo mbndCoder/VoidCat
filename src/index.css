@@ -66,17 +66,22 @@
 }
 
 html {
+  color-scheme: light;
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
-  font-size: 16px;
-}
-
-html[data-ui-scale='large'] {
   font-size: 17.25px;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
+html[data-ui-scale='large'] {
+  font-size: 18.5px;
+}
+
 html[data-ui-scale='xlarge'] {
-  font-size: 18.75px;
+  font-size: 20px;
 }
 
 html,
@@ -90,9 +95,32 @@ body {
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
   overscroll-behavior-y: contain;
   transition: background-color 220ms ease, color 220ms ease;
+}
+
+/* Safe top-down centering container: centers short screens while always scrolling cleanly on long reviews or landscape phones */
+.vc-station-scroll {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-inline: 1.25rem;
+  padding-top: max(4.25rem, calc(env(safe-area-inset-top) + 3.25rem));
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+}
+
+@media (max-height: 500px) {
+  .vc-station-scroll {
+    padding-top: max(3.5rem, calc(env(safe-area-inset-top) + 2.75rem));
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+  }
+  .vc-landscape-compact-avatar {
+    transform: scale(0.76);
+    margin-bottom: 0.25rem !important;
+  }
 }
 
 button,
@@ -149,7 +177,7 @@ select {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--vc-border-strong) transparent;
+  scrollbar-color: color-mix(in srgb, var(--vc-border-strong) 72%, transparent) transparent;
 }
 
 .font-timer {
@@ -606,10 +634,10 @@ select {
   animation: vc-card-spitback 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-/* Scrollbar styling */
+/* Matte cohesive VoidCat scrollbar (no white glare strip in RTL/LTR or dark/light) */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -617,8 +645,16 @@ select {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--vc-border);
-  border-radius: 3px;
+  background: color-mix(in srgb, var(--vc-border-strong) 70%, transparent);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--vc-amber) 58%, var(--vc-border-strong));
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 /* Silky modal & bottom-sheet entrance transitions */
