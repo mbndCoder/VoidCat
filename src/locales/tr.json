@@ -38,7 +38,7 @@
   "mutations.defer_active": "Aktif görevi ertele",
   "mutations.schedule_task": "Gelecek hatırlatıcı planla",
   "notifications.standbyPing": "Hazır olduğunda Void burada bekliyor.",
-  "screenZero.intro": "VoidCat dağınık işleri her seferinde tek bir net adıma indirger. Temel akış yapay zekâ ile çalışır; bağlantı olmadığında basit bir manuel sıra devreye girer.",
+  "screenZero.intro": "Ben Void. Önüne dev bir liste dökmeyeceğim; tek seferde bir kart, bir net adım. Yapay zekâyla odaklanmana ve ağır işleri parçalamana yardım eden dürüst bir ayna gibi çalışırım; çevrimdışıyken manuel sıra hazır.",
   "screenZero.startAI": "Yapay Zeka ile Başla",
   "screenZero.startOffline": "Çevrimdışı Devam Et",
   "screenZero.configureCustom": "Yapay Zeka ve Model Ayarları",

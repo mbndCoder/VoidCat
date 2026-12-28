@@ -38,7 +38,7 @@
   "mutations.defer_active": "Reschedule active task",
   "mutations.schedule_task": "Schedule future reminder",
   "notifications.standbyPing": "Void is on standby whenever you are ready.",
-  "screenZero.intro": "VoidCat turns scattered tasks into one clear step so you work on one thing at a time. AI drives the core flow, and a simple manual queue handles offline use.",
+  "screenZero.intro": "I am Void. I won’t dump a giant list on you—just one card, one clear step at a time. With AI, I act like an honest mirror to help you focus and break heavy tasks down; offline, the manual queue is ready.",
   "screenZero.startAI": "Start with AI",
   "screenZero.startOffline": "Continue Offline",
   "screenZero.configureCustom": "AI & Model Settings",

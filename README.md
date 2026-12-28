@@ -18,6 +18,8 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
 </p>
 
 <p>
+  <strong><a href="https://voidcat.mbnd.ir">🚀 Open Web App (voidcat.mbnd.ir)</a></strong>
+  &nbsp;·&nbsp;
   <strong><a href="README.fa.md">🇮🇷 نسخه فارسی (Persian README)</a></strong>
   &nbsp;·&nbsp;
   <a href="GUIDE.md">Usage Guide</a>
@@ -49,7 +51,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <sub>
     <a href="#launch-film">Launch Film</a> ·
     <a href="#mechanisms">Mechanisms</a> ·
-    <a href="#science">Science (24 pillars)</a> ·
+    <a href="#science">Science (28 pillars)</a> ·
     <a href="#faq">FAQ</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#quick-start">Quick Start</a> ·
@@ -120,6 +122,17 @@ A growing number of people do not fail because they lack a fancier list app. The
 - Default AI chatbots over-validate feelings and excuses, quietly nodding along when someone talks themselves into giving up.
 
 VoidCat is built as a **temporary cast, not a permanent cage**. The goal is clarity, honest action matched to real energy, and closing the app to live your day.
+
+---
+
+## Why Every Detail Is Deliberate
+
+VoidCat looks deceptively minimal on the surface because the complexity lives underneath—deliberately protecting attention instead of dumping widgets on screen:
+
+- **Why Void is a tired-eyed cat head (and nothing more):** No bouncy body, no begging animations, no crying pet guilt when you miss a day. Neutral amber eyes acknowledge reality calmly without triggering rejection sensitivity or fake emotional attachment.
+- **Built for real cognitive friction—not just one diagnosis:** Whether you navigate ADHD executive dysfunction, depression or persistent low motivation (anhedonia), chronic pain/migraine/disability, anxiety/rumination loops, perfectionism, habit urges—or you are simply an everyday person tired of noisy 20-row lists—VoidCat adapts step size, pacing, and tone to your actual reality (`<user_truth>`).
+- **Honest about who it is *not* for:** It is intentionally *not* a team Kanban tool, *not* a gamified XP/streak game, and *not* a medical/clinical replacement. If you prefer bright charts and confetti rewards, VoidCat will feel deliberately restrained.
+- **Guardrails in deterministic code, not just prompt wishes:** AI models can slip; VoidCat enforces critical invariants directly in TypeScript (`src/core/logic.ts`)—never auto-marking tasks Done, protecting manual memory lines read-only, filtering absurd jokes, rescuing up to 40 tasks in chaotic brain dumps, and promoting unambiguous real-world stakes (`CRITICAL`) even on lite models.
 
 ---
 
@@ -293,7 +306,7 @@ VoidCat intentionally rejects pop-psychology myths (no "21-day habit rule," no l
 26. **Circadian Process S & Social Jetlag (Adaptive Day Cutoff)**
     Borbély, A. A. (1982). *A two process model of sleep regulation*. Human Neurobiology, 1(3), 195–204.
     Wittmann, M., Dinich, J., Merrow, M., & Roenneberg, T. (2006). *Social Jetlag: Misalignment of Biological and Social Time*. Chronobiology International, 23(1–2), 497–509. [doi:10.1080/07420520500545979](https://doi.org/10.1080/07420520500545979)
-    Biological days rarely flip neatly at `00:00`. VoidCat defaults to `04:00`, learns late-night closes (`02:00–08:00`), protects active timers with a `90m` idle guard, and exposes an explicit `dayCutoffHour` override for early sleepers.
+    Biological days rarely flip neatly at `00:00`. VoidCat defaults to `04:00`, learns your real closing hour across **all 24 hours** using circular mean math (handling early sleepers, night owls, and shift workers alike), protects active timers with a `90m` idle guard, and exposes a custom matte 24h `dayCutoffHour` picker.
 
 27. **Perceptual Motion Continuity & Spatial Affordance**
     Tversky, B., Morrison, J. B., & Betrancourt, M. (2002). *Animation: can it facilitate?* International Journal of Human-Computer Studies, 57(4), 247–262. [doi:10.1006/ijhc.2002.1017](https://doi.org/10.1006/ijhc.2002.1017)
@@ -376,7 +389,7 @@ Yes. Tap **Offline (Manual Mode)** on Screen Zero to jump straight into a manual
 <details>
 <summary><strong>Why is the offline voice model (<code>tinyasr</code>) an optional download instead of bundled?</strong></summary>
 
-Each quantized `dkaraush/tinyasr` model weighs roughly `30–38 MiB`. Bundling all 13 languages inside the web app would bloat the PWA download to hundreds of megabytes and violate a clean separation with upstream `GPL-3.0-or-later` model artifacts. Downloading once inside Settings keeps the core app fast (`~459 kB` main JS bundle) and lets offline voice users opt in.
+Each quantized `dkaraush/tinyasr` model weighs roughly `30–38 MiB`. Bundling all 13 languages inside the web app would bloat the PWA download to hundreds of megabytes and violate a clean separation with upstream `GPL-3.0-or-later` model artifacts. Downloading once inside Settings keeps the core app fast (`~514 kB` main JS bundle / `~138 kB` gzip) and lets desktop Firefox, open-source Chromium, Linux Tauri, and offline users dictate reliably on device.
 </details>
 
 <details>
@@ -421,25 +434,16 @@ Yes. Automated tests verify deterministic layout, browser-safe DOM height cappin
 
 ## Architecture Overview
 
-```mermaid
-flowchart LR
-  U["User (13 Languages · Void / Clay / Auto)"] --> UI["React 19 + Fixed Single-Card DOM"]
-  UI --> S["Zustand Store (useVoidCatStore.ts)"]
-  S --> L["Deterministic Core Guards (logic.ts)"]
-  S --> DB["Dexie.js / IndexedDB (Local-First)"]
-  S --> STT["Web Speech API or Optional tinyasr WASM"]
-  L --> P["Modular XML System Prompt (masterPrompt.ts v4)"]
-  P --> A["AI Adapter (Gemini / OpenAI-Compat / Anthropic / Ollama)"]
-  A --> PX["Optional Express Proxy (server.ts · SSRF-Hardened)"]
-  PX --> LLM["User-Selected LLM Endpoint (BYOK)"]
-  S --> OFF["Offline Manual Queue + Ghost Sync"]
-```
+<div align="center">
+  <img src="docs/assets/architecture_en.svg" alt="VoidCat architecture diagram: local-first IndexedDB, deterministic core guards, offline manual mode, voice engines, and BYOK AI" width="100%" />
+</div>
 
 ### Security & Engineering Highlights
 - **SSRF-hardened proxy (`server.ts`):** blocks private LAN IPs, cloud metadata endpoints, embedded URL credentials, and DNS-alias wildcards while permitting DNS-resolved TUN fake-IP VPN routes. Sets `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api`, forces non-HTML/SVG responses on `/api/ai/proxy`, and redacts leaked secrets from errors.
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
-- **Bundle efficiency:** Main app JS bundle is `~459 kB` (`~120 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `97/97` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
+- **Voice input honesty:** Android uses Google's native speech dialog (`popup: true`) for reliable error reporting; desktop browsers without a built-in cloud key (Firefox, open-source Chromium, Linux WebKitGTK, or restricted networks) should enable the optional one-time offline `tinyasr` pack in Settings.
+- **Bundle efficiency:** Main app JS bundle is `~514 kB` (`~138 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
+- **Quality gate:** `tsc --noEmit` (0 errors), `100/100` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---
 
@@ -462,7 +466,7 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 
 ```bash
 npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 97 unit & regression tests
+./node_modules/.bin/tsx --test src/core/logic.test.ts   # 100 unit & regression tests
 npm run build                                     # Production Vite + PWA build
 ```
 

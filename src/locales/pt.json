@@ -38,7 +38,7 @@
   "mutations.defer_active": "Reagendar tarefa ativa",
   "mutations.schedule_task": "Agendar lembrete futuro",
   "notifications.standbyPing": "Void está em espera quando você quiser retomar.",
-  "screenZero.intro": "O VoidCat transforma tarefas espalhadas em um único passo claro para você focar em uma coisa por vez. A IA conduz o fluxo principal, com uma fila manual simples para uso offline.",
+  "screenZero.intro": "Eu sou o Void. Não vou jogar uma lista enorme em você: um cartão e um passo claro de cada vez. Com IA, ajo como um espelho honesto para manter o foco e quebrar tarefas pesadas; offline, a fila manual está pronta.",
   "screenZero.startAI": "Começar com IA",
   "screenZero.startOffline": "Continuar offline",
   "screenZero.configureCustom": "Configurações de IA e modelo",

@@ -38,7 +38,7 @@
   "mutations.defer_active": "現在のタスクを再スケジュール",
   "mutations.schedule_task": "将来のリマインダーを設定",
   "notifications.standbyPing": "Voidはいつでも待機しています。",
-  "screenZero.intro": "VoidCat は散らばったタスクを一度に一つの明確な手順へ整理します。中核は AI で動き、オフライン時はシンプルな手動キューで続けられます。",
+  "screenZero.intro": "僕は Void。長いリストを並べることはしない。一度に一枚のカード、一つの明確な手順だけ。AI では正直な鏡として集中とタスク分解を手伝い、オフラインでも手動キューがそのまま使える。",
   "screenZero.startAI": "AIで始める",
   "screenZero.startOffline": "オフラインで続ける",
   "screenZero.configureCustom": "AI・モデル設定",

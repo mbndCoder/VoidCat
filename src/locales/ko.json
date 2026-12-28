@@ -38,7 +38,7 @@
   "mutations.defer_active": "현재 작업 일정 변경",
   "mutations.schedule_task": "미래 알림 예약",
   "notifications.standbyPing": "준비가 되면 Void가 기다리고 있어요.",
-  "screenZero.intro": "VoidCat은 흩어진 할 일을 한 번에 하나의 분명한 단계로 정리합니다. 핵심 흐름은 AI로 동작하며, 오프라인에서는 간단한 수동 대기열로 이어갈 수 있습니다.",
+  "screenZero.intro": "나는 Void야. 긴 목록을 한꺼번에 던지지 않아. 한 번에 카드 하나, 분명한 단계 하나만. AI와 함께라면 솔직한 거울처럼 집중하고 무거운 일을 쪼개도록 돕고, 오프라인에서도 수동 대기열이 준비돼 있어.",
   "screenZero.startAI": "AI로 시작",
   "screenZero.startOffline": "오프라인으로 계속",
   "screenZero.configureCustom": "AI 및 모델 설정",

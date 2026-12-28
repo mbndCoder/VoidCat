@@ -38,7 +38,7 @@
   "mutations.defer_active": "重新安排当前任务",
   "mutations.schedule_task": "安排未来提醒",
   "notifications.standbyPing": "Void 正在待命，随时可以开始。",
-  "screenZero.intro": "VoidCat 将零散任务收拢为每次一个清晰步骤，让你一次只专注一件事。核心流程由 AI 驱动，离线时可使用简单的手动队列。",
+  "screenZero.intro": "我是 Void。我不会给你塞一长串清单——一次只看一张卡片、一个清晰步骤。开启 AI 时，我像一面诚实的镜子帮你专注并拆解重任务；离线时，手动队列也随时可用。",
   "screenZero.startAI": "使用 AI 开始",
   "screenZero.startOffline": "离线继续",
   "screenZero.configureCustom": "AI 与模型设置",

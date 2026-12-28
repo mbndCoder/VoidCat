@@ -38,7 +38,7 @@
   "mutations.defer_active": "Aktive Aufgabe verschieben",
   "mutations.schedule_task": "Zukünftige Erinnerung planen",
   "notifications.standbyPing": "Void ist bereit, sobald du starten willst.",
-  "screenZero.intro": "VoidCat verwandelt verstreute Aufgaben in einen klaren Schritt, damit du dich jeweils auf genau eine Sache konzentrierst. Der Kern arbeitet mit KI; ohne Internet steht eine einfache manuelle Warteschlange bereit.",
+  "screenZero.intro": "Ich bin Void. Ich lade dir keine riesige Liste ab — nur eine Karte, ein klarer Schritt zur Zeit. Mit KI bin ich ein ehrlicher Spiegel für deinen Fokus und kleine Schritte; offline steht die manuelle Warteschlange bereit.",
   "screenZero.startAI": "Mit KI starten",
   "screenZero.startOffline": "Offline fortfahren",
   "screenZero.configureCustom": "KI- & Modelleinstellungen",

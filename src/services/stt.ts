@@ -544,8 +544,8 @@ class PatchedWebSpeechProvider implements SttProvider {
       if (err === 'network') {
         opts.onError(
           isFa
-            ? 'تشخیص گفتار آنلاین روی این دستگاه در دسترس نیست. بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن.'
-            : 'Online voice recognition is unavailable on this device. Download the offline voice pack (tinyasr) in Voice Settings.'
+            ? 'تشخیص گفتار آنلاین در این مرورگر/دستگاه در دسترس نیست (بعضی نسخه‌های دسکتاپ مثل Chromium یا اینترنت محدود از آن پشتیبانی نمی‌کنند). بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن تا آفلاین و روی همه دستگاه‌ها کار کنه.'
+            : 'Online voice recognition is unavailable in this browser or network (open-source Chromium, Firefox, and restricted networks block the built-in cloud endpoint). Download the offline voice pack (tinyasr) in Voice Settings for reliable local capture.'
         );
         return;
       }
@@ -656,8 +656,8 @@ class PatchedWebSpeechProvider implements SttProvider {
     if (!this.isSupported() || !getSpeechCtor()) {
       opts.onError(
         (opts.lang || '').toLowerCase().startsWith('fa')
-          ? 'تشخیص گفتار آنلاین روی این دستگاه فعال نیست. بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن تا آفلاین و بدون قطع‌شدن کار کنه.'
-          : 'Online voice dictation is not enabled on this device. Download the offline voice pack (tinyasr) in Voice Settings for reliable local capture.'
+          ? 'تشخیص گفتار آنلاین در این مرورگر/دستگاه فعال نیست (مثل فایرفاکس یا دسکتاپ لینوکس). بستهٔ صوتی آفلاین (tinyasr) را از تنظیمات صدا دانلود کن تا آفلاین و بدون قطع‌شدن کار کنه.'
+          : 'Online voice dictation is not supported in this browser or device (for example Firefox or Linux WebKitGTK). Download the offline voice pack (tinyasr) in Voice Settings for reliable local capture.'
       );
       opts.onStateChange(false);
       return;

@@ -119,7 +119,13 @@ Only **one task card** sits on screen at a time. The rest stay hidden in your qu
 - **Live Background Timer (Android):** While a focus block, Pomodoro, or break timer runs on Android, a silent ongoing honey-amber (`#E59A46`) native chronometer notification (`VoidCatTimerService`) displays the live `MM:SS` countdown/elapsed clock even when WebView is backgrounded.
 - **Adaptive Logical Day Rollover (`dayCutoffHour`):** Smart mode learns your true closing hour across **all 24 hours** (circular mean mod 24, fallback `04:00` if variance is high or `< 3` closes exist) — handling early sleepers, night owls, and shift workers alike. You can also pick **any of the 24 hours (`00:00–23:00`)** inside the custom matte picker in **Settings > Timer**. Both manual End Day and auto rollover plot stars strictly for verified non-suspect work.
 - **Native File Manager Backup (Android):** Tapping **Export JSON** opens Android's native **Files / Save As** picker (`ACTION_CREATE_DOCUMENT`) so you can save directly to Downloads or any folder (no noisy Share sheet).
-- **Linux Desktop Voice Input:** Linux desktop WebKitGTK does not include built-in online speech recognition — download the optional offline **`tinyasr`** pack in **Settings > Timer** for fast local dictation.
+- **Voice Input Compatibility (Android, Desktop & Web):**
+  | Platform / Browser | Online Voice | Offline `tinyasr` Pack |
+  |---|---|---|
+  | **Android app** | Works natively via OS speech dialog (`popup: true`) | Works locally on device |
+  | **Desktop Google Chrome (official)** | Works only where Google's speech endpoint is reachable | Works locally (recommended) |
+  | **Desktop Firefox** | Not built into Firefox | Works locally (recommended) |
+  | **Open-source Chromium / Brave / Linux Tauri (WebKitGTK)** | No Google Speech API key bundled (`network` error) | Works locally (recommended) |
 - **Break Overtime Grace:** Rest timers include a quiet `2`-minute grace window before counting upward in muted red overtime.
 
 ---

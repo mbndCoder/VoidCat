@@ -38,7 +38,7 @@
   "mutations.defer_active": "Reprogrammer la tâche active",
   "mutations.schedule_task": "Planifier un rappel futur",
   "notifications.standbyPing": "Void reste en veille dès que vous êtes prêt.",
-  "screenZero.intro": "VoidCat transforme des tâches éparpillées en une étape précise pour avancer une chose à la fois. L’IA porte le cœur de l’app, avec une file manuelle simple en mode hors ligne.",
+  "screenZero.intro": "Je suis Void. Je ne vais pas te noyer sous une longue liste : une carte, une étape claire à la fois. Avec l’IA, je sers de miroir honnête pour garder le focus et découper les tâches lourdes ; hors ligne, la file manuelle est prête.",
   "screenZero.startAI": "Démarrer avec l’IA",
   "screenZero.startOffline": "Continuer hors ligne",
   "screenZero.configureCustom": "Paramètres IA et modèle",
