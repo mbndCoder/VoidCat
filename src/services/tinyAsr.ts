@@ -838,7 +838,10 @@ class TinyAsrRuntime implements SttProvider {
     this.scriptNode = node;
   }
 
+  private lastNativeMicError: string | null = null;
+
   private async openNativeTauriMic(): Promise<boolean> {
+    this.lastNativeMicError = null;
     const tauri = getTauriGlobal();
     if (!tauri?.core?.invoke || !tauri?.event?.listen) return false;
 
@@ -877,16 +880,13 @@ class TinyAsrRuntime implements SttProvider {
       this.nativeUnlistenPcm = null;
       this.nativeUnlistenErr?.();
       this.nativeUnlistenErr = null;
-      const raw = err instanceof Error ? err.message : String(err);
-      if (/NO_MICROPHONE_FOUND/i.test(raw)) {
-        // Still allow browser getUserMedia fallback in case WebKit sees a virtual mic
-        return false;
-      }
+      this.lastNativeMicError = err instanceof Error ? err.message : String(err);
       return false;
     }
   }
 
   private async openAudioPipeline(): Promise<void> {
+    this.lastNativeMicError = null;
     // On desktop Tauri (Linux AppImage/deb/rpm, Windows exe/msi, macOS dmg), prefer native cpal
     // 16 kHz PCM capture so broken AppImage GStreamer plugins and WebView quirks never break voice.
     if (getTauriGlobal()) {
@@ -895,6 +895,9 @@ class TinyAsrRuntime implements SttProvider {
     }
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      if (this.lastNativeMicError) {
+        throw new Error(this.lastNativeMicError);
+      }
       if (typeof window !== 'undefined' && window.isSecureContext === false) {
         throw new Error('INSECURE_CONTEXT');
       }
@@ -938,9 +941,10 @@ class TinyAsrRuntime implements SttProvider {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const mics = devices.filter((d) => d.kind === 'audioinput');
         if (mics.length === 0) {
-          // Do NOT mask NotReadableError / AbortError / busy mic behind a fake NO_MICROPHONE_FOUND
+          // Do NOT mask NotReadableError / AbortError / busy mic or native cpal error behind a fake NO_MICROPHONE_FOUND
           if (isBusyError(lastErr)) throw new Error('MIC_BUSY_OR_UNREADABLE');
           if (isPermissionError(lastErr)) throw new Error('MIC_PERMISSION_DENIED');
+          if (this.lastNativeMicError) throw new Error(this.lastNativeMicError);
           throw new Error('NO_MICROPHONE_FOUND');
         }
         for (const mic of mics) {
@@ -958,7 +962,8 @@ class TinyAsrRuntime implements SttProvider {
           enumErr instanceof Error &&
           (enumErr.message === 'NO_MICROPHONE_FOUND' ||
             enumErr.message === 'MIC_BUSY_OR_UNREADABLE' ||
-            enumErr.message === 'MIC_PERMISSION_DENIED')
+            enumErr.message === 'MIC_PERMISSION_DENIED' ||
+            (this.lastNativeMicError !== null && enumErr.message === this.lastNativeMicError))
         ) {
           throw enumErr;
         }
@@ -974,6 +979,7 @@ class TinyAsrRuntime implements SttProvider {
         throw new Error('MIC_BUSY_OR_UNREADABLE');
       }
       if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        if (this.lastNativeMicError) throw new Error(this.lastNativeMicError);
         throw new Error('NO_MICROPHONE_FOUND');
       }
       if (

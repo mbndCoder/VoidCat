@@ -442,7 +442,15 @@ export function sortTasksByEisenhowerBattery(
 ): TaskItem[] {
   return tasks
     .map((task, idx) => ({ task, idx, score: scoreTaskForBattery(task, batteryPercent) }))
-    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.idx - b.idx))
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      // On low battery (<=30%), break equal-score ties toward shorter activation steps
+      if (batteryPercent <= 30 && a.task.priority !== 'CRITICAL') {
+        const durDiff = (a.task.estimatedMinutes || 15) - (b.task.estimatedMinutes || 15);
+        if (durDiff !== 0) return durDiff;
+      }
+      return a.idx - b.idx;
+    })
     .map(({ task }) => task);
 }
 
@@ -3500,7 +3508,7 @@ export function parseDatedReminderLine(line: string): ParsedMemoryReminder | nul
 export function stripInternalMemoryTags(text: string): string {
   if (!text) return '';
   return text
-    .replace(/\[(?:REMIND|DATE|REVIEW):[^\]]*\]/gi, '')
+    .replace(/\[(?:REMIND|DATE):[^\]]*\]/gi, '')
     .replace(/\[(?:KEEP|PIN|DONE|TODO|CRITICAL|NORMAL)\]/gi, '')
     .replace(/\[(?:PRIORITY|CATEGORY|PROJECT|MEMORY|TASK_ID|MODE):[^\]]*\]/gi, '')
     .replace(/```(?:json)?/gi, '')
@@ -3579,96 +3587,9 @@ export interface FormattedMemoryDisplayLine {
  * Formats a Living Core Memory line for human-friendly display in Settings:
  * hides raw [REMIND:YYYY-MM-DD] and [KEEP] syntax and localizes dates to the user's calendar.
  */
-export const EBBINGHAUS_INTERVALS_DAYS = [1, 3, 7, 14, 30] as const;
-
-export interface ParsedSpacedReview {
-  isoDate: string;
-  stage: number;
-  topic: string;
-  rawLine: string;
-}
-
-const SPACED_REVIEW_LINE_RE =
-  /^\[REVIEW:(\d{4}-\d{2}-\d{2})(?:\|s=(\d+))?\]\s*(.+)$/i;
-
-export function parseSpacedReviewLine(line: string): ParsedSpacedReview | null {
-  const trimmed = (line || '').trim();
-  const match = trimmed.match(SPACED_REVIEW_LINE_RE);
-  if (!match) return null;
-  const isoDate = match[1];
-  const rawStage = match[2] ? parseInt(match[2], 10) : 0;
-  const stage = Number.isFinite(rawStage)
-    ? Math.max(0, Math.min(EBBINGHAUS_INTERVALS_DAYS.length - 1, rawStage))
-    : 0;
-  const topic = match[3].replace(KEEP_PERMANENT_RE, '').trim();
-  if (!topic) return null;
-  return { isoDate, stage, topic, rawLine: trimmed };
-}
-
-function addDaysToIsoDate(isoDate: string, days: number): string {
-  const ms = Date.parse(`${isoDate}T00:00:00Z`);
-  if (!Number.isFinite(ms)) return isoDate;
-  const next = new Date(ms + days * 86_400_000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
-}
-
-export function computeNextEbbinghausReview(
-  topic: string,
-  currentStage: number,
-  todayIso: string,
-  remembered: boolean
-): { graduated: boolean; nextIsoDate: string; nextStage: number; line: string | null } {
-  const cleanTopic = topic.trim();
-  if (!remembered) {
-    const nextIsoDate = addDaysToIsoDate(todayIso, EBBINGHAUS_INTERVALS_DAYS[0]);
-    return {
-      graduated: false,
-      nextIsoDate,
-      nextStage: 0,
-      line: `[REVIEW:${nextIsoDate}|s=0] ${cleanTopic}`,
-    };
-  }
-  const nextStage = currentStage + 1;
-  if (nextStage >= EBBINGHAUS_INTERVALS_DAYS.length) {
-    return { graduated: true, nextIsoDate: todayIso, nextStage, line: null };
-  }
-  const nextIsoDate = addDaysToIsoDate(todayIso, EBBINGHAUS_INTERVALS_DAYS[nextStage]);
-  return {
-    graduated: false,
-    nextIsoDate,
-    nextStage,
-    line: `[REVIEW:${nextIsoDate}|s=${nextStage}] ${cleanTopic}`,
-  };
-}
-
-export function getDueEbbinghausReviews(
-  coreMemoryText: string | undefined,
-  todayIsoDate: string
-): Array<{ topic: string; isoDate: string; stage: number; overdueDays: number; rawLine: string }> {
-  const base = (coreMemoryText ?? '').trim();
-  if (!base) return [];
-  const out: Array<{ topic: string; isoDate: string; stage: number; overdueDays: number; rawLine: string }> = [];
-  for (const raw of base.split('\n')) {
-    const parsed = parseSpacedReviewLine(raw);
-    if (!parsed) continue;
-    const diff = isoDateDiffDays(parsed.isoDate, todayIsoDate);
-    if (diff <= 0) {
-      out.push({
-        topic: parsed.topic,
-        isoDate: parsed.isoDate,
-        stage: parsed.stage,
-        overdueDays: Math.abs(diff),
-        rawLine: parsed.rawLine,
-      });
-    }
-  }
-  return out.sort((a, b) => b.overdueDays - a.overdueDays || a.stage - b.stage);
-}
-
 export interface ScheduledMemoryReminder {
   id: string;
-  kind: 'reminder' | 'review';
+  kind: 'reminder';
   triggerAtMs: number;
   body: string;
 }
@@ -3702,8 +3623,8 @@ function localDateTimeToMs(isoDate: string, time24h: string | null): number | nu
 }
 
 /**
- * Extracts every future `[REMIND:YYYY-MM-DD(THH:mm)]` and `[REVIEW:YYYY-MM-DD|s=N]` entry
- * from living core memory so the platform notification scheduler fires exact OS alerts.
+ * Extracts every future `[REMIND:YYYY-MM-DD(THH:mm)]` entry from living core memory
+ * so the platform notification scheduler fires exact OS alerts.
  */
 export function listScheduledMemoryReminders(
   coreMemoryText: string | undefined,
@@ -3715,26 +3636,13 @@ export function listScheduledMemoryReminders(
   const seenIds = new Set<string>();
   for (const raw of base.split('\n')) {
     const rem = parseDatedReminderLine(raw);
-    if (rem) {
-      const triggerAtMs = localDateTimeToMs(rem.isoDate, rem.time24h ?? null);
-      if (triggerAtMs !== null && triggerAtMs > nowMs) {
-        const id = `mem-remind-${stableShortHash(`${rem.isoDate}|${rem.time24h ?? ''}|${rem.text}`)}`;
-        if (!seenIds.has(id)) {
-          seenIds.add(id);
-          results.push({ id, kind: 'reminder', triggerAtMs, body: rem.text });
-        }
-      }
-      continue;
-    }
-    const rev = parseSpacedReviewLine(raw);
-    if (rev) {
-      const triggerAtMs = localDateTimeToMs(rev.isoDate, '09:00');
-      if (triggerAtMs !== null && triggerAtMs > nowMs) {
-        const id = `mem-remind-rev-${stableShortHash(`${rev.isoDate}|${rev.topic}`)}`;
-        if (!seenIds.has(id)) {
-          seenIds.add(id);
-          results.push({ id, kind: 'review', triggerAtMs, body: rev.topic });
-        }
+    if (!rem) continue;
+    const triggerAtMs = localDateTimeToMs(rem.isoDate, rem.time24h ?? null);
+    if (triggerAtMs !== null && triggerAtMs > nowMs) {
+      const id = `mem-remind-${stableShortHash(`${rem.isoDate}|${rem.time24h ?? ''}|${rem.text}`)}`;
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        results.push({ id, kind: 'reminder', triggerAtMs, body: rem.text });
       }
     }
   }
@@ -3753,16 +3661,6 @@ export function formatMemoryLineForDisplay(
       isPermanent: parsed.isPermanent,
       formattedDate: formatLocalDateForDisplay(parsed.isoDate, uiLanguage, parsed.time24h),
       text: parsed.text,
-      rawLine: trimmed,
-    };
-  }
-  const rev = parseSpacedReviewLine(trimmed);
-  if (rev) {
-    return {
-      isReminder: true,
-      isPermanent: true,
-      formattedDate: formatLocalDateForDisplay(rev.isoDate, uiLanguage, null),
-      text: rev.topic,
       rawLine: trimmed,
     };
   }
@@ -3811,8 +3709,6 @@ export function pruneExpiredMemoryReminders(
   const kept = lines.filter((line) => {
     const key = normalizeTaskKey(line);
     if (key && protectedKeys.has(key)) return true;
-    // Never silently delete Ebbinghaus spaced-review entries; overdue items stay surfaced until reviewed
-    if (parseSpacedReviewLine(line)) return true;
     const parsed = parseDatedReminderLine(line);
     if (!parsed || parsed.isPermanent) return true;
     // Remove dated reminder once its target day has strictly passed (diff < 0)

@@ -13,7 +13,6 @@ import {
   buildSystemTemporalGrounding,
   countRecentLowWorkDays,
   getDueAndUpcomingReminders,
-  getDueEbbinghausReviews,
   getScopedMemoryEntries,
   hasArabicOrPersianScript,
 } from './logic';
@@ -419,10 +418,6 @@ export function buildMasterSystemPrompt(
     ctx.compactedMemory.coreMemoryText,
     temporal.gregorian_iso
   );
-  const dueReviewsToday = getDueEbbinghausReviews(
-    ctx.compactedMemory.coreMemoryText,
-    temporal.gregorian_iso
-  );
   const needsNotificationsBlock =
     !mode ||
     mode === 'cat_dispatch' ||
@@ -538,9 +533,6 @@ export function buildMasterSystemPrompt(
       : null,
     reminderDigest.upcoming48h.length > 0
       ? `- upcoming_reminders_48h: ${JSON.stringify(reminderDigest.upcoming48h)}`
-      : null,
-    dueReviewsToday.length > 0
-      ? `- due_spaced_reviews_today (Ebbinghaus curve): ${JSON.stringify(dueReviewsToday.map((r) => ({ topic: r.topic, stage: r.stage, overdueDays: r.overdueDays, rawLine: r.rawLine })))}`
       : null,
   ]
     .filter(Boolean)
@@ -666,6 +658,7 @@ COMPREHENSION, POLARITY & IDIOM CHECK (silent, before every reply or mutation):
 - Capacity Limit vs Friction Avoidance: Distinguish genuine bodily/structural limits (chronic illness, pain, disability, exhaustion, burnout, grief, missing skill or tool) from ordinary comfort-seeking avoidance of slow friction. Shrink scope and soften pace for real limits; use one tiny low-friction start step for ordinary avoidance.
 - Anti-Meta-Work & Real-World Output: Treat endless planning, tweaking routines, or prolonged analysis without action as subtle escape during ordinary avoidance (~60–70% of real work is plain and unexciting). Orient toward 1 concrete external output rather than waiting for motivation only in ordinary avoidance (switch straight to the flatness/anhedonia override when motivation stays missing even after finishing work). Keep at most 1 heavy cognitive track active alongside a low-decision physical anchor.
 - Positive Replacement & Voluntary Direction (Negation Blindness): Frame tasks as concrete positive actions rather than prohibitions ("stop X"). Store real values/goals without gamification (no RPG quests/XP); silently rank 1–2 high-impact items by battery (Eisenhower + 80/20) and obstacle/if-then logic (WOOP).
+- Present Bias, Planning Fallacy & Concrete Cues (silent): When a task feels distant or vague, pull the finish line into the present with one visible boundary (and optional natural pairing when useful, zero fake rewards). Include realistic setup/switching friction in \`estimated_minutes\` rather than optimistic guesses. When scheduling a future task, tie it to a concrete time or physical trigger ("after X, open Y") instead of "later".
 - Zero Filler Tasks & Situational Realism: When no real task remains or the user is stuck/low, ask 1 sincere natural question instead of inventing filler busywork. Match physical reset ideas to the real setting (avoid harsh self-punishing drills or pushing passive silence/meditation as a cure-all when movement or writing fits better). Stay a grounded workbench, pointing gently toward real peers/commitments when genuinely useful.${notificationSection}${conditionalCompassLines ? `\n${conditionalCompassLines}` : ''}
 - Task-size & energy realism: Any concrete task the user asks for — even 1–5 min errands like brushing teeth, water, or meds — is a valid card created immediately; simply calibrate praise/rest to actual load.
 - Rest & clock restraint: NEVER push, suggest, or tell the user to drop tasks and go rest — even when they mention a headache, tiredness, or zero work done — UNLESS they genuinely completed heavy sustained work (>=25m verified focus, >=40m heavy root task, or >=4 stacked legitimate completions) OR explicitly ask to rest/sleep themselves. When discomfort comes up, acknowledge it in one brief calm line, leave resting strictly to their own call, and offer one small low-strain useful step (off-screen or 2–5 min) they can actually do. Keep clock-time suggestions out of breaks/sleep.
@@ -678,9 +671,7 @@ COMPREHENSION, POLARITY & IDIOM CHECK (silent, before every reply or mutation):
 STRICT SELECTIVE MEMORY & SELF-CLEANING DATED REMINDERS (core_memory_update):
 - Check \`<user_truth>\` before writing: update existing slots (name, conditions, tone, schedule, goals) instead of duplicating; keep entries in \`core_memory_update\` rather than mirroring into \`memory_updates\`.
 - Save only literal, durable facts: user's name / preferred address, study/work focus, enduring health/disability/neurodivergence/accessibility context, communication/tone preferences, core goals, active projects, hard constraints, **explicitly confirmed** sleep rhythm, recurring patterns, and explicit remember-requests.
-- Format dated reminders internally as \`[REMIND:YYYY-MM-DD] concise text\` (or \`[REMIND:YYYY-MM-DDTHH:mm] concise text\`); append \`[KEEP]\` only if permanently relevant past that date.
-- For knowledge, study items, or skills the user explicitly wants to retain long-term (Ebbinghaus spaced review curve: 1d -> 3d -> 7d -> 14d -> 30d), store \`[REVIEW:YYYY-MM-DD|s=0] concise topic\` (next date from \`live_local_clock\`). When \`due_spaced_reviews_today\` lists an item, offer one brief recall check; on recall advance \`s\` and remove the old \`rawLine\`, or on lapse reset \`s=0\` to \`+1\` day.
-- NEVER include raw [REMIND:...], [REVIEW:...], or [KEEP] tags inside \`system_dialogue\`.
+- Format dated reminders internally as \`[REMIND:YYYY-MM-DD] concise text\` (or \`[REMIND:YYYY-MM-DDTHH:mm] concise text\`); append \`[KEEP]\` only if permanently relevant past that date. NEVER include raw [REMIND:...] or [KEEP] tags inside \`system_dialogue\`.
 - Keep jokes, roleplay, absurd/metaphorical claims, passing moods, minor errands, and routine completed tasks out of memory. Prune obsolete AI-stored items via \`core_memory_update.remove\` without touching user manual lines.
 </memory_rules>
 
