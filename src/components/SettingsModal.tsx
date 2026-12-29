@@ -24,6 +24,8 @@ import {
   Trash2,
   Type,
   Upload,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -127,6 +129,10 @@ export const SettingsModal: React.FC = () => {
   const setPrivacyModalOpen = useVoidCatStore((s) => s.setPrivacyModalOpen);
   const settings = useVoidCatStore((s) => s.settings);
   const memory = useVoidCatStore((s) => s.memory);
+  const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
+  const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
+  const switchToOfflineMode = useVoidCatStore((s) => s.switchToOfflineMode);
+  const reconnectAI = useVoidCatStore((s) => s.reconnectAI);
   const updateSettings = useVoidCatStore((s) => s.updateSettings);
   const updateCoreMemoryText = useVoidCatStore((s) => s.updateCoreMemoryText);
   const performFactoryReset = useVoidCatStore((s) => s.performFactoryReset);
@@ -981,6 +987,66 @@ export const SettingsModal: React.FC = () => {
                     </div>
                   );
                 })()}
+              </div>
+
+              {/* Explicit Offline <-> Online Mode Switch */}
+              <div className="pt-3 border-t border-[var(--vc-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-medium text-[var(--vc-text)]">
+                    {isOfflineDumbMode ? (
+                      <WifiOff className="w-4 h-4 text-[var(--vc-amber)] shrink-0" />
+                    ) : (
+                      <Wifi className="w-4 h-4 text-[var(--vc-done)] shrink-0" />
+                    )}
+                    <span>{translate(lang, 'settings.offlineModeTitle')}</span>
+                  </div>
+                  <p className="text-xs text-[var(--vc-text-muted)] leading-5">
+                    {translate(
+                      lang,
+                      isOfflineDumbMode
+                        ? 'settings.offlineModeDescOffline'
+                        : 'settings.offlineModeDescOnline'
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="settings-offline-toggle-btn"
+                  disabled={isOfflineDumbMode && (pinging || isAiBusy)}
+                  onClick={async () => {
+                    if (isOfflineDumbMode) {
+                      setPingResult(null);
+                      const ok = await reconnectAI();
+                      if (!ok) {
+                        const st = useVoidCatStore.getState();
+                        setPingResult({
+                          ok: false,
+                          detail: st.lastAiErrorMessage || translate(lang, 'errors.networkTimeout'),
+                          errorKind: st.lastAiErrorKind ?? 'network_timeout',
+                        });
+                      } else {
+                        setPingResult({ ok: true, detail: translate(lang, 'settings.pingOk') });
+                      }
+                    } else {
+                      cancelActivePing();
+                      setPingResult(null);
+                      switchToOfflineMode();
+                    }
+                  }}
+                  className="vc-btn min-h-[42px] px-4 rounded-xl text-xs font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {isOfflineDumbMode ? (
+                    <>
+                      <Wifi className="w-3.5 h-3.5" />
+                      <span>{translate(lang, 'settings.switchToOnlineBtn')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <WifiOff className="w-3.5 h-3.5" />
+                      <span>{translate(lang, 'settings.switchToOfflineBtn')}</span>
+                    </>
+                  )}
+                </button>
               </div>
             </section>
           )}

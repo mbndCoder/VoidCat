@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Seules des validations rapides non vérifiées existent (sans minuteur): aucune étoile ne sera enregistrée.",
   "bootDump.sortedActiveCard": "{{count}} tâches enregistrées et classées. On commence par : {{title}}",
   "bootDump.keptActiveCard": "{{count}} nouvelles tâches ajoutées à la file. On reste sur la carte active : {{title}}",
-  "nextTask.sortedActiveCard": "Prochaine étape prioritaire : {{title}}"
+  "nextTask.sortedActiveCard": "Prochaine étape prioritaire : {{title}}",
+  "settings.offlineModeTitle": "Mode de connexion",
+  "settings.offlineModeDescOnline": "En ligne avec IA. Passe hors ligne à tout moment pour travailler manuellement sans appels API.",
+  "settings.offlineModeDescOffline": "Hors ligne (Manuel). Le retour en ligne vérifie d’abord la connexion.",
+  "settings.switchToOfflineBtn": "Passer hors ligne",
+  "settings.switchToOnlineBtn": "Revenir en ligne (IA)",
+  "dumbMode.duplicateToast": "Cette tâche est déjà dans votre liste."
 }

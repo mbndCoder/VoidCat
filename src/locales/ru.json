@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Есть только быстрые неподтверждённые отметки (без таймера), поэтому звезда сейчас не запишется.",
   "bootDump.sortedActiveCard": "Сохранено задач: {{count}}, отсортировано по приоритету. Начинаем с: {{title}}",
   "bootDump.keptActiveCard": "В очередь добавлено задач: {{count}}. Текущая карточка: {{title}}",
-  "nextTask.sortedActiveCard": "Следующий приоритетный шаг: {{title}}"
+  "nextTask.sortedActiveCard": "Следующий приоритетный шаг: {{title}}",
+  "settings.offlineModeTitle": "Режим подключения",
+  "settings.offlineModeDescOnline": "Онлайн с ИИ. В любой момент можно переключиться в офлайн и работать вручную без запросов к API.",
+  "settings.offlineModeDescOffline": "Офлайн (вручную). При возврате в онлайн сначала проверяется соединение.",
+  "settings.switchToOfflineBtn": "Перейти в офлайн",
+  "settings.switchToOnlineBtn": "Вернуться в онлайн (ИИ)",
+  "dumbMode.duplicateToast": "Эта задача уже есть в списке."
 }

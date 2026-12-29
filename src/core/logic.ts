@@ -5329,6 +5329,69 @@ export function getLogicalDateKey(tsMs: number, cutoffHour: number = 4): string 
  * - Otherwise waits until the adaptive logical day boundary (default 04:00 AM, learned up to 08:00 for night owls),
  *   >= 3 hours since session start, AND >= 90 minutes idle (when lastActiveInteractionAt is provided).
  */
+export const AI_TAB_LOCK_KEY = 'voidcat_ai_inflight_lock';
+
+interface LockStorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+}
+
+function resolveLockStorage(storage?: LockStorageLike | null): LockStorageLike | null {
+  if (storage !== undefined) return storage;
+  if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  return null;
+}
+
+export function tryAcquireCrossTabAiLock(
+  tabId: string,
+  nowMs: number = Date.now(),
+  ttlMs: number = 95_000,
+  storage?: LockStorageLike | null
+): boolean {
+  const store = resolveLockStorage(storage);
+  if (!store) return true;
+  try {
+    const raw = store.getItem(AI_TAB_LOCK_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { tabId?: string; expiresAt?: number };
+      if (
+        parsed?.tabId &&
+        parsed.tabId !== tabId &&
+        typeof parsed.expiresAt === 'number' &&
+        parsed.expiresAt > nowMs
+      ) {
+        return false;
+      }
+    }
+    store.setItem(
+      AI_TAB_LOCK_KEY,
+      JSON.stringify({ tabId, expiresAt: nowMs + Math.max(5_000, ttlMs) })
+    );
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function releaseCrossTabAiLock(
+  tabId: string,
+  storage?: LockStorageLike | null
+): void {
+  const store = resolveLockStorage(storage);
+  if (!store) return;
+  try {
+    const raw = store.getItem(AI_TAB_LOCK_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { tabId?: string };
+    if (!parsed?.tabId || parsed.tabId === tabId) {
+      store.removeItem(AI_TAB_LOCK_KEY);
+    }
+  } catch {
+    // ignore storage restriction errors
+  }
+}
+
 export function shouldAutoRolloverSession(params: {
   sessionStartedAt: number | null | undefined;
   hasRunningWorkTimer: boolean;

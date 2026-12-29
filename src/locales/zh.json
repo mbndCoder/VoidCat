@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "目前只有未开启计时器的快速勾选记录，现在结束不会点亮星星。",
   "bootDump.sortedActiveCard": "已保存并排序 {{count}} 项任务。先从：{{title}}",
   "bootDump.keptActiveCard": "已将 {{count}} 项新任务加入队列。继续当前卡片：{{title}}",
-  "nextTask.sortedActiveCard": "下一步优先任务：{{title}}"
+  "nextTask.sortedActiveCard": "下一步优先任务：{{title}}",
+  "settings.offlineModeTitle": "连接模式",
+  "settings.offlineModeDescOnline": "已连接 AI 在线模式。可随时切至离线手动模式，不消耗 API 请求且保留当前任务与队列。",
+  "settings.offlineModeDescOffline": "当前为离线手动模式。切回在线前会先快速检测连接。",
+  "settings.switchToOfflineBtn": "切换到离线",
+  "settings.switchToOnlineBtn": "切回在线 (AI)",
+  "dumbMode.duplicateToast": "该任务已在列表中。"
 }

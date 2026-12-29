@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "केवल तेज़ असत्यापित टिक दर्ज हैं (बिना टाइमर), इसलिए अभी बंद करने पर तारा दर्ज नहीं होगा।",
   "bootDump.sortedActiveCard": "{{count}} कार्य सहेजकर प्राथमिकता में रखे गए। शुरुआत: {{title}}",
   "bootDump.keptActiveCard": "कतार में {{count}} नए कार्य जोड़े गए। मौजूदा कार्ड: {{title}}",
-  "nextTask.sortedActiveCard": "अगला प्राथमिकता वाला कदम: {{title}}"
+  "nextTask.sortedActiveCard": "अगला प्राथमिकता वाला कदम: {{title}}",
+  "settings.offlineModeTitle": "कनेक्शन मोड",
+  "settings.offlineModeDescOnline": "AI के साथ ऑनलाइन। बिना API कॉल के मैन्युअल काम करने के लिए कभी भी ऑफलाइन पर स्विच करें।",
+  "settings.offlineModeDescOffline": "ऑफलाइन (मैन्युअल)। वापस ऑनलाइन जाते समय पहले कनेक्शन जांचा जाता है।",
+  "settings.switchToOfflineBtn": "ऑफलाइन पर जाएं",
+  "settings.switchToOnlineBtn": "ऑनलाइन (AI) पर लौटें",
+  "dumbMode.duplicateToast": "यह कार्य पहले से आपकी सूची में है।"
 }

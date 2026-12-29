@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Solo hay cierres rápidos sin verificar (sin temporizador). Cerrar ahora no registrará una estrella.",
   "bootDump.sortedActiveCard": "Guardadas {{count}} tareas y priorizadas. Empezamos con: {{title}}",
   "bootDump.keptActiveCard": "Añadidas {{count}} tareas nuevas a la cola. Seguimos con tu tarjeta activa: {{title}}",
-  "nextTask.sortedActiveCard": "Siguiente paso prioritario: {{title}}"
+  "nextTask.sortedActiveCard": "Siguiente paso prioritario: {{title}}",
+  "settings.offlineModeTitle": "Modo de conexión",
+  "settings.offlineModeDescOnline": "En línea con IA. Cambia al modo sin conexión cuando quieras para trabajar manualmente sin llamadas a la API.",
+  "settings.offlineModeDescOffline": "Sin conexión (Manual). Al volver en línea se realiza una comprobación rápida primero.",
+  "settings.switchToOfflineBtn": "Pasar a sin conexión",
+  "settings.switchToOnlineBtn": "Volver en línea (IA)",
+  "dumbMode.duplicateToast": "Esta tarea ya está en tu lista."
 }

@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Yalnızca zamanlayıcısız hızlı onaylar var; şimdi kapatmak yıldız kaydetmez.",
   "bootDump.sortedActiveCard": "{{count}} görev kaydedildi ve önceliklendirildi. Başlangıç: {{title}}",
   "bootDump.keptActiveCard": "Sıraya {{count}} yeni görev eklendi. Aktif kart: {{title}}",
-  "nextTask.sortedActiveCard": "Sonraki öncelikli adım: {{title}}"
+  "nextTask.sortedActiveCard": "Sonraki öncelikli adım: {{title}}",
+  "settings.offlineModeTitle": "Bağlantı Modu",
+  "settings.offlineModeDescOnline": "Yapay zekâ ile çevrimiçi. İstediğiniz zaman API çağrısı olmadan manuel çalışmak için çevrimdışına geçebilirsiniz.",
+  "settings.offlineModeDescOffline": "Çevrimdışı (Manuel). Çevrimiçine dönerken önce bağlantı kontrol edilir.",
+  "settings.switchToOfflineBtn": "Çevrimdışına geç",
+  "settings.switchToOnlineBtn": "Çevrimiçine dön (AI)",
+  "dumbMode.duplicateToast": "Bu görev zaten listenizde."
 }

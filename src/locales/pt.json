@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Apenas conclusões rápidas não verificadas foram registradas (sem cronômetro). Fechar agora não grava estrela.",
   "bootDump.sortedActiveCard": "{{count}} tarefas salvas e priorizadas. Começando por: {{title}}",
   "bootDump.keptActiveCard": "{{count}} novas tarefas adicionadas à fila. Seguindo com o cartão ativo: {{title}}",
-  "nextTask.sortedActiveCard": "Próximo passo prioritário: {{title}}"
+  "nextTask.sortedActiveCard": "Próximo passo prioritário: {{title}}",
+  "settings.offlineModeTitle": "Modo de conexão",
+  "settings.offlineModeDescOnline": "Online com IA. Alterne para offline a qualquer momento para trabalhar manualmente sem chamadas de API.",
+  "settings.offlineModeDescOffline": "Offline (Manual). Ao voltar online, a conexão é verificada primeiro.",
+  "settings.switchToOfflineBtn": "Mudar para offline",
+  "settings.switchToOnlineBtn": "Voltar online (IA)",
+  "dumbMode.duplicateToast": "Esta tarefa já está na sua lista."
 }

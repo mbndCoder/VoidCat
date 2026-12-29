@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Only rapid unverified completions were logged (no timer or verified output), so closing now will not record a star.",
   "bootDump.sortedActiveCard": "Saved {{count}} tasks and prioritized what matters most. Starting with: {{title}}",
   "bootDump.keptActiveCard": "Added {{count}} new tasks to your queue. Staying on your active card: {{title}}",
-  "nextTask.sortedActiveCard": "Next highest-priority step: {{title}}"
+  "nextTask.sortedActiveCard": "Next highest-priority step: {{title}}",
+  "settings.offlineModeTitle": "Connection Mode",
+  "settings.offlineModeDescOnline": "Online with AI. Switch to Offline anytime to work manually without API calls; your active card and queue stay intact.",
+  "settings.offlineModeDescOffline": "Offline (Manual Mode). Reconnecting runs a quick connection check before switching back to AI.",
+  "settings.switchToOfflineBtn": "Switch to Offline",
+  "settings.switchToOnlineBtn": "Switch to Online (AI)",
+  "dumbMode.duplicateToast": "This task is already in your list."
 }

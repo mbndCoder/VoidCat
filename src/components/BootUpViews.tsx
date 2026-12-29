@@ -338,11 +338,23 @@ export const DumbModeView: React.FC = () => {
   const [newPriority, setNewPriority] = useState<TaskPriority>('NORMAL');
   const [newMinutes, setNewMinutes] = useState(15);
   const [showEnergyPicker, setShowEnergyPicker] = useState(false);
+  const [duplicateNotice, setDuplicateNotice] = useState(false);
+
+  useEffect(() => {
+    if (!duplicateNotice) return;
+    const t = setTimeout(() => setDuplicateNotice(false), 3000);
+    return () => clearTimeout(t);
+  }, [duplicateNotice]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
-    addDumbModeDraft(newTitle, newPriority, newMinutes);
+    const added = addDumbModeDraft(newTitle, newPriority, newMinutes);
+    if (!added) {
+      setDuplicateNotice(true);
+      return;
+    }
+    setDuplicateNotice(false);
     setNewTitle('');
     setNewPriority('NORMAL');
     setNewMinutes(15);
@@ -350,10 +362,13 @@ export const DumbModeView: React.FC = () => {
 
   const handleEnterTunnel = async () => {
     if (newTitle.trim()) {
-      addDumbModeDraft(newTitle, newPriority, newMinutes);
-      setNewTitle('');
-      setNewPriority('NORMAL');
-      setNewMinutes(15);
+      const added = addDumbModeDraft(newTitle, newPriority, newMinutes);
+      if (added) {
+        setDuplicateNotice(false);
+        setNewTitle('');
+        setNewPriority('NORMAL');
+        setNewMinutes(15);
+      }
     }
     await enterTunnelFromDumbMode();
   };
@@ -407,15 +422,17 @@ export const DumbModeView: React.FC = () => {
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{translate(lang, 'hud.reconnectAi')}</span>
           </button>
-          <button
-            type="button"
-            data-testid="dumb-mode-settings-btn"
-            onClick={() => openSettingsAt(errorTarget.tab, errorTarget.focusTarget)}
-            className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs text-[var(--vc-text-muted)] flex items-center gap-1.5"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>{translate(lang, errorTarget.labelKey)}</span>
-          </button>
+          {!lastAiErrorMessage && (
+            <button
+              type="button"
+              data-testid="dumb-mode-settings-btn"
+              onClick={() => openSettingsAt(errorTarget.tab, errorTarget.focusTarget)}
+              className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs text-[var(--vc-text-muted)] flex items-center gap-1.5"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{translate(lang, errorTarget.labelKey)}</span>
+            </button>
+          )}
           <button
             type="button"
             data-testid="dumb-mode-energy-toggle"
@@ -451,10 +468,22 @@ export const DumbModeView: React.FC = () => {
             type="text"
             data-testid="dumb-mode-add-input"
             value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
+            onChange={(e) => {
+              setNewTitle(e.target.value);
+              if (duplicateNotice) setDuplicateNotice(false);
+            }}
             placeholder={translate(lang, 'dumbMode.addPlaceholder')}
             className="w-full min-h-[44px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-sm text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]"
           />
+          {duplicateNotice && (
+            <p
+              data-testid="dumb-mode-duplicate-notice"
+              role="status"
+              className="text-xs text-[var(--vc-amber)]"
+            >
+              {translate(lang, 'dumbMode.duplicateToast')}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 text-xs">
               <label className="flex items-center gap-2 cursor-pointer text-[var(--vc-text-muted)]">

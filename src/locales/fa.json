@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "فقط تیک‌های سریع و تأییدنشده ثبت شده (بدون تایمر یا خروجی تأییدشده)؛ بستن الان ستاره‌ای نمی‌زند.",
   "bootDump.sortedActiveCard": "{{count}} کار ثبت و اولویت‌بندی شد. شروع از: {{title}}",
   "bootDump.keptActiveCard": "{{count}} کار جدید به صف اضافه شد. کارت فعال فعلی: {{title}}",
-  "nextTask.sortedActiveCard": "گام اولویت‌دار بعدی: {{title}}"
+  "nextTask.sortedActiveCard": "گام اولویت‌دار بعدی: {{title}}",
+  "settings.offlineModeTitle": "حالت اتصال (آفلاین / آنلاین)",
+  "settings.offlineModeDescOnline": "روی حالت آنلاین (هوش مصنوعی) هستید. هر وقت بخواهید می‌توانید بدون از دست دادن کارت فعلی و صف، دستی به آفلاین بروید.",
+  "settings.offlineModeDescOffline": "روی حالت آفلاین (دستی) هستید. هنگام بازگشت به آنلاین، ابتدا اتصال بررسی می‌شود تا در صورت خطا گیر نکنید.",
+  "settings.switchToOfflineBtn": "رفتن به آفلاین",
+  "settings.switchToOnlineBtn": "بازگشت به آنلاین (AI)",
+  "dumbMode.duplicateToast": "این کار قبلاً در لیست شما ثبت شده است."
 }

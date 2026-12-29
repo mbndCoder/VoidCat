@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "タイマー無しの素早い完了のみが記録されているため、今閉じても星は記録されません。",
   "bootDump.sortedActiveCard": "{{count}}件のタスクを保存して優先順にしました。最初は: {{title}}",
   "bootDump.keptActiveCard": "{{count}}件をキューに追加しました。現在のカード: {{title}}",
-  "nextTask.sortedActiveCard": "次の優先ステップ: {{title}}"
+  "nextTask.sortedActiveCard": "次の優先ステップ: {{title}}",
+  "settings.offlineModeTitle": "接続モード",
+  "settings.offlineModeDescOnline": "AIオンライン中です。いつでもオフラインに切り替えてAPI呼び出しなしで手動操作できます。",
+  "settings.offlineModeDescOffline": "オフライン（手動）中です。オンラインに戻る前に接続を確認します。",
+  "settings.switchToOfflineBtn": "オフラインへ切替",
+  "settings.switchToOnlineBtn": "オンライン（AI）へ戻す",
+  "dumbMode.duplicateToast": "このタスクは既にリストにあります。"
 }

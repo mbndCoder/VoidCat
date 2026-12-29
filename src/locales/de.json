@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "Es wurden nur schnelle, ungeprüfte Haken erfasst (ohne Timer). Beim Schließen wird kein Stern gesetzt.",
   "bootDump.sortedActiveCard": "{{count}} Aufgaben gespeichert und priorisiert. Start mit: {{title}}",
   "bootDump.keptActiveCard": "{{count}} neue Aufgaben eingereiht. Aktive Karte bleibt: {{title}}",
-  "nextTask.sortedActiveCard": "Nächster priorisierter Schritt: {{title}}"
+  "nextTask.sortedActiveCard": "Nächster priorisierter Schritt: {{title}}",
+  "settings.offlineModeTitle": "Verbindungsmodus",
+  "settings.offlineModeDescOnline": "Online mit KI. Wechsle jederzeit in den Offline-Modus, um manuell ohne API-Aufrufe weiterzuarbeiten.",
+  "settings.offlineModeDescOffline": "Offline (Manuell). Beim Zurückwechseln wird die Verbindung kurz geprüft.",
+  "settings.switchToOfflineBtn": "Zu Offline wechseln",
+  "settings.switchToOnlineBtn": "Zu Online (KI) wechseln",
+  "dumbMode.duplicateToast": "Diese Aufgabe steht bereits in deiner Liste."
 }

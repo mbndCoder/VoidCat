@@ -72,6 +72,7 @@ import {
   resolveWakeDestination,
   rollingMergeCompactedMemory,
   reconcileDeleteWithOrphanedReplacementChip,
+  releaseCrossTabAiLock,
   sanitizeLeakedVoidTerms,
   sanitizeRawTaskMutations,
   selectBacklogCandidatesForPrompt,
@@ -88,6 +89,7 @@ import {
   supplementMissingBrainDumpTasks,
   syncDurableEntriesToCoreMemory,
   toPromptSafeTelemetry,
+  tryAcquireCrossTabAiLock,
   validateAndApplyTaskMutations,
 } from '../core/logic';
 import {
@@ -110,6 +112,7 @@ import { resetTypewriterRegistry } from '../components/TypewriterText';
 import { translate } from '../locales';
 import {
   type AIErrorKind,
+  cancelActiveAiRequests,
   getAiCancelEpoch,
   invokeVoidCatAI,
   pingAIProvider,
@@ -468,6 +471,7 @@ export interface VoidCatStore {
   activeRestTimerId: string | null;
   autopsyState: AutopsyState | null;
   dumbModeDrafts: TaskItem[];
+  dumbModeSourceDump: string;
   shutdownReturnStation: AppStation | null;
   shutdownIsEmptyWake: boolean;
   bootDumpReturnStation: AppStation | null;
@@ -477,6 +481,7 @@ export interface VoidCatStore {
   resetRuntimeBeforeImport: () => void;
   touchInteraction: () => void;
   reconnectAI: () => Promise<boolean>;
+  switchToOfflineMode: () => void;
   clearLastAiError: () => void;
   setSettingsOpen: (open: boolean) => void;
   openSettingsAt: (tab: SettingsTab, focusTarget?: SettingsFocusTarget) => void;
@@ -523,7 +528,7 @@ export interface VoidCatStore {
   goBackFromDumbMode: () => void;
   resolveStagnantProject: (projectId: string, decision: 'keep' | 'archive' | 'delete') => Promise<void>;
   confirmBatteryAndEnterTunnel: () => Promise<void>;
-  addDumbModeDraft: (title: string, priority: TaskPriority, minutes: number) => void;
+  addDumbModeDraft: (title: string, priority: TaskPriority, minutes: number) => boolean;
   removeDumbModeDraft: (id: string) => void;
   updateDumbModeDraft: (id: string, patch: Partial<TaskItem>) => void;
   enterTunnelFromDumbMode: () => Promise<void>;
@@ -1103,6 +1108,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       activeRestTimerId: null,
       autopsyState: null,
       dumbModeDrafts: [],
+      dumbModeSourceDump: '',
       shutdownReturnStation: null,
       shutdownIsEmptyWake: false,
       bootDumpReturnStation: null,
@@ -1495,6 +1501,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       },
 
       resetRuntimeBeforeImport: () => {
+        releaseCrossTabAiLock(TAB_ID);
         set({
           activeSessionId: null,
           tutorialReturnStation: null,
@@ -1518,6 +1525,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeRestTimerId: null,
           autopsyState: null,
           dumbModeDrafts: [],
+          dumbModeSourceDump: '',
           redlineBlockedBanner: false,
           redlineBlockedTaskId: null,
           lastDialogue: null,
@@ -1528,6 +1536,25 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
       touchInteraction: () => {
         set({ lastActiveInteractionAt: Date.now() });
+      },
+
+      switchToOfflineMode: () => {
+        activeAiCallGen += 1;
+        cancelActiveAiRequests();
+        releaseCrossTabAiLock(TAB_ID);
+        if (aiErrorToastTimeout) {
+          clearTimeout(aiErrorToastTimeout);
+          aiErrorToastTimeout = null;
+        }
+        set({
+          isAiBusy: false,
+          isOfflineDumbMode: true,
+          catEyeState: 'offline',
+          lastAiErrorKind: null,
+          lastAiErrorMessage: null,
+          lastActiveInteractionAt: Date.now(),
+        });
+        broadcastChange('offline_mode_switch');
       },
 
       reconnectAI: async () => {
@@ -2574,16 +2601,20 @@ export const useVoidCatStore = create<VoidCatStore>()(
               createdAt: now,
             });
           }
+          const keepManualDrafts =
+            get().dumbModeDrafts.length > 0 && dumpText === get().dumbModeSourceDump;
           set({
             currentSession: session,
             activeSessionId: session.id,
-            dumbModeDrafts: drafts,
+            dumbModeDrafts: keepManualDrafts ? get().dumbModeDrafts : drafts,
+            dumbModeSourceDump: dumpText,
             currentStation: 'dumb_mode',
             lastActiveInteractionAt: now,
           });
           return;
         }
 
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) return;
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
         set({
@@ -2643,13 +2674,16 @@ export const useVoidCatStore = create<VoidCatStore>()(
             );
             const keepExistingTunnel = existingOpen.length > 0 && drafts.length === 0;
             scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+            const keepManualDrafts =
+              get().dumbModeDrafts.length > 0 && dumpText === get().dumbModeSourceDump;
             set({
               isAiBusy: false,
               ...(errKind === 'offline' ? { isOfflineDumbMode: true } : {}),
               catEyeState: errKind === 'offline' ? 'offline' : 'ready',
               lastAiErrorKind: errKind,
               lastAiErrorMessage: getLocalizedErrorMessage(lang, errKind),
-              dumbModeDrafts: drafts,
+              dumbModeDrafts: keepManualDrafts ? get().dumbModeDrafts : drafts,
+              dumbModeSourceDump: dumpText,
               currentStation: keepExistingTunnel ? 'zen_tunnel' : 'dumb_mode',
               lastActiveInteractionAt: now,
             });
@@ -3031,6 +3065,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             isAiBusy: false,
             isOfflineDumbMode: false,
             dumbModeDrafts: [],
+            dumbModeSourceDump: '',
             catEyeState: 'ready',
             lastAiErrorKind: null,
             lastAiErrorMessage: null,
@@ -3047,6 +3082,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           });
           broadcastChange('boot_complete');
         } finally {
+          releaseCrossTabAiLock(TAB_ID);
           if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
@@ -3055,12 +3091,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
       addDumbModeDraft: (title, priority, minutes) => {
         const clean = title.trim();
-        if (!clean) return;
+        if (!clean) return false;
         const normKey = normalizeTaskKey(clean);
-        if (!normKey) return;
+        if (!normKey) return false;
         const sessionId = get().activeSessionId ?? createId();
         const existing = get().dumbModeDrafts;
-        if (existing.some((t) => t.normalizedKey === normKey)) return;
+        if (existing.some((t) => t.normalizedKey === normKey)) return false;
         const next: TaskItem = {
           id: createId(),
           sessionId,
@@ -3084,6 +3120,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           createdAt: Date.now(),
         };
         set({ dumbModeDrafts: [...existing, next] });
+        return true;
       },
 
       removeDumbModeDraft: (id) => {
@@ -3095,13 +3132,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
       },
 
       updateDumbModeDraft: (id, patch) => {
+        const currentDrafts = get().dumbModeDrafts;
+        const proposedKey = patch.title !== undefined ? normalizeTaskKey(patch.title) : null;
+        if (
+          proposedKey !== null &&
+          (!proposedKey ||
+            currentDrafts.some((t) => t.id !== id && t.normalizedKey === proposedKey))
+        ) {
+          return;
+        }
         set({
-          dumbModeDrafts: get().dumbModeDrafts.map((t) =>
+          dumbModeDrafts: currentDrafts.map((t) =>
             t.id === id
               ? {
                   ...t,
                   ...patch,
-                  normalizedKey: patch.title ? normalizeTaskKey(patch.title) : t.normalizedKey,
+                  normalizedKey: proposedKey ?? t.normalizedKey,
                 }
               : t
           ),
@@ -3231,6 +3277,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeSessionId: sessionId,
           tasks: [...otherSessionTasks, ...sessionHistoricalTasks, ...retiredOpenTasks, ...finalOpenTasks],
           dumbModeDrafts: [],
+          dumbModeSourceDump: '',
           bootDumpDraft: '',
           lastDialogue: null,
           lastDialogueTaskId: nextActive?.id ?? null,

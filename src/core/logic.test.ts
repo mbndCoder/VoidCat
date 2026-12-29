@@ -6705,6 +6705,31 @@ test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplic
   assert.ok(storeSrc.includes("mode: 'boot_up_audit'"), 'boot_up audit pass must use dedicated boot_up_audit mode');
   const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
   assert.ok(promptSrc.includes("case 'boot_up_audit':"), 'masterPrompt must define boot_up_audit schema');
+
+  // 6. v1.0.7 polish: cross-tab AI lock, Settings offline <-> online toggle, duplicate draft notice & manual draft preservation
+  const { tryAcquireCrossTabAiLock, releaseCrossTabAiLock } = await import('./logic');
+  const memMap = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => memMap.get(k) ?? null,
+    setItem: (k: string, v: string) => { memMap.set(k, v); },
+    removeItem: (k: string) => { memMap.delete(k); },
+  };
+  assert.equal(tryAcquireCrossTabAiLock('tab-a', 1000, 10_000, mockStorage), true);
+  assert.equal(tryAcquireCrossTabAiLock('tab-b', 2000, 10_000, mockStorage), false, 'Second tab must be blocked while lock is live');
+  assert.equal(tryAcquireCrossTabAiLock('tab-a', 3000, 10_000, mockStorage), true, 'Owner tab may renew its own lock');
+  assert.equal(tryAcquireCrossTabAiLock('tab-b', 15_000, 10_000, mockStorage), true, 'Expired lock must be claimable');
+  releaseCrossTabAiLock('tab-a', mockStorage);
+  assert.equal(tryAcquireCrossTabAiLock('tab-c', 16_000, 10_000, mockStorage), false, 'Non-owner must not release lock');
+  releaseCrossTabAiLock('tab-b', mockStorage);
+  assert.equal(tryAcquireCrossTabAiLock('tab-c', 16_000, 10_000, mockStorage), true, 'Owner release frees lock');
+
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes('data-testid="settings-offline-toggle-btn"'), 'Settings must provide explicit Offline <-> Online toggle');
+  assert.ok(settingsSrc.includes('switchToOfflineMode'), 'Online -> Offline must use switchToOfflineMode');
+  assert.ok(storeSrc.includes('switchToOfflineMode: () => {'), 'Store must expose switchToOfflineMode');
+  assert.ok(storeSrc.includes('tryAcquireCrossTabAiLock(TAB_ID)'), 'boot_up must acquire cross-tab AI lock');
+  assert.ok(storeSrc.includes('dumbModeSourceDump'), 'Dumb mode must preserve manual edits when dump text did not change');
+  assert.ok(bootViewsSrc.includes('dumb-mode-duplicate-notice'), 'DumbModeView must show duplicate task feedback');
 });
 
 

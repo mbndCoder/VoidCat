@@ -616,5 +616,11 @@
   "returnGate.starUnverifiedOnly": "سُجّلت إنجازات سريعة غير موثقة فقط (دون مؤقت أو عمل موثق)، لذا لن يُسجّل نجم عند الإغلاق الآن.",
   "bootDump.sortedActiveCard": "تم حفظ {{count}} مهام وترتيبها حسب الأولوية. نبدأ بـ: {{title}}",
   "bootDump.keptActiveCard": "تمت إضافة {{count}} مهام جديدة إلى الصف. نبقى على مهمتك الحالية: {{title}}",
-  "nextTask.sortedActiveCard": "الخطوة التالية ذات الأولوية: {{title}}"
+  "nextTask.sortedActiveCard": "الخطوة التالية ذات الأولوية: {{title}}",
+  "settings.offlineModeTitle": "وضع الاتصال (دون إنترنت / متصل)",
+  "settings.offlineModeDescOnline": "أنت متصل بالذكاء الاصطناعي. يمكنك التبديل للوضع اليدوي دون إنترنت في أي وقت مع بقاء بطاقتك الحالية وقائمتك كما هي.",
+  "settings.offlineModeDescOffline": "أنت في الوضع اليدوي دون إنترنت. عند العودة للوضع المتصل يتم فحص الاتصال أولاً.",
+  "settings.switchToOfflineBtn": "التبديل إلى دون إنترنت",
+  "settings.switchToOnlineBtn": "العودة إلى متصل (AI)",
+  "dumbMode.duplicateToast": "هذه المهمة موجودة بالفعل في قائمتك."
 }
