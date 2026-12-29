@@ -1787,7 +1787,30 @@ export function reconcileDialogueWithActiveCard(params: {
   }
   const llmKey = normalizeForCoverageMatch(params.llmPrimaryTitle ?? '');
   if (llmKey && llmKey !== actualKey) {
-    return params.fallbackMessage;
+    const dialogueKey = normalizeForCoverageMatch(cleanDialogue);
+    if (!cleanDialogue) return params.fallbackMessage;
+    if (dialogueKey.includes(llmKey)) return params.fallbackMessage;
+    // Also catch paraphrased references to the displaced card (e.g. "اتاق" -> "اتاقت", "فاکتورهای" -> "فاکتورها")
+    const actualTokens = new Set(tokenizeForSimilarity(actualKey));
+    const llmUniqueTokens = tokenizeForSimilarity(llmKey).filter(
+      (t) =>
+        t.length >= 3 &&
+        !actualTokens.has(t) &&
+        !['کردن', 'دادن', 'شدن', 'بودن', 'رفتن', 'برای', 'روی', 'توی', 'پیش', 'اول', 'کار', 'کارت', 'باید', 'the', 'and', 'for', 'with', 'task', 'start', 'make', 'take'].includes(t)
+    );
+    const dialogueTokens = tokenizeForSimilarity(dialogueKey);
+    const mentionsDisplaced = llmUniqueTokens.some((tok) =>
+      dialogueTokens.some(
+        (dt) =>
+          dt === tok ||
+          (tok.length >= 4 && dt.startsWith(tok)) ||
+          (dt.length >= 4 && tok.startsWith(dt))
+      )
+    );
+    if (mentionsDisplaced) {
+      return params.fallbackMessage;
+    }
+    return cleanDialogue;
   }
   return cleanDialogue || params.fallbackMessage;
 }

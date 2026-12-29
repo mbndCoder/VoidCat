@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   Fingerprint,
+  Loader2,
   Monitor,
   Moon,
   Pencil,
@@ -32,7 +33,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import type { AIErrorKind } from '../services/aiAdapter';
-import { classifyAiHttpError, pingAIProvider } from '../services/aiAdapter';
+import { cancelActiveAiRequests, classifyAiHttpError, pingAIProvider } from '../services/aiAdapter';
 import {
   VOIDCAT_COFFEE_URL,
   VOIDCAT_GITHUB_URL,
@@ -156,6 +157,8 @@ export const SettingsModal: React.FC = () => {
   const [pinging, setPinging] = useState(false);
   const [pingElapsedSec, setPingElapsedSec] = useState(0);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [togglingConnection, setTogglingConnection] = useState(false);
+  const [modeFeedback, setModeFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const pingAbortRef = useRef<AbortController | null>(null);
   const pingReqIdRef = useRef(0);
 
@@ -257,6 +260,7 @@ export const SettingsModal: React.FC = () => {
       setMemoryDeleteConfirmOpen(false);
       setResetConfirmOpen(false);
       setPingResult(null);
+      setModeFeedback(null);
       setImportStatus(null);
       setNotifStatus(null);
       setNotifPermState(null);
@@ -323,6 +327,7 @@ export const SettingsModal: React.FC = () => {
     pingAbortRef.current = controller;
     setPinging(true);
     setPingResult(null);
+    setModeFeedback(null);
     try {
       const res = await pingAIProvider(settings, { signal: controller.signal });
       if (pingReqIdRef.current !== reqId || controller.signal.aborted) return;
@@ -990,63 +995,116 @@ export const SettingsModal: React.FC = () => {
               </div>
 
               {/* Explicit Offline <-> Online Mode Switch */}
-              <div className="pt-3 border-t border-[var(--vc-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-medium text-[var(--vc-text)]">
-                    {isOfflineDumbMode ? (
-                      <WifiOff className="w-4 h-4 text-[var(--vc-amber)] shrink-0" />
-                    ) : (
-                      <Wifi className="w-4 h-4 text-[var(--vc-done)] shrink-0" />
-                    )}
-                    <span>{translate(lang, 'settings.offlineModeTitle')}</span>
+              <div className="pt-3 border-t border-[var(--vc-border)] space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-medium text-[var(--vc-text)]">
+                      {isOfflineDumbMode ? (
+                        <WifiOff className="w-4 h-4 text-[var(--vc-amber)] shrink-0" />
+                      ) : (
+                        <Wifi className="w-4 h-4 text-[var(--vc-done)] shrink-0" />
+                      )}
+                      <span>{translate(lang, 'settings.offlineModeTitle')}</span>
+                    </div>
+                    <p className="text-xs text-[var(--vc-text-muted)] leading-5">
+                      {translate(
+                        lang,
+                        isOfflineDumbMode
+                          ? 'settings.offlineModeDescOffline'
+                          : 'settings.offlineModeDescOnline'
+                      )}
+                    </p>
                   </div>
-                  <p className="text-xs text-[var(--vc-text-muted)] leading-5">
-                    {translate(
-                      lang,
-                      isOfflineDumbMode
-                        ? 'settings.offlineModeDescOffline'
-                        : 'settings.offlineModeDescOnline'
+                  <div className="flex items-center gap-2 shrink-0">
+                    {togglingConnection && (
+                      <button
+                        type="button"
+                        data-testid="settings-offline-cancel-btn"
+                        onClick={() => {
+                          cancelActiveAiRequests();
+                          setTogglingConnection(false);
+                          setModeFeedback(null);
+                        }}
+                        className="min-h-[42px] px-3 rounded-xl border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] inline-flex items-center gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>{translate(lang, 'hud.cancel')}</span>
+                      </button>
                     )}
-                  </p>
+                    <button
+                      type="button"
+                      data-testid="settings-offline-toggle-btn"
+                      aria-busy={togglingConnection}
+                      disabled={togglingConnection || (isOfflineDumbMode && (pinging || isAiBusy))}
+                      onClick={async () => {
+                        setModeFeedback(null);
+                        if (isOfflineDumbMode) {
+                          setPingResult(null);
+                          setTogglingConnection(true);
+                          try {
+                            const ok = await reconnectAI({ viaSettings: true });
+                            if (!ok) {
+                              const st = useVoidCatStore.getState();
+                              if (st.lastAiErrorKind !== 'cancelled') {
+                                const msg =
+                                  st.lastAiErrorMessage || translate(lang, 'errors.networkTimeout');
+                                setModeFeedback({ ok: false, msg });
+                                setPingResult({
+                                  ok: false,
+                                  detail: msg,
+                                  errorKind: st.lastAiErrorKind ?? 'network_timeout',
+                                });
+                              }
+                            } else {
+                              const okMsg = translate(lang, 'settings.pingOk');
+                              setModeFeedback({ ok: true, msg: okMsg });
+                              setPingResult({ ok: true, detail: okMsg });
+                            }
+                          } finally {
+                            setTogglingConnection(false);
+                          }
+                        } else {
+                          cancelActivePing();
+                          setPingResult(null);
+                          switchToOfflineMode();
+                          setModeFeedback({
+                            ok: true,
+                            msg: translate(lang, 'dumbMode.intentionalTitle'),
+                          });
+                        }
+                      }}
+                      className="vc-btn min-h-[42px] px-4 rounded-xl text-xs font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      {togglingConnection ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--vc-amber)]" />
+                          <span>{translate(lang, 'hud.aiConnecting')}</span>
+                        </>
+                      ) : isOfflineDumbMode ? (
+                        <>
+                          <Wifi className="w-3.5 h-3.5" />
+                          <span>{translate(lang, 'settings.switchToOnlineBtn')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <WifiOff className="w-3.5 h-3.5" />
+                          <span>{translate(lang, 'settings.switchToOfflineBtn')}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  data-testid="settings-offline-toggle-btn"
-                  disabled={isOfflineDumbMode && (pinging || isAiBusy)}
-                  onClick={async () => {
-                    if (isOfflineDumbMode) {
-                      setPingResult(null);
-                      const ok = await reconnectAI();
-                      if (!ok) {
-                        const st = useVoidCatStore.getState();
-                        setPingResult({
-                          ok: false,
-                          detail: st.lastAiErrorMessage || translate(lang, 'errors.networkTimeout'),
-                          errorKind: st.lastAiErrorKind ?? 'network_timeout',
-                        });
-                      } else {
-                        setPingResult({ ok: true, detail: translate(lang, 'settings.pingOk') });
-                      }
-                    } else {
-                      cancelActivePing();
-                      setPingResult(null);
-                      switchToOfflineMode();
-                    }
-                  }}
-                  className="vc-btn min-h-[42px] px-4 rounded-xl text-xs font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  {isOfflineDumbMode ? (
-                    <>
-                      <Wifi className="w-3.5 h-3.5" />
-                      <span>{translate(lang, 'settings.switchToOnlineBtn')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <WifiOff className="w-3.5 h-3.5" />
-                      <span>{translate(lang, 'settings.switchToOfflineBtn')}</span>
-                    </>
-                  )}
-                </button>
+                {modeFeedback && (
+                  <p
+                    data-testid="settings-offline-feedback"
+                    role="status"
+                    className={`text-xs leading-5 break-words ${
+                      modeFeedback.ok ? 'text-[var(--vc-done)]' : 'text-[var(--vc-redline)]'
+                    }`}
+                  >
+                    {modeFeedback.msg}
+                  </p>
+                )}
               </div>
             </section>
           )}

@@ -3964,7 +3964,7 @@ test('PWA Vite configuration avoids autoUpdate and dual-SW root scope reload loo
   );
 
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
-  const reconStart = storeSrc.indexOf('reconnectAI: async () => {');
+  const reconStart = storeSrc.indexOf('reconnectAI: async (opts) => {');
   const reconSlice = storeSrc.slice(reconStart, storeSrc.indexOf('clearLastAiError:', reconStart));
   assert.ok(
     reconSlice.includes('resolveDumbModeRecoveryStation'),
@@ -6419,7 +6419,7 @@ test('v1.0.5 root fixes: binary Tauri mic Channel, recursive messy dump parsing,
 
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
   assert.equal(storeSrc.includes('suspected_missed_segments'), false, 'boot_up audit pass must compare semantically without hardcoded segment guesses');
-  assert.ok(storeSrc.includes('by MEANING'), 'boot_up audit pass must use semantic meaning-based comparison');
+  assert.ok(storeSrc.includes('THREE failure modes'), 'boot_up audit pass must check all three semantic failure modes');
   assert.ok(storeSrc.includes('reconcileDialogueWithActiveCard'), 'boot_up and next_task must sync dialogue with active card');
   assert.ok(storeSrc.includes('resolveSafeTaskCategory'), 'store must sanitize LLM task categories');
   const promptCheck = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
@@ -6730,6 +6730,90 @@ test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplic
   assert.ok(storeSrc.includes('tryAcquireCrossTabAiLock(TAB_ID)'), 'boot_up must acquire cross-tab AI lock');
   assert.ok(storeSrc.includes('dumbModeSourceDump'), 'Dumb mode must preserve manual edits when dump text did not change');
   assert.ok(bootViewsSrc.includes('dumb-mode-duplicate-notice'), 'DumbModeView must show duplicate task feedback');
+
+  // 7. v1.0.8 regressions: Settings offline/online toggle across OSes, natural dialogue preservation, 3-mode boot_up_audit
+  const { reconcileDialogueWithActiveCard } = await import('./logic');
+  assert.equal(
+    reconcileDialogueWithActiveCard({
+      dialogue: 'همه کارها رو مرتب چیدم، یک قدم کوچک شروع می‌کنیم.',
+      llmPrimaryTitle: 'ادامه پروژه سایت',
+      actualActiveTitle: 'فراخوانی برای امتحان ادبیات',
+      keptExistingActive: false,
+      fallbackMessage: 'مرتب شد. اول: فراخوانی برای امتحان ادبیات',
+    }),
+    'همه کارها رو مرتب چیدم، یک قدم کوچک شروع می‌کنیم.',
+    'reconcileDialogueWithActiveCard must preserve natural replies that do not mention the displaced title'
+  );
+  assert.equal(
+    reconcileDialogueWithActiveCard({
+      dialogue: 'اول از ادامه پروژه سایت شروع کن.',
+      llmPrimaryTitle: 'ادامه پروژه سایت',
+      actualActiveTitle: 'فراخوانی برای امتحان ادبیات',
+      keptExistingActive: false,
+      fallbackMessage: 'مرتب شد. اول: فراخوانی برای امتحان ادبیات',
+    }),
+    'مرتب شد. اول: فراخوانی برای امتحان ادبیات',
+    'reconcileDialogueWithActiveCard must still replace dialogue that contradicts the actual active card'
+  );
+  assert.equal(
+    reconcileDialogueWithActiveCard({
+      dialogue: 'می‌خوای با مرتب کردن همون گوشه‌ی اتاقت شروع کنی؟',
+      llmPrimaryTitle: 'مرتب کردن اتاق',
+      actualActiveTitle: 'مطالعه مبحث فعل اسنادی برای امتحان ادبیات',
+      keptExistingActive: false,
+      fallbackMessage: 'مرتب شد. اول: مطالعه مبحث فعل اسنادی برای امتحان ادبیات',
+    }),
+    'مرتب شد. اول: مطالعه مبحث فعل اسنادی برای امتحان ادبیات',
+    'reconcileDialogueWithActiveCard must catch paraphrased references to displaced card (اتاق vs اتاقت)'
+  );
+  assert.equal(
+    reconcileDialogueWithActiveCard({
+      dialogue: 'اول با پیدا کردن فاکتورها شروع کن که پیش‌نیاز گزارش هست.',
+      llmPrimaryTitle: 'جمع‌آوری فاکتورهای هفته آخر از تلگرام',
+      actualActiveTitle: 'بستن گزارش ماهانه مغازه',
+      keptExistingActive: false,
+      fallbackMessage: 'مرتب شد. اول: بستن گزارش ماهانه مغازه',
+    }),
+    'مرتب شد. اول: بستن گزارش ماهانه مغازه',
+    'reconcileDialogueWithActiveCard must catch paraphrased prefix references (فاکتورهای vs فاکتورها)'
+  );
+  assert.ok(
+    storeSrc.includes("voidReplyItem.text = translate(freshLang, 'dumbMode.duplicateToast')"),
+    'sendCatMessage must report duplicateToast truthfully when dedup blocks add_* mutations'
+  );
+  assert.equal(
+    reconcileDialogueWithActiveCard({
+      dialogue: 'کار جدید فعاله.',
+      llmPrimaryTitle: 'چای درست کردن',
+      actualActiveTitle: 'امتحان ادبیات',
+      keptExistingActive: true,
+      fallbackMessage: 'روی کار فعلی می‌مانیم.',
+    }),
+    'روی کار فعلی می‌مانیم.',
+    'reconcileDialogueWithActiveCard must use fallback when keeping existing active card'
+  );
+  assert.ok(adapterSrc.includes('ignoreNavigatorOnLine: true'), 'pingAIProvider must bypass false navigator.onLine on WebKit/WebView');
+  assert.ok(adapterSrc.includes('!params.options?.ignoreNavigatorOnLine'), 'invokeVoidCatAI must honor ignoreNavigatorOnLine');
+  assert.ok(settingsSrc.includes('Loader2,'), 'SettingsModal must import Loader2 for toggle spinner');
+  assert.ok(settingsSrc.includes('cancelActiveAiRequests'), 'SettingsModal must import cancelActiveAiRequests for Cancel button');
+  assert.ok(settingsSrc.includes('reconnectAI({ viaSettings: true })'), 'Settings toggle must pass viaSettings: true');
+  assert.ok(settingsSrc.includes('data-testid="settings-offline-cancel-btn"'), 'Settings toggle must offer Cancel while reconnecting');
+  assert.ok(settingsSrc.includes('data-testid="settings-offline-feedback"'), 'Settings toggle must display inline mode feedback');
+  assert.ok(bootViewsSrc.includes('data-testid="boot-offline-badge"'), 'BootDumpView must show offline badge');
+  assert.ok(bootViewsSrc.includes('data-testid="battery-offline-badge"'), 'BootBatteryView must show offline badge');
+  const updateStart = storeSrc.indexOf('updateSettings: async (patch) => {');
+  const updateEnd = storeSrc.indexOf('unlockPrivacyLock: async () => {', updateStart);
+  assert.equal(
+    storeSrc.slice(updateStart, updateEnd).includes('isOfflineDumbMode: false'),
+    false,
+    'updateSettings must NOT silently leave intentional Offline Mode when editing AI fields'
+  );
+  assert.equal(
+    promptSrc.includes('combined slightly'),
+    false,
+    'boot_up_audit must not excuse bundled/merged cards'
+  );
+  assert.ok(promptSrc.includes('THREE failure modes'), 'boot_up_audit must check all 3 extraction failure modes');
 });
 
 

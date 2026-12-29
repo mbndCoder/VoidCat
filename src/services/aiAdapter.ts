@@ -78,6 +78,7 @@ interface AIRequestOptions {
   maxNetworkRetries?: number;
   maxJsonRepairs?: number;
   singleModelOnly?: boolean;
+  ignoreNavigatorOnLine?: boolean;
   signal?: AbortSignal;
 }
 
@@ -904,7 +905,12 @@ export async function invokeVoidCatAI<T>(params: {
 
   const isLocalHostTarget =
     params.settings.aiAdapter === 'local_llm' || isPrivateOrLanHost(params.settings.baseUrl);
-  if (typeof navigator !== 'undefined' && navigator.onLine === false && !isLocalHostTarget) {
+  if (
+    !params.options?.ignoreNavigatorOnLine &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false &&
+    !isLocalHostTarget
+  ) {
     return { ok: false, errorKind: 'offline', errorMessage: 'Browser offline' };
   }
 
@@ -1115,6 +1121,7 @@ export async function pingAIProvider(
       maxNetworkRetries: 0,
       maxJsonRepairs: 0,
       singleModelOnly: true,
+      ignoreNavigatorOnLine: true,
       signal: options?.signal,
     },
   });

@@ -480,7 +480,7 @@ export interface VoidCatStore {
   hydrate: () => Promise<void>;
   resetRuntimeBeforeImport: () => void;
   touchInteraction: () => void;
-  reconnectAI: () => Promise<boolean>;
+  reconnectAI: (opts?: { viaSettings?: boolean }) => Promise<boolean>;
   switchToOfflineMode: () => void;
   clearLastAiError: () => void;
   setSettingsOpen: (open: boolean) => void;
@@ -1557,7 +1557,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         broadcastChange('offline_mode_switch');
       },
 
-      reconnectAI: async () => {
+      reconnectAI: async (opts) => {
         const state = get();
         if (state.isAiBusy) return !state.isOfflineDumbMode;
         const myGen = ++activeAiCallGen;
@@ -1587,7 +1587,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               currentStation: current.currentStation,
               hasActiveTask,
               bootDumpDraft: current.bootDumpDraft,
-              viaSettingsPing: false,
+              viaSettingsPing: Boolean(opts?.viaSettings),
             });
             set({
               isAiBusy: false,
@@ -1703,13 +1703,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           settings: next,
           ...(aiConfigChanged
             ? {
-                isOfflineDumbMode: false,
                 lastAiErrorKind: null,
                 lastAiErrorMessage: null,
-                catEyeState:
-                  current.onboardingCompleted && get().currentStation === 'hibernation'
-                    ? 'hibernation'
-                    : 'ready',
               }
             : {}),
         });
@@ -2885,7 +2880,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                     extracted_count: enrichedTasks.length,
                     projects_are_not_cards: true,
                     audit_note:
-                      'Compare every clause of brain_dump_text against already_extracted_titles by MEANING. Return ONLY genuinely omitted distinct atomic actions inside missing_tasks (do NOT re-output or paraphrase existing cards, do NOT invent bonus tasks or self-rejected jokes). If all real actions are covered, return {"missing_tasks": []}.',
+                      'Check brain_dump_text clause by clause against already_extracted_titles for THREE failure modes: (1) genuinely omitted real actions (including hesitant/reluctant mentions, the chosen option from a drink/reset choice, or dreaded multi-hour chores sized to a short 10-20m starter block), (2) larger goals mentioned as the reason/motivation for another task or parked only inside projects (emit a short research/starter card for that goal itself), and (3) two distinct actions bundled into one existing card title (emit a separate concise atomic card for the secondary action that lacks its own standalone card). Skip ONLY true duplicates of an already-standalone single-action card, pure jokes, pure questions (like asking the time or which task matters most), and actions the user explicitly cancels/rejects in the same clause. If zero actions are missing, orphaned in projects, or bundled, return {"missing_tasks": []}.',
                     reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
                     battery_percent: battery,
                   }),
@@ -5769,6 +5764,18 @@ export const useVoidCatStore = create<VoidCatStore>()(
           if (result.pendingConfirmMutations.length > 0) {
             hasPendingConfirmation = true;
             set({ pendingMutations: result.pendingConfirmMutations });
+          } else if (
+            result.appliedCount === 0 &&
+            sanitized.length > 0 &&
+            sanitized.every(
+              (m) =>
+                m.op === 'add_to_queue' ||
+                m.op === 'add_and_activate' ||
+                m.op === 'schedule_task'
+            )
+          ) {
+            // Keep Void truthful when deterministic duplicate guard blocked re-adding an existing card
+            voidReplyItem.text = translate(freshLang, 'dumbMode.duplicateToast');
           }
         }
 

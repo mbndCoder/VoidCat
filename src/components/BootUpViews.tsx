@@ -18,6 +18,7 @@ export const BootDumpView: React.FC = () => {
   const proceedFromBrainDump = useVoidCatStore((s) => s.proceedFromBrainDump);
   const bootDumpReturnStation = useVoidCatStore((s) => s.bootDumpReturnStation);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
+  const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
   const cancelBootDumpToReturnStation = useVoidCatStore((s) => s.cancelBootDumpToReturnStation);
   const freezeWakeCheckBanner = useVoidCatStore((s) => s.freezeWakeCheckBanner);
   const stagnantProjectReview = useVoidCatStore((s) => s.stagnantProjectReview);
@@ -89,6 +90,14 @@ export const BootDumpView: React.FC = () => {
             </h1>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {isOfflineDumbMode && (
+              <span
+                data-testid="boot-offline-badge"
+                className="px-2 py-1 rounded-lg border border-[var(--vc-amber)]/50 bg-[var(--vc-amber)]/10 text-[10px] font-medium text-[var(--vc-amber)] shrink-0"
+              >
+                {translate(lang, 'dumbMode.intentionalTitle')}
+              </span>
+            )}
             <button
               type="button"
               data-testid="boot-sky-btn"
@@ -265,15 +274,24 @@ export const BootBatteryView: React.FC = () => {
   const goBackToBrainDump = useVoidCatStore((s) => s.goBackToBrainDump);
   const confirmBatteryAndEnterTunnel = useVoidCatStore((s) => s.confirmBatteryAndEnterTunnel);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
+  const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
   const lang = settings.uiLanguage;
 
   return (
     <main className="vc-station-scroll overflow-x-clip">
       <div className="my-auto w-full max-w-md flex flex-col items-center text-center">
-        <VoidCatAvatar state={isAiBusy ? 'thinking' : 'battery_check'} size={136} className="mb-6 vc-landscape-compact-avatar" />
+        <VoidCatAvatar state={isAiBusy ? 'thinking' : isOfflineDumbMode ? 'offline' : 'battery_check'} size={136} className="mb-6 vc-landscape-compact-avatar" />
         <h1 className="text-xl font-semibold text-[var(--vc-text)] mb-6">
           {translate(lang, 'bootBattery.title')}
         </h1>
+        {isOfflineDumbMode && (
+          <span
+            data-testid="battery-offline-badge"
+            className="mb-4 px-2.5 py-1 rounded-lg border border-[var(--vc-amber)]/50 bg-[var(--vc-amber)]/10 text-[11px] font-medium text-[var(--vc-amber)]"
+          >
+            {translate(lang, 'dumbMode.intentionalTitle')}
+          </span>
+        )}
 
         <div className="w-full rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-6 mb-5">
           <BatteryGauge
