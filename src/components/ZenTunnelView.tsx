@@ -1178,8 +1178,8 @@ export const ZenTunnelView: React.FC = () => {
                         }
                         setEditingCard((v) => !v);
                       }}
-                      aria-label={translate(lang, 'catPopup.quickEdit')}
-                      title={translate(lang, 'catPopup.quickEdit')}
+                      aria-label={translate(lang, editingCard ? 'hud.close' : 'catPopup.quickEdit')}
+                      title={translate(lang, editingCard ? 'hud.close' : 'catPopup.quickEdit')}
                       className="min-h-[44px] min-w-[44px] -m-2 flex items-center justify-center rounded-xl text-[var(--vc-text-faint)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-bg)] transition-colors"
                     >
                       {editingCard ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
@@ -1195,6 +1195,7 @@ export const ZenTunnelView: React.FC = () => {
                     <input
                       type="text"
                       data-testid="card-edit-title-input"
+                      aria-label={translate(lang, 'catPopup.quickEdit')}
                       value={editTitleDraft}
                       onChange={(e) => setEditTitleDraft(e.target.value)}
                       className="w-full min-h-[44px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-base text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]"
@@ -1747,8 +1748,9 @@ export const QueueClearView: React.FC = () => {
           )}
           <button
             type="button"
+            disabled={isAiBusy}
             onClick={() => void initiateShutdown()}
-            className="vc-btn w-full min-h-[48px] rounded-xl text-sm font-medium border-[var(--vc-amber)]/60"
+            className="vc-btn w-full min-h-[48px] rounded-xl text-sm font-medium border-[var(--vc-amber)]/60 disabled:opacity-50"
           >
             {translate(lang, 'queueClear.shutdownBtn')}
           </button>

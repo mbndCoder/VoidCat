@@ -156,6 +156,7 @@ export const InteractiveTutorial: React.FC = () => {
 
   useEffect(() => {
     if (!tourActive || !step) return;
+    setRect(null);
     setTourView(step.view);
 
     let raf = 0;

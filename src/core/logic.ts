@@ -45,7 +45,7 @@ export function createId(): string {
 }
 
 export function normalizeTaskKey(title: string): string {
-  return title
+  return normalizeDigits(title)
     .toLowerCase()
     .replace(/[\u200c\u200f\s]+/g, ' ')
     .replace(/[^\p{L}\p{N}\s]/gu, '')
@@ -1121,6 +1121,7 @@ export interface MutationExecutionInput {
   activeTask: TaskItem | null;
   hiddenQueue: TaskItem[];
   backlog: ArchiveBacklogItem[];
+  existingDeferredTasks?: TaskItem[];
   currentRestAgreedMinutes: number | null;
   userExplicitlyConfirmed?: boolean;
   allowCriticalRemoval?: boolean;
@@ -1341,15 +1342,33 @@ export function validateAndApplyTaskMutations(
       }
       case 'add_to_queue': {
         if (!m.title) break;
+        const newKey = normalizeTaskKey(m.title);
+        if (!newKey) break;
+        if (activeTask && activeTask.normalizedKey === newKey) {
+          if (m.priority === 'CRITICAL' && activeTask.priority !== 'CRITICAL') {
+            activeTask.priority = 'CRITICAL';
+            activeTask.category = m.category ?? 'urgent_survival';
+          }
+          break;
+        }
+        const existingQueued = hiddenQueue.find((t) => t.normalizedKey === newKey);
+        if (existingQueued) {
+          if (m.priority === 'CRITICAL' && existingQueued.priority !== 'CRITICAL') {
+            existingQueued.priority = 'CRITICAL';
+            existingQueued.category = m.category ?? 'urgent_survival';
+          }
+          break;
+        }
+        const resolvedPrio = m.priority ?? 'NORMAL';
         const created: TaskItem = {
           id: createId(),
           sessionId: input.sessionId,
           parentTaskId: null,
           chunkOrder: null,
           title: m.title,
-          normalizedKey: normalizeTaskKey(m.title),
-          priority: m.priority ?? 'NORMAL',
-          category: m.category ?? 'growth_skill',
+          normalizedKey: newKey,
+          priority: resolvedPrio,
+          category: m.category ?? (resolvedPrio === 'CRITICAL' ? 'urgent_survival' : 'growth_skill'),
           status: activeTask ? 'hidden_queue' : 'active',
           estimatedMinutes: m.estimatedMinutes ?? 15,
           actualDeepWorkMinutes: 0,
@@ -1373,18 +1392,61 @@ export function validateAndApplyTaskMutations(
       }
       case 'add_and_activate': {
         if (!m.title) break;
+        const newKey = normalizeTaskKey(m.title);
+        if (!newKey) break;
+        if (activeTask && activeTask.normalizedKey === newKey) {
+          activeTask.title = m.title;
+          if (m.estimatedMinutes !== null) activeTask.estimatedMinutes = m.estimatedMinutes;
+          if (m.priority === 'CRITICAL' || m.priority === 'NORMAL') activeTask.priority = m.priority;
+          if (m.category) activeTask.category = m.category;
+          appliedCount++;
+          break;
+        }
+        const parentShells = getParentIdsWithPendingChildren(getAllOpen());
+        const existingQueuedIdx = hiddenQueue.findIndex(
+          (t) => t.normalizedKey === newKey && !parentShells.has(t.id)
+        );
+        if (existingQueuedIdx >= 0) {
+          const [existingItem] = hiddenQueue.splice(existingQueuedIdx, 1);
+          if (activeTask) {
+            hiddenQueue.unshift({ ...activeTask, status: 'hidden_queue' });
+          }
+          const nextPrio = m.priority ?? existingItem.priority;
+          activeTask = {
+            ...existingItem,
+            title: m.title,
+            normalizedKey: newKey,
+            priority: nextPrio,
+            category:
+              m.category ??
+              (m.priority === 'CRITICAL'
+                ? 'urgent_survival'
+                : existingItem.category === 'urgent_survival' && nextPrio !== 'CRITICAL'
+                  ? 'growth_skill'
+                  : existingItem.category),
+            estimatedMinutes: m.estimatedMinutes ?? existingItem.estimatedMinutes,
+            status: 'active',
+            shownOnScreenAt: nowMs,
+          };
+          appliedCount++;
+          break;
+        }
+        if (hiddenQueue.some((t) => t.normalizedKey === newKey)) {
+          break;
+        }
         if (activeTask) {
           hiddenQueue.unshift({ ...activeTask, status: 'hidden_queue' });
         }
+        const resolvedPrio = m.priority ?? 'NORMAL';
         activeTask = {
           id: createId(),
           sessionId: input.sessionId,
           parentTaskId: null,
           chunkOrder: null,
           title: m.title,
-          normalizedKey: normalizeTaskKey(m.title),
-          priority: m.priority ?? 'NORMAL',
-          category: m.category ?? 'urgent_survival',
+          normalizedKey: newKey,
+          priority: resolvedPrio,
+          category: m.category ?? (resolvedPrio === 'CRITICAL' ? 'urgent_survival' : 'growth_skill'),
           status: 'active',
           estimatedMinutes: m.estimatedMinutes ?? 15,
           actualDeepWorkMinutes: 0,
@@ -1574,17 +1636,30 @@ export function validateAndApplyTaskMutations(
           nowMs,
         });
         if (resolved === null) break;
+        const newKey = normalizeTaskKey(m.title);
+        if (!newKey) break;
+        const existingPool = [...(input.existingDeferredTasks ?? []), ...deferredTasks];
+        const isDuplicateSchedule = existingPool.some((t) => {
+          if (t.normalizedKey !== newKey) return false;
+          if (t.deferralUntil === resolved) return true;
+          if (typeof t.deferralUntil === 'number' && typeof resolved === 'number') {
+            return Math.abs(t.deferralUntil - resolved) < 60_000;
+          }
+          return false;
+        });
+        if (isDuplicateSchedule) break;
         const targetStatus: TaskItem['status'] =
           resolved === 'next_wake_up' ? 'parked_for_tomorrow' : 'deferred';
+        const resolvedPrio = m.priority ?? 'NORMAL';
         deferredTasks.push({
           id: createId(),
           sessionId: input.sessionId,
           parentTaskId: null,
           chunkOrder: null,
           title: m.title,
-          normalizedKey: normalizeTaskKey(m.title),
-          priority: m.priority ?? 'NORMAL',
-          category: m.category ?? 'growth_skill',
+          normalizedKey: newKey,
+          priority: resolvedPrio,
+          category: m.category ?? (resolvedPrio === 'CRITICAL' ? 'urgent_survival' : 'growth_skill'),
           status: targetStatus,
           estimatedMinutes: m.estimatedMinutes ?? 15,
           actualDeepWorkMinutes: 0,
@@ -2041,6 +2116,7 @@ export function getScopedMemoryEntries(
 
   const allowedByMode: Record<VoidCatAIMode, Set<MemoryTag>> = {
     boot_up: new Set<MemoryTag>(['core_anchor', 'project', 'habit_seed', 'recurring', 'context']),
+    boot_up_audit: new Set<MemoryTag>(['core_anchor', 'project', 'context']),
     next_task: new Set<MemoryTag>(['core_anchor', 'project', 'habit_seed', 'recurring', 'context']),
     cat_dispatch: new Set<MemoryTag>([
       'core_anchor',
@@ -4901,12 +4977,22 @@ export function isDuplicateOrExcludedTaskTitle(
   if (!norm) return true;
   const candTokens = tokenizeForSimilarity(norm);
   const candSet = new Set(candTokens);
+  const candDigits = (norm.match(/\d+/g) ?? []).join(',');
 
   for (const ex of excludedTitles) {
     const exNorm = normalizeTaskKey(ex);
     if (!exNorm) continue;
     if (norm === exNorm) return true;
-    if (norm.length >= 8 && exNorm.length >= 8 && (norm.includes(exNorm) || exNorm.includes(norm))) {
+    const exDigits = (exNorm.match(/\d+/g) ?? []).join(',');
+    // Distinct numeric IDs/chapters (e.g. "فصل 1" vs "فصل 2", "پروژه 1" vs "پروژه 10") are distinct tasks
+    if (candDigits && exDigits && candDigits !== exDigits) continue;
+    const shorterLen = Math.min(norm.length, exNorm.length);
+    const longerLen = Math.max(norm.length, exNorm.length);
+    if (
+      shorterLen >= 8 &&
+      shorterLen / longerLen >= 0.75 &&
+      (norm.includes(exNorm) || exNorm.includes(norm))
+    ) {
       return true;
     }
     if (candTokens.length >= 2) {

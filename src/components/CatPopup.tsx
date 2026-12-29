@@ -151,6 +151,7 @@ export const CatPopup: React.FC = () => {
   useEffect(() => {
     if (!open) return;
     if (fallbackTool) {
+      if (catPopupInitialTool === fallbackTool) return;
       const id = setTimeout(() => {
         fallbackPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 60);
@@ -159,7 +160,7 @@ export const CatPopup: React.FC = () => {
     if (visibleMessages.length > 0 || isAiBusy) {
       transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [open, fallbackTool, visibleMessages.length, lastMsgId, isAiBusy]);
+  }, [open, fallbackTool, catPopupInitialTool, visibleMessages.length, lastMsgId, isAiBusy]);
 
   const toggleVoice = () => {
     setSttError(null);

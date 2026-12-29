@@ -12,6 +12,7 @@ export type AIErrorKind =
   | 'auth_or_quota'
   | 'invalid_json'
   | 'offline'
+  | 'cancelled'
   | 'unknown';
 
 export interface AIInvokeResult<T> {
@@ -80,11 +81,59 @@ interface AIRequestOptions {
   signal?: AbortSignal;
 }
 
+const DAILY_OR_BILLING_QUOTA_PATTERN =
+  /(daily|per[\s_-]*day|\brpd\b|billing|insufficient_quota|exceeded your current quota|plan and billing|quota exceeded for quota metric)/i;
+
+export function parseRetryAfterMs(
+  retryAfterHeader: string | null | undefined,
+  rawMessage?: string | null
+): number | null {
+  const header = (retryAfterHeader || '').trim();
+  if (header) {
+    if (/^\d+(?:\.\d+)?$/.test(header)) {
+      const sec = Number.parseFloat(header);
+      if (Number.isFinite(sec) && sec >= 0) return Math.round(sec * 1000);
+    }
+    const parsedDate = Date.parse(header);
+    if (Number.isFinite(parsedDate)) {
+      return Math.max(0, parsedDate - Date.now());
+    }
+  }
+  const msg = rawMessage || '';
+  const match = msg.match(/(?:retry|try again)\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?)/i);
+  if (match) {
+    const val = Number.parseFloat(match[1]);
+    const unit = match[2].toLowerCase();
+    if (Number.isFinite(val) && val >= 0) {
+      return Math.round(unit.startsWith('ms') ? val : val * 1000);
+    }
+  }
+  return null;
+}
+
+export function isRetryableRateLimitError(
+  status: number | undefined,
+  rawMessage: string,
+  retryAfterMs?: number | null
+): boolean {
+  if (status !== 429 && !/rate\s*limit|too many requests|resource_exhausted/i.test(rawMessage || '')) {
+    return false;
+  }
+  if (DAILY_OR_BILLING_QUOTA_PATTERN.test(rawMessage || '')) {
+    return false;
+  }
+  if (typeof retryAfterMs === 'number' && Number.isFinite(retryAfterMs) && retryAfterMs > 18_000) {
+    return false;
+  }
+  return true;
+}
+
 export function isRetryableAiErrorKind(kind: AIErrorKind, status?: number): boolean {
   if (
     kind === 'missing_api_key' ||
     kind === 'invalid_api_key' ||
-    kind === 'offline'
+    kind === 'offline' ||
+    kind === 'cancelled'
   ) {
     return false;
   }
@@ -94,10 +143,46 @@ export function isRetryableAiErrorKind(kind: AIErrorKind, status?: number): bool
   return kind === 'network_timeout' || kind === 'server_error' || status === 408 || status === 502 || status === 503 || status === 504;
 }
 
-function sleepBackoff(attemptIndex: number): Promise<void> {
+function sleepCancellable(
+  delayMs: number,
+  expectedEpoch: number,
+  externalSignal?: AbortSignal
+): Promise<void> {
+  const safeMs = Math.max(0, Math.round(delayMs));
+  return new Promise((resolve, reject) => {
+    if (expectedEpoch !== aiCancelEpoch || externalSignal?.aborted) {
+      reject(Object.assign(new Error('Request cancelled by user'), { name: 'UserCancelledError', status: 499 }));
+      return;
+    }
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      cancelWaiters.delete(onCancel);
+      if (externalSignal) externalSignal.removeEventListener('abort', onCancel);
+    };
+    const onCancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(Object.assign(new Error('Request cancelled by user'), { name: 'UserCancelledError', status: 499 }));
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    }, safeMs);
+    cancelWaiters.add(onCancel);
+    if (externalSignal) {
+      externalSignal.addEventListener('abort', onCancel, { once: true });
+    }
+  });
+}
+
+function sleepBackoff(attemptIndex: number, expectedEpoch: number, externalSignal?: AbortSignal): Promise<void> {
   const isBrowser = typeof window !== 'undefined';
   const delayMs = isBrowser ? (attemptIndex === 0 ? 700 : 1200) : 25;
-  return new Promise((resolve) => setTimeout(resolve, delayMs));
+  return sleepCancellable(delayMs, expectedEpoch, externalSignal);
 }
 
 let qaSimulatedFailure: AIErrorKind | null = null;
@@ -147,8 +232,15 @@ export function isExplicitOpenAICompatPath(rawBaseUrl: string): boolean {
 
 const activeAiControllers = new Set<AbortController>();
 const userCancelledControllers = new WeakSet<AbortController>();
+const cancelWaiters = new Set<() => void>();
+let aiCancelEpoch = 0;
+
+export function getAiCancelEpoch(): number {
+  return aiCancelEpoch;
+}
 
 export function cancelActiveAiRequests(): void {
+  aiCancelEpoch += 1;
   activeAiControllers.forEach((ctrl) => {
     userCancelledControllers.add(ctrl);
     try {
@@ -158,6 +250,8 @@ export function cancelActiveAiRequests(): void {
     }
   });
   activeAiControllers.clear();
+  cancelWaiters.forEach((wake) => wake());
+  cancelWaiters.clear();
 }
 
 async function fetchWithTimeout(
@@ -261,7 +355,7 @@ export async function invokeGeminiClientDirectRest(
 
   const sendAttempt = async (
     targetModel: string,
-    opts: { useJsonMime: boolean; foldSystemIntoPrompt: boolean; authViaQuery: boolean }
+    opts: { useJsonMime: boolean; useMaxTokens: boolean; foldSystemIntoPrompt: boolean; authViaQuery: boolean }
   ) => {
     let endpoint = buildClientGeminiRestUrl(baseUrl, targetModel);
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -292,8 +386,11 @@ export async function invokeGeminiClientDirectRest(
           contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
         };
 
-    if (opts.useJsonMime) {
-      payload.generationConfig = { responseMimeType: 'application/json' };
+    if (opts.useJsonMime || opts.useMaxTokens) {
+      payload.generationConfig = {
+        ...(opts.useJsonMime ? { responseMimeType: 'application/json' } : {}),
+        ...(opts.useMaxTokens ? { maxOutputTokens: 8192 } : {}),
+      };
     }
 
     const res = await fetchWithTimeout(
@@ -318,6 +415,7 @@ export async function invokeGeminiClientDirectRest(
 
   let lastStatus = 500;
   let lastErrorMsg = 'Gemini direct REST request failed';
+  let lastRetryAfterMs: number | null = null;
 
   for (let i = 0; i < candidateModels.length; i++) {
     const targetModel = candidateModels[i];
@@ -325,6 +423,7 @@ export async function invokeGeminiClientDirectRest(
     let usedQueryAuth = false;
     let attempt = await sendAttempt(targetModel, {
       useJsonMime: !isGemmaTarget,
+      useMaxTokens: true,
       foldSystemIntoPrompt: isGemmaTarget,
       authViaQuery: false,
     });
@@ -333,14 +432,16 @@ export async function invokeGeminiClientDirectRest(
       usedQueryAuth = true;
       attempt = await sendAttempt(targetModel, {
         useJsonMime: !isGemmaTarget,
+        useMaxTokens: true,
         foldSystemIntoPrompt: isGemmaTarget,
         authViaQuery: true,
       });
     }
 
-    if (attempt.res.status === 400 && !isGemmaTarget) {
+    if (attempt.res.status === 400) {
       attempt = await sendAttempt(targetModel, {
         useJsonMime: false,
+        useMaxTokens: false,
         foldSystemIntoPrompt: true,
         authViaQuery: usedQueryAuth,
       });
@@ -366,6 +467,7 @@ export async function invokeGeminiClientDirectRest(
       (typeof errObj === 'object' ? errObj?.message : errObj) ||
       (attempt.body.message as string | undefined) ||
       `HTTP ${attempt.res.status}`;
+    lastRetryAfterMs = parseRetryAfterMs(attempt.res.headers.get('retry-after'), lastErrorMsg);
 
     if (attempt.res.status === 404 && i < candidateModels.length - 1) {
       continue;
@@ -373,7 +475,10 @@ export async function invokeGeminiClientDirectRest(
     break;
   }
 
-  throw Object.assign(new Error(lastErrorMsg), { status: lastStatus });
+  throw Object.assign(new Error(lastErrorMsg), {
+    status: lastStatus,
+    ...(lastRetryAfterMs !== null ? { retryAfterMs: lastRetryAfterMs } : {}),
+  });
 }
 
 async function fetchExternalWithCorsProxyFallback(
@@ -498,10 +603,12 @@ async function dispatchGeminiThroughServer(
         // fall through to original error
       }
     }
-    throw Object.assign(
-      new Error(body?.error?.message || body?.error || body?.message || `HTTP ${res.status}`),
-      { status: res.status }
-    );
+    const errMsg = String(body?.error?.message || body?.error || body?.message || `HTTP ${res.status}`);
+    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), errMsg);
+    throw Object.assign(new Error(errMsg), {
+      status: res.status,
+      ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+    });
   }
   return { status: res.status, text: body?.text ?? '' };
 }
@@ -525,7 +632,7 @@ async function invokeOpenAICompatible(
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
 
-  const sendOnce = async (useJsonFormat: boolean) => {
+  const sendOnce = async (useJsonFormat: boolean, useMaxTokens: boolean) => {
     const requestBody: Record<string, unknown> = {
       model: params.model || (params.isLocalOnly || isLan ? 'llama3.2' : 'gpt-4o-mini'),
       messages: [
@@ -533,6 +640,9 @@ async function invokeOpenAICompatible(
         { role: 'user', content: params.userPrompt },
       ],
     };
+    if (useMaxTokens) {
+      requestBody.max_tokens = 4096;
+    }
     if (useJsonFormat) {
       requestBody.response_format = { type: 'json_object' };
     }
@@ -555,13 +665,14 @@ async function invokeOpenAICompatible(
     return { res, body };
   };
 
-  let { res, body } = await sendOnce(true);
+  let { res, body } = await sendOnce(true, true);
   if (res.status === 400) {
-    ({ res, body } = await sendOnce(false));
+    ({ res, body } = await sendOnce(false, false));
   }
 
   if (!res.ok) {
     const errText = String(body?.error?.message || body?.error || body?.message || `HTTP ${res.status}`);
+    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), errText);
     // Automatic recovery if user pasted a Gemini-native proxy URL while adapter was OpenAI-compatible
     if (/chat completions is not supported|PROXY_GENERATION_DISABLED/i.test(errText)) {
       const cleanProxyBase = params.baseUrl
@@ -578,7 +689,10 @@ async function invokeOpenAICompatible(
         options
       );
     }
-    throw Object.assign(new Error(errText), { status: res.status });
+    throw Object.assign(new Error(errText), {
+      status: res.status,
+      ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+    });
   }
   const content = body?.choices?.[0]?.message?.content ?? '';
   return { status: res.status, text: content };
@@ -797,12 +911,22 @@ export async function invokeVoidCatAI<T>(params: {
   let currentPrompt = params.userPrompt;
   let jsonRepairAttempts = 0;
   let networkRetries = 0;
+  let rateLimitRetries = 0;
   const MAX_JSON_REPAIRS = params.options?.maxJsonRepairs ?? 2;
   const MAX_NETWORK_RETRIES = params.options?.maxNetworkRetries ?? 2;
+  const MAX_RATE_LIMIT_RETRIES = params.options?.maxNetworkRetries === 0 ? 0 : 1;
   const requestStartedAt = Date.now();
   const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? 65_000;
+  const myCancelEpoch = aiCancelEpoch;
 
   while (true) {
+    if (myCancelEpoch !== aiCancelEpoch || params.options?.signal?.aborted) {
+      return {
+        ok: false,
+        errorKind: 'cancelled',
+        errorMessage: 'Request cancelled by user',
+      };
+    }
     try {
       const { text } = await rawProviderCall(
         params.settings,
@@ -810,6 +934,13 @@ export async function invokeVoidCatAI<T>(params: {
         currentPrompt,
         params.options
       );
+      if (myCancelEpoch !== aiCancelEpoch || params.options?.signal?.aborted) {
+        return {
+          ok: false,
+          errorKind: 'cancelled',
+          errorMessage: 'Request cancelled by user',
+        };
+      }
       const parsed = extractStrictJsonObject<T>(text);
       if (parsed && (!params.validate || params.validate(parsed))) {
         return { ok: true, data: parsed };
@@ -827,25 +958,66 @@ export async function invokeVoidCatAI<T>(params: {
         errorMessage: 'Malformed JSON after 2 hidden repair retries.',
       };
     } catch (err: unknown) {
-      if (err instanceof Error && err.name === 'UserCancelledError') {
+      if (
+        (err instanceof Error && err.name === 'UserCancelledError') ||
+        (err as { status?: number })?.status === 499 ||
+        myCancelEpoch !== aiCancelEpoch ||
+        params.options?.signal?.aborted
+      ) {
         return {
           ok: false,
-          errorKind: 'unknown',
+          errorKind: 'cancelled',
           errorMessage: 'Request cancelled by user',
         };
       }
       const status = (err as { status?: number })?.status;
+      const retryAfterMs = (err as { retryAfterMs?: number })?.retryAfterMs ?? null;
       const errMsg = err instanceof Error ? err.message : 'Connection timed out or unreachable';
       const kind = classifyAiHttpError(status, errMsg);
+      const elapsedMs = Date.now() - requestStartedAt;
+
+      if (
+        kind === 'quota_or_rate_limit' &&
+        rateLimitRetries < MAX_RATE_LIMIT_RETRIES &&
+        isRetryableRateLimitError(status, errMsg, retryAfterMs)
+      ) {
+        const isBrowser = typeof window !== 'undefined';
+        const waitMs =
+          typeof retryAfterMs === 'number'
+            ? Math.max(isBrowser ? 1000 : 25, retryAfterMs)
+            : isBrowser
+              ? 2500
+              : 25;
+        if (elapsedMs + waitMs < MAX_TOTAL_WALL_MS - 10_000) {
+          try {
+            await sleepCancellable(waitMs, myCancelEpoch, params.options?.signal);
+          } catch {
+            return {
+              ok: false,
+              errorKind: 'cancelled',
+              errorMessage: 'Request cancelled by user',
+            };
+          }
+          rateLimitRetries += 1;
+          continue;
+        }
+      }
 
       // Resilient automatic retry for quick transient drops, while refusing to stack multiple full 45s hangs (>65s total)
-      const elapsedMs = Date.now() - requestStartedAt;
       if (
         isRetryableAiErrorKind(kind, status) &&
         networkRetries < MAX_NETWORK_RETRIES &&
         elapsedMs < MAX_TOTAL_WALL_MS - 10_000
       ) {
-        await sleepBackoff(networkRetries);
+        try {
+          await sleepBackoff(networkRetries, myCancelEpoch, params.options?.signal);
+        } catch {
+          return {
+            ok: false,
+            errorKind: 'cancelled',
+            errorMessage: 'Request cancelled by user',
+          };
+        }
         networkRetries += 1;
         continue;
       }
@@ -926,7 +1098,7 @@ export async function pingAIProvider(
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'UserCancelledError') {
-        return { ok: false, detail: 'Request cancelled by user', errorKind: 'unknown' };
+        return { ok: false, detail: 'Request cancelled by user', errorKind: 'cancelled' };
       }
       const msg = err instanceof Error ? err.message : 'Network error';
       return { ok: false, detail: msg, errorKind: 'network_timeout' };

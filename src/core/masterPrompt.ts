@@ -19,6 +19,7 @@ import {
 
 export type VoidCatAIMode =
   | 'boot_up'
+  | 'boot_up_audit'
   | 'next_task'
   | 'grinder'
   | 'cat_dispatch'
@@ -76,7 +77,7 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
     "escalation_level": 0
   },
   "primary_task": {
-    "title": "string (1 concrete actionable step in user's language, tailored to actual task — null ONLY if needs_clarification=true)",
+    "title": "string (1 concise concrete atomic action in user's language — null if needs_clarification=true OR during audit_pass when no real action was missed)",
     "priority": "CRITICAL | NORMAL",
     "category": "urgent_survival | growth_skill | mechanical_body",
     "estimated_minutes": 15,
@@ -86,7 +87,7 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
   },
   "hidden_queue": [
     {
-      "title": "string (ALL remaining distinct commitments from brain_dump_text — even 15-30+ in a long messy dump, ordered by prerequisite dependency, NEVER cap at 7 or drop tasks)",
+      "title": "string (EVERY remaining distinct atomic action from brain_dump_text — 1 action per card, even 15-40+, ordered by prerequisite dependency; NEVER bundle two actions, NEVER drop hesitant/small mentions, NEVER hide tasks only inside projects, NEVER repeat primary_task or any duplicate title)",
       "priority": "CRITICAL | NORMAL",
       "category": "urgent_survival | growth_skill | mechanical_body",
       "estimated_minutes": 15,
@@ -98,6 +99,18 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
   "archived_backlog": [{ "title": "string", "category": "growth_skill | mechanical_body" }],
   "new_or_updated_projects": [{ "title": "string", "deadline_hint": null, "micro_steps_queue": ["string"] }],
   "core_memory_update": { "append": ["string"], "update": [{ "old_fact": "string", "new_fact": "string" }], "remove": ["string"] }
+}`;
+    case 'boot_up_audit':
+      return `{
+  "missing_tasks": [
+    {
+      "title": "string (1 concise concrete atomic action in user's language that is genuinely MISSING from already_extracted_titles)",
+      "priority": "NORMAL | CRITICAL (CRITICAL ONLY if user's text states concrete 24-48h harm, hard deadline, failure, or health danger; otherwise NORMAL)",
+      "category": "urgent_survival | growth_skill | mechanical_body",
+      "estimated_minutes": 15,
+      "is_extrovert_task": false
+    }
+  ]
 }`;
     case 'next_task':
       return `{
@@ -329,12 +342,18 @@ export function resolveUiLanguageName(code: string): string {
 const MODE_RULE_BLOCKS: Record<VoidCatAIMode, string> = {
   boot_up: `1. mode "boot_up": Accept natural free-form prose, voice transcripts, or short notes in any language or dialect.
    - ZERO-FABRICATION PROTOCOL: Extract ONLY real commitments, intentions, or activities present in \`brain_dump_text\`. Never invent unrelated bonus tasks or unsolicited projects when the user has not mentioned them.
-   - ADAPTIVE CONSEQUENCE-BASED PRIORITY PROTOCOL (no static keyword rules): Judge every card purely from real-world stakes in \`<user_truth>\` and \`live_local_clock\`. Mark \`"CRITICAL"\` iff delaying it 24–48 hours risks concrete harm, penalty, failure, missed hard commitment, or health/safety danger for this specific person; otherwise \`"NORMAL"\`. Context overrides surface wording (an everyday errand can be \`CRITICAL\` before an emergency or deadline, while a serious-sounding topic can be \`NORMAL\` if distant, optional, or exploratory). Assign strictly one of 3 categories: \`"urgent_survival"\` (only for \`CRITICAL\` time-sensitive items), \`"growth_skill"\` (learning, deep work, coding, writing, creative), or \`"mechanical_body"\` (errands, chores, physical care, logistics).
-   - INTENT-TO-CARD SHAPING, ZERO-DROP & RANK-FIRST SYNC PROTOCOL: If \`brain_dump_text\` is empty, pure venting, an intro/broad life goal with no task for today, or too vague to know what arena the user means, set \`needs_clarification=true\`, save durable identity/name/goals in \`core_memory_update.append\`, ask 1 crisp natural question in \`clarification_question\` & \`system_dialogue\`, and leave \`primary_task=null\`, \`hidden_queue=[]\`, \`new_or_updated_projects=[]\`. Otherwise set \`needs_clarification=false\` and shape EVERY distinct real commitment or activity into its own short, concrete, immediately actionable card title with realistic \`estimated_minutes\` — never copy raw rambling text verbatim and never just parrot a single vague verb/noun (turn a broad intent like wanting to exercise, tidy, or study into a concrete, realistic starter action sized to \`battery_percent\` and context). Never cap at 7, never omit, never silently merge separate tasks (handle 15–40+ messy items!). Internally rank ALL cards FIRST (real-world consequence priority, prerequisite dependencies, then energy fit), put the #1 winner in \`primary_task\`, and name that exact \`primary_task.title\` whenever mentioning a starting card in \`system_dialogue\`.
-   - SEMANTIC AUDIT PASS (\`audit_pass: true\`): When \`already_extracted_titles\` is supplied, compare EVERY clause and intent in \`brain_dump_text\` against \`already_extracted_titles\` by **meaning** (not exact wording, across all languages/dialects/paraphrases). Output ONLY distinct real commitments that were genuinely omitted or merged, shaped as clean actionable cards with exact \`category\` and consequence-based \`priority\`. Never duplicate an already-covered item under different words and never invent bonus items. Return \`primary_task: null, hidden_queue: []\` when all real commitments are covered.
+   - ADAPTIVE CONSEQUENCE-BASED PRIORITY PROTOCOL (no static keyword rules): Judge every card purely from real-world stakes in \`<user_truth>\` and \`live_local_clock\`. Mark \`"CRITICAL"\` iff delaying it 24–48 hours risks concrete harm, penalty, failure, missed hard commitment, or health/safety danger stated or implied in the user's text (leave routine projects, phone calls, messages, updates, and chores \`"NORMAL"\` unless an explicit hard deadline or harm is present). Context overrides surface wording. Assign strictly one of 3 categories: \`"urgent_survival"\` (only for \`CRITICAL\` time-sensitive items), \`"growth_skill"\` (learning, deep work, coding, writing, creative), or \`"mechanical_body"\` (errands, chores, physical care, logistics).
+   - INTENT-TO-CARD SHAPING, ATOMIC ZERO-DROP & RANK-FIRST SYNC PROTOCOL: If \`brain_dump_text\` is empty, pure venting, an intro/broad life goal with no task for today, or too vague to know what arena the user means, set \`needs_clarification=true\`, save durable identity/name/goals in \`core_memory_update.append\`, ask 1 crisp natural question in \`clarification_question\` & \`system_dialogue\`, and leave \`primary_task=null\`, \`hidden_queue=[]\`, \`new_or_updated_projects=[]\`. Otherwise set \`needs_clarification=false\` and shape EVERY distinct real action, errand, chore, study topic, specific sub-topic, drink/reset ritual, research goal, hesitant intention, or prerequisite step into its **own separate concise atomic card** (1 concrete action per card) with realistic \`estimated_minutes\` — never copy raw rambling text verbatim, never bundle two separate actions with "and"/"then"/prerequisites onto one card (e.g., finding a file stays separate from organizing the folder; fixing a subtask stays separate from continuing the main project; comparing options stays separate from researching/scoping the larger goal; broad study stays separate from a named weak topic). Never drop reluctant, casual, or hedged intentions, and for a dreaded multi-hour chore size the card to a realistic starter block (e.g., 10-20m) instead of omitting it. Putting steps inside \`new_or_updated_projects\` NEVER replaces having their own cards in \`hidden_queue\`. Skip only pure jokes, purely rhetorical questions (answer time/priority questions briefly in \`system_dialogue\` instead!), or actions the user explicitly rejects in the same sentence. Never cap at 7, never omit, never silently merge separate tasks (handle 15-40+ messy items!). Internally rank ALL cards FIRST (real-world consequence priority, prerequisite dependencies, then energy fit), put the #1 winner in \`primary_task\`, and name that exact \`primary_task.title\` whenever mentioning a starting card in \`system_dialogue\`.
+   - SEMANTIC AUDIT PASS (\`audit_pass: true\`): Walk through \`brain_dump_text\` sentence by sentence, clause by clause from start to finish. Compare every single distinct real action, prerequisite, hesitant mention, sub-topic, research goal, and small physical anchor against \`already_extracted_titles\` by **meaning** (not exact words, across all languages/dialects/paraphrases). Return ONLY distinct real actions that were genuinely omitted, parked only in \`projects\`, OR bundled/merged inside an existing card — each as its own clean atomic card (1 action per card) with exact \`category\` and consequence-based \`priority\`. Never re-output already-covered single-action cards and never invent bonus items. Return \`primary_task: null, hidden_queue: []\` when every distinct real action already has its own dedicated card.
    - Save the user's name, goals, enduring facts, or dated reminders directly in \`core_memory_update.append\`.
-   - Favor tangible external-output steps over meta-planning tasks when both appear; keep at most 1 primary heavy cognitive track active alongside low-decision physical anchors.
+   - Favor tangible external-output steps over meta-planning tasks when ranking \`primary_task\`; show only 1 active card now while keeping ALL remaining distinct tasks (including extra study/work tracks and small physical anchors) safely inside \`hidden_queue\`.
    - NEVER re-suggest tasks already in today_done_titles.`,
+  boot_up_audit: `1b. mode "boot_up_audit": Quality-check pass comparing \`brain_dump_text\` clause by clause against \`already_extracted_titles\`.
+   - Return ONLY genuinely OMITTED real atomic actions in \`missing_tasks\` (1 concrete action per item).
+   - ZERO DUPLICATES / ZERO REPHRASING: If an action already has a dedicated card in \`already_extracted_titles\` (even worded differently or combined slightly), do NOT return it again. Only emit an item if the core action itself is genuinely missing (e.g., an unextracted drink/reset ritual, hesitant study topic, dreaded room/folder cleanup, separate research goal, or unextracted sub-action whose own distinct verb/object is absent from \`already_extracted_titles\`).
+   - \`new_or_updated_projects\` do NOT count as cards. Skip jokes, rhetorical questions, and actions the user explicitly rejected in the same sentence.
+   - Reserve \`CRITICAL\` strictly for items with concrete 24-48h harm, hard deadline, failure, or health danger stated in the text; otherwise \`NORMAL\`.
+   - If nothing real is missing, return \`{"missing_tasks": []}\`.`,
   next_task: `2. mode "next_task": Called when the active queue empties and the user explicitly asks Void for the next step. Read \`previous_chat_turns\` (real user chat only) FIRST as the authoritative latest context.
    - NO-REPEAT SUGGESTION RULE: Check \`already_suggested_do_not_repeat\` AND \`excluded_titles\` (completed_today, voided_today, deferred_today). NEVER repeat or lightly reword an earlier \`next_task\` question or suggestion! If no concrete unworked task remains, ask a fresh, shorter angle (or offer a single concrete choice tied to their current energy \`battery_percent\`).
    - HONESTY TELEMETRY RULE: Always check \`rapid_unverified_completed_today\`, \`voided_today_count\`, \`verified_deep_work_minutes_today\`, and \`rest_minutes_today\`. If a task (especially a long or shredded task) appears in \`rapid_unverified_completed_today\` with near-zero verified timer minutes, NEVER congratulate the user as if they completed that full work session! Gently and plainly point out the gap (no blame, no accusations, no insults). If \`voided_today_count >= 3\` with low verified work, calmly mention how many items went to the black hole before proposing the next step.
@@ -381,7 +400,7 @@ function buildModeRulesSection(mode?: VoidCatAIMode): string {
     return MODE_RULE_BLOCKS[mode];
   }
   return Object.entries(MODE_RULE_BLOCKS)
-    .filter(([k]) => k !== 'catch_up_autopsy' && k !== 'autopsy_reply')
+    .filter(([k]) => k !== 'boot_up_audit' && k !== 'catch_up_autopsy' && k !== 'autopsy_reply')
     .map(([, block]) => block)
     .join('\n');
 }

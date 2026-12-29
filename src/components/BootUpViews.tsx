@@ -17,6 +17,7 @@ export const BootDumpView: React.FC = () => {
   const setBootDumpDraft = useVoidCatStore((s) => s.setBootDumpDraft);
   const proceedFromBrainDump = useVoidCatStore((s) => s.proceedFromBrainDump);
   const bootDumpReturnStation = useVoidCatStore((s) => s.bootDumpReturnStation);
+  const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
   const cancelBootDumpToReturnStation = useVoidCatStore((s) => s.cancelBootDumpToReturnStation);
   const freezeWakeCheckBanner = useVoidCatStore((s) => s.freezeWakeCheckBanner);
   const stagnantProjectReview = useVoidCatStore((s) => s.stagnantProjectReview);
@@ -319,6 +320,7 @@ export const DumbModeView: React.FC = () => {
   const dumbModeDrafts = useVoidCatStore((s) => s.dumbModeDrafts);
   const batteryDraft = useVoidCatStore((s) => s.batteryDraft);
   const bootDumpReturnStation = useVoidCatStore((s) => s.bootDumpReturnStation);
+  const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
   const setBatteryDraft = useVoidCatStore((s) => s.setBatteryDraft);
   const addDumbModeDraft = useVoidCatStore((s) => s.addDumbModeDraft);
   const removeDumbModeDraft = useVoidCatStore((s) => s.removeDumbModeDraft);
@@ -393,13 +395,14 @@ export const DumbModeView: React.FC = () => {
           <button
             type="button"
             data-testid="dumb-mode-reconnect-btn"
+            disabled={isAiBusy}
             onClick={async () => {
               const ok = await reconnectAI();
               if (ok && useVoidCatStore.getState().bootDumpDraft.trim()) {
                 await confirmBatteryAndEnterTunnel();
               }
             }}
-            className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs flex items-center gap-1.5"
+            className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs flex items-center gap-1.5 disabled:opacity-50"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{translate(lang, 'hud.reconnectAi')}</span>

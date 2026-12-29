@@ -635,7 +635,7 @@ export const SettingsModal: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.98 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full max-w-2xl max-h-full flex flex-col rounded-2xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] text-[var(--vc-text)] shadow-2xl overflow-hidden"
+            className="w-full max-w-2xl h-[min(86dvh,680px)] max-h-full flex flex-col rounded-2xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] text-[var(--vc-text)] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
         {/* Header */}
@@ -1165,6 +1165,7 @@ export const SettingsModal: React.FC = () => {
                               key={hr}
                               type="button"
                               data-testid={`day-cutoff-hour-${hr}`}
+                              aria-label={`${String(hr).padStart(2, '0')}:00`}
                               onClick={() => {
                                 void updateSettings({ dayCutoffHour: hr });
                                 setCutoffPickerOpen(false);

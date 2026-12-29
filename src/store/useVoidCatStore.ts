@@ -110,6 +110,7 @@ import { resetTypewriterRegistry } from '../components/TypewriterText';
 import { translate } from '../locales';
 import {
   type AIErrorKind,
+  getAiCancelEpoch,
   invokeVoidCatAI,
   pingAIProvider,
   setQaSimulatedFailure,
@@ -165,6 +166,7 @@ import type {
 
 const BROADCAST_CHANNEL_NAME = 'voidcat_state_sync';
 const TAB_ID = createId();
+let activeAiCallGen = 0;
 
 function launchLiveForegroundTimerForState(
   state: VoidCatStore,
@@ -1531,6 +1533,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
       reconnectAI: async () => {
         const state = get();
         if (state.isAiBusy) return !state.isOfflineDumbMode;
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({
           isAiBusy: true,
           catEyeState: 'thinking',
@@ -1538,6 +1542,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
         });
         try {
           const res = await pingAIProvider(state.settings);
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return !get().isOfflineDumbMode;
+          }
           if (res.ok) {
             if (aiErrorToastTimeout) {
               clearTimeout(aiErrorToastTimeout);
@@ -1578,6 +1585,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           });
           return false;
         } catch {
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) {
+            return !get().isOfflineDumbMode;
+          }
           const localizedErr = getLocalizedErrorMessage(
             state.settings.uiLanguage,
             'network_timeout'
@@ -1591,6 +1601,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
             catEyeState: 'offline',
           });
           return false;
+        } finally {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
+            set({ isAiBusy: false });
+          }
         }
       },
 
@@ -2160,6 +2174,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
       returnGateEndPreviousDay: async () => {
         const state = get();
+        if (state.isAiBusy) return;
         const lang = state.settings.uiLanguage;
         const session = state.currentSession;
         const sessionTasks = state.tasks.filter((t) => !session || t.sessionId === session.id);
@@ -2194,6 +2209,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking', currentStation: 'catch_up_autopsy' });
         try {
           const { systemPrompt, ghostIds } = await buildCurrentPromptContext(
@@ -2201,6 +2218,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             session?.batteryStart ?? 50,
             'catch_up_autopsy'
           );
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
           const res = await invokeVoidCatAI<CatchUpAutopsyResponse>({
             settings: state.settings,
             systemInstruction: systemPrompt,
@@ -2211,6 +2229,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
               telemetry: toPromptSafeTelemetry(telemetry),
             }),
           });
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return;
+          }
 
           if (res.ok && res.data) {
             await acknowledgeGhostSyncEvents(ghostIds);
@@ -2259,7 +2280,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           }
         } finally {
-          if (get().isAiBusy) {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
         }
@@ -2281,7 +2302,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
         }
 
         const active = get().getActiveTask();
-        if (!state.isOfflineDumbMode) {
+        if (!state.isOfflineDumbMode && !get().isAiBusy) {
+          const myGen = ++activeAiCallGen;
+          const myCancelEpoch = getAiCancelEpoch();
           set({ isAiBusy: true, catEyeState: 'thinking' });
           try {
             const { systemPrompt, ghostIds } = await buildCurrentPromptContext(
@@ -2289,6 +2312,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               focusBattery,
               're_entry_recalibration'
             );
+            if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
             const res = await invokeVoidCatAI<ReEntryRecalibrationResponse>({
               settings: state.settings,
               systemInstruction: systemPrompt,
@@ -2299,38 +2323,60 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 current_active_task: active?.title ?? null,
               }),
             });
+            if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+              return;
+            }
             set({ isAiBusy: false, catEyeState: res.ok ? 'ready' : 'offline' });
 
             if (res.ok && res.data?.bridge_micro_task?.title) {
               await acknowledgeGhostSyncEvents(ghostIds);
               const cleanBridgeTitle = stripEmojis(res.data.bridge_micro_task.title).trim();
               if (cleanBridgeTitle && !isMetaPlaceholderTaskTitle(cleanBridgeTitle)) {
-                const bridge: TaskItem = {
-                  id: createId(),
-                  sessionId: session?.id ?? createId(),
-                  parentTaskId: null,
-                  chunkOrder: null,
-                  title: cleanBridgeTitle,
-                  normalizedKey: normalizeTaskKey(cleanBridgeTitle),
-                  priority: 'NORMAL',
-                  category: res.data.bridge_micro_task.category ?? 'mechanical_body',
-                  status: 'active',
-                  estimatedMinutes: 2,
-                  actualDeepWorkMinutes: 0,
-                  startedAt: null,
-                  shownOnScreenAt: now,
-                  completedAt: null,
-                  isSuspectFakeSwipe: false,
-                  isExtrovertTask: false,
-                  copyablePayload: null,
-                  projectId: null,
-                  deferralUntil: null,
-                  createdAt: now,
-                };
-                const demoted = state.tasks.map((t) =>
-                  t.status === 'active' ? { ...t, status: 'hidden_queue' as const } : t
+                const bridgeKey = normalizeTaskKey(cleanBridgeTitle);
+                const latestTasks = get().tasks;
+                const existingBridge = latestTasks.find(
+                  (t) =>
+                    t.sessionId === (session?.id ?? t.sessionId) &&
+                    (t.status === 'active' || t.status === 'hidden_queue') &&
+                    t.normalizedKey === bridgeKey
                 );
-                const nextTasks = [...demoted, bridge];
+                let nextTasks: TaskItem[];
+                if (existingBridge) {
+                  nextTasks = latestTasks.map((t) =>
+                    t.id === existingBridge.id
+                      ? { ...t, status: 'active' as const, shownOnScreenAt: now }
+                      : t.status === 'active'
+                        ? { ...t, status: 'hidden_queue' as const }
+                        : t
+                  );
+                } else {
+                  const bridge: TaskItem = {
+                    id: createId(),
+                    sessionId: session?.id ?? createId(),
+                    parentTaskId: null,
+                    chunkOrder: null,
+                    title: cleanBridgeTitle,
+                    normalizedKey: bridgeKey,
+                    priority: 'NORMAL',
+                    category: res.data.bridge_micro_task.category ?? 'mechanical_body',
+                    status: 'active',
+                    estimatedMinutes: 2,
+                    actualDeepWorkMinutes: 0,
+                    startedAt: null,
+                    shownOnScreenAt: now,
+                    completedAt: null,
+                    isSuspectFakeSwipe: false,
+                    isExtrovertTask: false,
+                    copyablePayload: null,
+                    projectId: null,
+                    deferralUntil: null,
+                    createdAt: now,
+                  };
+                  const demoted = latestTasks.map((t) =>
+                    t.status === 'active' ? { ...t, status: 'hidden_queue' as const } : t
+                  );
+                  nextTasks = [...demoted, bridge];
+                }
                 await db.tasks.bulkPut(nextTasks);
                 set({
                   tasks: nextTasks,
@@ -2342,7 +2388,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               }
             }
           } finally {
-            if (get().isAiBusy) {
+            if (myGen === activeAiCallGen && get().isAiBusy) {
               set({ isAiBusy: false });
             }
           }
@@ -2432,6 +2478,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       confirmBatteryAndEnterTunnel: async () => {
         void requestPersistentStorageSafe();
         const state = get();
+        if (state.isAiBusy) return;
         const lang = state.settings.uiLanguage;
         const sessionId = state.activeSessionId ?? createId();
         const battery = state.batteryDraft;
@@ -2537,6 +2584,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({
           isAiBusy: true,
           catEyeState: 'thinking',
@@ -2544,415 +2593,481 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeSessionId: session.id,
         });
 
-        let res: Awaited<ReturnType<typeof invokeVoidCatAI<BootUpParseResponse>>>;
-        let ghostIds: string[] = [];
-        let bootSystemPrompt = '';
         try {
-          const ctxRes = await buildCurrentPromptContext(get(), battery, 'boot_up', dumpText);
-          ghostIds = ctxRes.ghostIds;
-          bootSystemPrompt = ctxRes.systemPrompt;
-          res = await invokeVoidCatAI<BootUpParseResponse>({
-            settings: state.settings,
-            systemInstruction: ctxRes.systemPrompt,
-            userPrompt: JSON.stringify({
-              mode: 'boot_up',
-              live_local_clock: buildCompactLiveClockContext(now, lang, dumpText),
-              brain_dump_text: dumpText,
-              reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
-              battery_percent: battery,
-            }),
-            validate: (obj) => typeof obj.system_dialogue === 'string',
-            options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
-          });
-        } catch (err) {
-          res = {
-            ok: false,
-            errorKind: 'network_timeout',
-            errorMessage: err instanceof Error ? err.message : 'Network error',
-          };
-        } finally {
-          if (get().isAiBusy) {
-            set({ isAiBusy: false });
-          }
-        }
-
-        if (!res.ok || !res.data) {
-          const drafts = parseBrainDumpToDrafts(dumpText, session.id);
-          const errKind = res.errorKind ?? 'network_timeout';
-          const existingOpen = get().tasks.filter(
-            (t) =>
-              t.sessionId === session.id &&
-              (t.status === 'active' || t.status === 'hidden_queue')
-          );
-          const keepExistingTunnel = existingOpen.length > 0 && drafts.length === 0;
-          scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
-          set({
-            isAiBusy: false,
-            ...(errKind === 'offline' ? { isOfflineDumbMode: true } : {}),
-            catEyeState: errKind === 'offline' ? 'offline' : 'ready',
-            lastAiErrorKind: errKind,
-            lastAiErrorMessage: getLocalizedErrorMessage(lang, errKind),
-            dumbModeDrafts: drafts,
-            currentStation: keepExistingTunnel ? 'zen_tunnel' : 'dumb_mode',
-            lastActiveInteractionAt: now,
-          });
-          return;
-        }
-
-        await acknowledgeGhostSyncEvents(ghostIds);
-        const parsed = res.data;
-
-        // Persist durable identity/goals BEFORE any clarification early return so user details are never dropped
-        if (parsed.core_memory_update) {
-          const nextCoreText = applyAndPruneCoreMemory(
-            get().memory.coreMemoryText,
-            parsed.core_memory_update,
-            get().memory.manualMemoryLines,
-            get().settings.uiLanguage,
-            now
-          );
-          if (nextCoreText !== (get().memory.coreMemoryText ?? '')) {
-            const nextMem: CompactedStateMemory = { ...get().memory, coreMemoryText: nextCoreText };
-            await db.compactedMemory.put(nextMem);
-            set({ memory: nextMem });
-          }
-        }
-
-        // If Void needs a brief clarification before guessing tasks, open Void chat sheet cleanly
-        if (parsed.needs_clarification && parsed.clarification_question?.trim() && !parsed.primary_task?.title) {
-          const clarifyText = stripInternalMemoryTags(stripEmojis(parsed.clarification_question.trim()));
-          set({
-            isAiBusy: false,
-            catEyeState: 'ready',
-            lastAiErrorKind: null,
-            lastAiErrorMessage: null,
-            lastDialogue: clarifyText,
-            lastDialogueTaskId: null,
-            chatMessages: [
-              ...get().chatMessages,
-              ...(dumpText
-                ? [{ id: createId(), role: 'user' as const, text: dumpText, timestamp: now, animate: false }]
-                : []),
-              {
-                id: createId(),
-                role: 'void' as const,
-                text: clarifyText,
-                timestamp: Date.now(),
-                animate: true,
-              },
-            ].slice(-30),
-            catPopupOpen: true,
-            currentStation: 'queue_clear',
-            lastActiveInteractionAt: now,
-          });
-          return;
-        }
-        const createdTasks: TaskItem[] = [];
-
-        if (parsed.primary_task && parsed.primary_task.title) {
-          const cleanPrimary = stripInternalMemoryTags(stripEmojis(parsed.primary_task.title));
-          if (!isMetaPlaceholderTaskTitle(cleanPrimary)) {
-            const safePrimaryPrio = resolveSafeTaskPriority(parsed.primary_task.priority, dumpText, undefined, cleanPrimary);
-            createdTasks.push({
-              id: createId(),
-              sessionId: session.id,
-              parentTaskId: null,
-              chunkOrder: null,
-              title: cleanPrimary,
-              normalizedKey: normalizeTaskKey(cleanPrimary),
-              priority: safePrimaryPrio,
-              category: resolveSafeTaskCategory(parsed.primary_task.category, safePrimaryPrio, dumpText, cleanPrimary),
-              status: 'active',
-              estimatedMinutes: Math.max(1, Math.round(parsed.primary_task.estimated_minutes || 15)),
-              actualDeepWorkMinutes: 0,
-              startedAt: null,
-              shownOnScreenAt: now,
-              completedAt: null,
-              isSuspectFakeSwipe: false,
-              isExtrovertTask: Boolean(parsed.primary_task.is_extrovert_task),
-              copyablePayload: parsed.primary_task.copyable_payload ?? null,
-              projectId: parsed.primary_task.project_id ?? null,
-              deferralUntil: null,
-              createdAt: now,
+          let res: Awaited<ReturnType<typeof invokeVoidCatAI<BootUpParseResponse>>>;
+          let ghostIds: string[] = [];
+          let bootSystemPrompt = '';
+          try {
+            const ctxRes = await buildCurrentPromptContext(get(), battery, 'boot_up', dumpText);
+            if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
+            ghostIds = ctxRes.ghostIds;
+            bootSystemPrompt = ctxRes.systemPrompt;
+            res = await invokeVoidCatAI<BootUpParseResponse>({
+              settings: state.settings,
+              systemInstruction: ctxRes.systemPrompt,
+              userPrompt: JSON.stringify({
+                mode: 'boot_up',
+                live_local_clock: buildCompactLiveClockContext(now, lang, dumpText),
+                brain_dump_text: dumpText,
+                reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
+                battery_percent: battery,
+              }),
+              validate: (obj) =>
+                typeof obj.system_dialogue === 'string' &&
+                (obj.needs_clarification === true ||
+                  Boolean(obj.clarification_question?.trim()) ||
+                  Boolean(obj.primary_task?.title?.trim()) ||
+                  (Array.isArray(obj.hidden_queue) &&
+                    obj.hidden_queue.some((h) => Boolean(h?.title?.trim())))),
+              options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
             });
+          } catch (err) {
+            res = {
+              ok: false,
+              errorKind: 'network_timeout',
+              errorMessage: err instanceof Error ? err.message : 'Network error',
+            };
           }
-        }
 
-        if (Array.isArray(parsed.hidden_queue)) {
-          parsed.hidden_queue.forEach((item, idx) => {
-            if (!item?.title) return;
-            const cleanItemTitle = stripInternalMemoryTags(stripEmojis(item.title));
-            if (isMetaPlaceholderTaskTitle(cleanItemTitle)) return;
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return;
+          }
+
+          if (!res.ok || !res.data) {
+            const drafts = parseBrainDumpToDrafts(dumpText, session.id);
+            const errKind = res.errorKind ?? 'network_timeout';
+            const existingOpen = get().tasks.filter(
+              (t) =>
+                t.sessionId === session.id &&
+                (t.status === 'active' || t.status === 'hidden_queue')
+            );
+            const keepExistingTunnel = existingOpen.length > 0 && drafts.length === 0;
+            scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+            set({
+              isAiBusy: false,
+              ...(errKind === 'offline' ? { isOfflineDumbMode: true } : {}),
+              catEyeState: errKind === 'offline' ? 'offline' : 'ready',
+              lastAiErrorKind: errKind,
+              lastAiErrorMessage: getLocalizedErrorMessage(lang, errKind),
+              dumbModeDrafts: drafts,
+              currentStation: keepExistingTunnel ? 'zen_tunnel' : 'dumb_mode',
+              lastActiveInteractionAt: now,
+            });
+            return;
+          }
+
+          await acknowledgeGhostSyncEvents(ghostIds);
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
+          const parsed = res.data;
+
+          // Persist durable identity/goals BEFORE any clarification early return so user details are never dropped
+          if (parsed.core_memory_update) {
+            const nextCoreText = applyAndPruneCoreMemory(
+              get().memory.coreMemoryText,
+              parsed.core_memory_update,
+              get().memory.manualMemoryLines,
+              get().settings.uiLanguage,
+              now
+            );
+            if (nextCoreText !== (get().memory.coreMemoryText ?? '')) {
+              const nextMem: CompactedStateMemory = { ...get().memory, coreMemoryText: nextCoreText };
+              await db.compactedMemory.put(nextMem);
+              set({ memory: nextMem });
+            }
+          }
+
+          const hasHiddenQueueTasks =
+            Array.isArray(parsed.hidden_queue) &&
+            parsed.hidden_queue.some((h) => Boolean(h?.title?.trim()));
+
+          // If Void needs a brief clarification before guessing tasks, open Void chat sheet cleanly
+          // (never drop real tasks when hidden_queue is already populated!)
+          if (parsed.needs_clarification && parsed.clarification_question?.trim() && !parsed.primary_task?.title && !hasHiddenQueueTasks) {
+            const clarifyText = stripInternalMemoryTags(stripEmojis(parsed.clarification_question.trim()));
+            set({
+              isAiBusy: false,
+              catEyeState: 'ready',
+              lastAiErrorKind: null,
+              lastAiErrorMessage: null,
+              lastDialogue: clarifyText,
+              lastDialogueTaskId: null,
+              chatMessages: [
+                ...get().chatMessages,
+                ...(dumpText
+                  ? [{ id: createId(), role: 'user' as const, text: dumpText, timestamp: now, animate: false }]
+                  : []),
+                {
+                  id: createId(),
+                  role: 'void' as const,
+                  text: clarifyText,
+                  timestamp: Date.now(),
+                  animate: true,
+                },
+              ].slice(-30),
+              catPopupOpen: true,
+              currentStation: 'queue_clear',
+              lastActiveInteractionAt: now,
+            });
+            return;
+          }
+
+          const createdTasks: TaskItem[] = [];
+          const seenCreatedNorms = new Set<string>();
+          const seenCreatedTitles: string[] = [];
+
+          const pushUniqueCreated = (
+            rawItem: {
+              title?: string | null;
+              priority?: TaskPriority | null;
+              category?: TaskCategory | null;
+              estimated_minutes?: number | null;
+              is_extrovert_task?: boolean | null;
+              copyable_payload?: string | null;
+              project_id?: string | null;
+            },
+            orderOffset: number
+          ) => {
+            if (!rawItem?.title) return;
+            const cleanTitle = stripInternalMemoryTags(stripEmojis(rawItem.title));
+            if (isMetaPlaceholderTaskTitle(cleanTitle)) return;
+            const norm = normalizeTaskKey(cleanTitle);
+            if (
+              !norm ||
+              seenCreatedNorms.has(norm) ||
+              isDuplicateOrExcludedTaskTitle(cleanTitle, seenCreatedTitles)
+            ) {
+              return;
+            }
+            seenCreatedNorms.add(norm);
+            seenCreatedTitles.push(cleanTitle);
             const isFirst = createdTasks.length === 0;
-            const safeItemPrio = resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle);
+            const safePrio = resolveSafeTaskPriority(rawItem.priority, dumpText, undefined, cleanTitle);
             createdTasks.push({
               id: createId(),
               sessionId: session.id,
               parentTaskId: null,
               chunkOrder: null,
-              title: cleanItemTitle,
-              normalizedKey: normalizeTaskKey(cleanItemTitle),
-              priority: safeItemPrio,
-              category: resolveSafeTaskCategory(item.category, safeItemPrio, dumpText, cleanItemTitle),
+              title: cleanTitle,
+              normalizedKey: norm,
+              priority: safePrio,
+              category: resolveSafeTaskCategory(rawItem.category, safePrio, dumpText, cleanTitle),
               status: isFirst ? 'active' : 'hidden_queue',
-              estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
+              estimatedMinutes: Math.max(1, Math.round(rawItem.estimated_minutes || 15)),
               actualDeepWorkMinutes: 0,
               startedAt: null,
               shownOnScreenAt: isFirst ? now : null,
               completedAt: null,
               isSuspectFakeSwipe: false,
-              isExtrovertTask: Boolean(item.is_extrovert_task),
-              copyablePayload: item.copyable_payload ?? null,
-              projectId: item.project_id ?? null,
+              isExtrovertTask: Boolean(rawItem.is_extrovert_task),
+              copyablePayload: rawItem.copyable_payload ?? null,
+              projectId: rawItem.project_id ?? null,
               deferralUntil: null,
-              createdAt: now + idx + 1,
+              createdAt: now + orderOffset,
+            });
+          };
+
+          if (parsed.primary_task && parsed.primary_task.title) {
+            pushUniqueCreated(parsed.primary_task, 0);
+          }
+
+          if (Array.isArray(parsed.hidden_queue)) {
+            parsed.hidden_queue.forEach((item, idx) => {
+              pushUniqueCreated(item, idx + 1);
+            });
+          }
+
+          const existingBacklogKeys = new Set(
+            get().archiveBacklog.map((b) => normalizeTaskKey(b.title))
+          );
+          const newBacklog: ArchiveBacklogItem[] = [];
+          (parsed.archived_backlog ?? []).forEach((b, idx) => {
+            if (!b?.title) return;
+            const cleanB = stripEmojis(b.title);
+            const keyB = normalizeTaskKey(cleanB);
+            if (!keyB || existingBacklogKeys.has(keyB)) return;
+            existingBacklogKeys.add(keyB);
+            newBacklog.push({
+              id: createId(),
+              title: cleanB,
+              category: b.category ?? 'growth_skill',
+              createdAt: now + idx,
             });
           });
-        }
+          if (newBacklog.length) await db.archiveBacklog.bulkPut(newBacklog);
 
-        const newBacklog: ArchiveBacklogItem[] = (parsed.archived_backlog ?? [])
-          .filter((b) => b?.title)
-          .map((b, idx) => ({
-            id: createId(),
-            title: stripEmojis(b.title),
-            category: b.category ?? 'growth_skill',
-            createdAt: now + idx,
-          }));
-        if (newBacklog.length) await db.archiveBacklog.bulkPut(newBacklog);
+          const incomingCleanProjects = (parsed.new_or_updated_projects ?? [])
+            .filter((p) => p?.title)
+            .map((p) => ({
+              title: stripEmojis(p.title),
+              deadline_hint: p.deadline_hint ?? null,
+              micro_steps_queue: Array.isArray(p.micro_steps_queue)
+                ? p.micro_steps_queue.map(stripEmojis).filter(Boolean)
+                : [],
+            }));
+          const mergedProjects = deduplicateProjectsByTitle(
+            get().activeProjects,
+            incomingCleanProjects,
+            now
+          );
+          if (incomingCleanProjects.length > 0) {
+            await db.activeProjects.bulkPut(mergedProjects);
+          }
 
-        const incomingCleanProjects = (parsed.new_or_updated_projects ?? [])
-          .filter((p) => p?.title)
-          .map((p) => ({
-            title: stripEmojis(p.title),
-            deadline_hint: p.deadline_hint ?? null,
-            micro_steps_queue: Array.isArray(p.micro_steps_queue)
-              ? p.micro_steps_queue.map(stripEmojis).filter(Boolean)
-              : [],
-          }));
-        const mergedProjects = deduplicateProjectsByTitle(
-          state.activeProjects,
-          incomingCleanProjects,
-          now
-        );
-        if (incomingCleanProjects.length > 0) {
-          await db.activeProjects.bulkPut(mergedProjects);
-        }
-
-        // For long or messy ADHD brain dumps (even single-paragraph run-on prose), run up to 2 clean
-        // AI audit passes against the ORIGINAL dumpText + already_extracted_titles so ZERO tasks are
-        // dropped, merged, or pasted verbatim from raw user text. Only fall back to deterministic
-        // splitting if a continuation call genuinely fails due to network/quota loss.
-        // For non-trivial/messy dumps in ANY language or dialect, run up to 2 semantic AI audit passes
-        // comparing meaning (not word lists) against the ORIGINAL dumpText + already_extracted_titles.
-        // Only fall back to deterministic splitting if an audit pass genuinely fails due to network/error,
-        // so AI-curated cards never get polluted by raw verbatim sentences or cross-dialect duplicates.
-        let enrichedTasks = createdTasks;
-        if (
-          enrichedTasks.length > 0 &&
-          enrichedTasks.length < 40 &&
-          bootSystemPrompt &&
-          shouldRunBrainDumpAuditPass(dumpText, enrichedTasks.length)
-        ) {
-          for (let pass = 0; pass < 2; pass++) {
-            if (enrichedTasks.length >= 40) break;
-            try {
-              const contRes = await invokeVoidCatAI<BootUpParseResponse>({
-                settings: state.settings,
-                systemInstruction: bootSystemPrompt,
-                userPrompt: JSON.stringify({
-                  mode: 'boot_up',
-                  audit_pass: true,
-                  live_local_clock: buildCompactLiveClockContext(now, lang, dumpText),
-                  brain_dump_text: dumpText,
-                  already_extracted_titles: enrichedTasks.map((t) => t.title),
-                  audit_note:
-                    'Compare every clause and intent in brain_dump_text against already_extracted_titles by MEANING (not exact words, across any language/dialect/paraphrase). Return ONLY distinct real commitments that were genuinely omitted or merged, shaped as clean concrete actionable cards with realistic estimated_minutes, exact category (urgent_survival | growth_skill | mechanical_body), and consequence-based priority (CRITICAL iff delaying 24-48h risks concrete harm/penalty/failure/health danger; otherwise NORMAL). Do NOT repeat already-covered items under different words and do NOT invent bonus tasks. If all real commitments are covered, return primary_task: null and hidden_queue: [].',
-                  reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
-                  battery_percent: battery,
-                }),
-                validate: (obj) =>
-                  typeof obj.system_dialogue === 'string' ||
-                  Array.isArray(obj.hidden_queue) ||
-                  obj.primary_task === null,
-                options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
-              });
-              if (!contRes.ok || !contRes.data) {
-                const rescuedOnErr = supplementMissingBrainDumpTasks({
+          // For non-trivial/messy dumps in ANY language or dialect, run up to 2 semantic AI audit passes
+          // comparing meaning (not word lists) against the ORIGINAL dumpText + already_extracted_titles.
+          // Only fall back to deterministic splitting if an audit pass genuinely fails due to network/error,
+          // so AI-curated cards never get polluted by raw verbatim sentences or cross-dialect duplicates.
+          let enrichedTasks = createdTasks;
+          if (
+            enrichedTasks.length > 0 &&
+            enrichedTasks.length < 40 &&
+            shouldRunBrainDumpAuditPass(dumpText, enrichedTasks.length)
+          ) {
+            const auditCtxRes = await buildCurrentPromptContext(
+              get(),
+              battery,
+              'boot_up_audit',
+              dumpText
+            );
+            const auditSystemPrompt = auditCtxRes.systemPrompt || bootSystemPrompt;
+            for (let pass = 0; pass < 2; pass++) {
+              if (enrichedTasks.length >= 40) break;
+              if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
+              try {
+                type AuditTaskItem = NonNullable<BootUpParseResponse['primary_task']>;
+                const contRes = await invokeVoidCatAI<{
+                  missing_tasks?: AuditTaskItem[];
+                  primary_task?: AuditTaskItem | null;
+                  hidden_queue?: AuditTaskItem[];
+                }>({
+                  settings: state.settings,
+                  systemInstruction: auditSystemPrompt,
+                  userPrompt: JSON.stringify({
+                    mode: 'boot_up_audit',
+                    audit_pass: true,
+                    live_local_clock: buildCompactLiveClockContext(now, lang, dumpText),
+                    brain_dump_text: dumpText,
+                    already_extracted_titles: enrichedTasks.map((t) => t.title),
+                    extracted_count: enrichedTasks.length,
+                    projects_are_not_cards: true,
+                    audit_note:
+                      'Compare every clause of brain_dump_text against already_extracted_titles by MEANING. Return ONLY genuinely omitted distinct atomic actions inside missing_tasks (do NOT re-output or paraphrase existing cards, do NOT invent bonus tasks or self-rejected jokes). If all real actions are covered, return {"missing_tasks": []}.',
+                    reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
+                    battery_percent: battery,
+                  }),
+                  validate: (obj) =>
+                    Array.isArray(obj.missing_tasks) ||
+                    Array.isArray(obj.hidden_queue) ||
+                    obj.primary_task === null,
+                  options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
+                });
+                if (
+                  myGen !== activeAiCallGen ||
+                  myCancelEpoch !== getAiCancelEpoch() ||
+                  contRes.errorKind === 'cancelled'
+                ) {
+                  return;
+                }
+                if (!contRes.ok || !contRes.data) {
+                  const rescuedOnErr = supplementMissingBrainDumpTasks({
+                    dumpText,
+                    sessionId: session.id,
+                    aiCreatedTasks: enrichedTasks,
+                    nowMs: now,
+                  });
+                  enrichedTasks = rescuedOnErr.map((t, idx) =>
+                    idx < enrichedTasks.length
+                      ? t
+                      : { ...t, priority: 'NORMAL', category: 'growth_skill' }
+                  );
+                  break;
+                }
+                const contParsed = contRes.data;
+                const contRaw = Array.isArray(contParsed.missing_tasks)
+                  ? contParsed.missing_tasks
+                  : [
+                      ...(contParsed.primary_task?.title ? [contParsed.primary_task] : []),
+                      ...(Array.isArray(contParsed.hidden_queue) ? contParsed.hidden_queue : []),
+                    ];
+                if (contRaw.length === 0) break;
+                const existingNorms = new Set(enrichedTasks.map((t) => t.normalizedKey));
+                const existingTitles = enrichedTasks.map((t) => t.title);
+                let addedInPass = 0;
+                contRaw.forEach((item, idx) => {
+                  if (!item?.title || enrichedTasks.length >= 40) return;
+                  const cleanItemTitle = stripInternalMemoryTags(stripEmojis(item.title));
+                  if (isMetaPlaceholderTaskTitle(cleanItemTitle)) return;
+                  const norm = normalizeTaskKey(cleanItemTitle);
+                  if (
+                    !norm ||
+                    existingNorms.has(norm) ||
+                    isDuplicateOrExcludedTaskTitle(cleanItemTitle, existingTitles)
+                  ) {
+                    return;
+                  }
+                  existingNorms.add(norm);
+                  existingTitles.push(cleanItemTitle);
+                  const safeContPrio = resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle);
+                  enrichedTasks = [
+                    ...enrichedTasks,
+                    {
+                      id: createId(),
+                      sessionId: session.id,
+                      parentTaskId: null,
+                      chunkOrder: null,
+                      title: cleanItemTitle,
+                      normalizedKey: norm,
+                      priority: safeContPrio,
+                      category: resolveSafeTaskCategory(item.category, safeContPrio, dumpText, cleanItemTitle),
+                      status: 'hidden_queue',
+                      estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
+                      actualDeepWorkMinutes: 0,
+                      startedAt: null,
+                      shownOnScreenAt: null,
+                      completedAt: null,
+                      isSuspectFakeSwipe: false,
+                      isExtrovertTask: Boolean(item.is_extrovert_task),
+                      copyablePayload: item.copyable_payload ?? null,
+                      projectId: item.project_id ?? null,
+                      deferralUntil: null,
+                      createdAt: now + enrichedTasks.length + idx + 1,
+                    },
+                  ];
+                  addedInPass++;
+                });
+                if (addedInPass === 0) break;
+              } catch {
+                if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
+                const rescuedOnThrow = supplementMissingBrainDumpTasks({
                   dumpText,
                   sessionId: session.id,
                   aiCreatedTasks: enrichedTasks,
                   nowMs: now,
                 });
-                enrichedTasks = rescuedOnErr.map((t, idx) =>
+                enrichedTasks = rescuedOnThrow.map((t, idx) =>
                   idx < enrichedTasks.length
                     ? t
                     : { ...t, priority: 'NORMAL', category: 'growth_skill' }
                 );
                 break;
               }
-              const contParsed = contRes.data;
-              const contRaw = [
-                ...(contParsed.primary_task?.title ? [contParsed.primary_task] : []),
-                ...(Array.isArray(contParsed.hidden_queue) ? contParsed.hidden_queue : []),
-              ];
-              if (contRaw.length === 0) break;
-              const existingNorms = new Set(enrichedTasks.map((t) => t.normalizedKey));
-              const existingTitles = enrichedTasks.map((t) => t.title);
-              let addedInPass = 0;
-              contRaw.forEach((item, idx) => {
-                if (!item?.title || enrichedTasks.length >= 40) return;
-                const cleanItemTitle = stripInternalMemoryTags(stripEmojis(item.title));
-                if (isMetaPlaceholderTaskTitle(cleanItemTitle)) return;
-                const norm = normalizeTaskKey(cleanItemTitle);
-                if (
-                  !norm ||
-                  existingNorms.has(norm) ||
-                  isDuplicateOrExcludedTaskTitle(cleanItemTitle, existingTitles)
-                ) {
-                  return;
-                }
-                existingNorms.add(norm);
-                existingTitles.push(cleanItemTitle);
-                const safeContPrio = resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle);
-                enrichedTasks = [
-                  ...enrichedTasks,
-                  {
-                    id: createId(),
-                    sessionId: session.id,
-                    parentTaskId: null,
-                    chunkOrder: null,
-                    title: cleanItemTitle,
-                    normalizedKey: norm,
-                    priority: safeContPrio,
-                    category: resolveSafeTaskCategory(item.category, safeContPrio, dumpText, cleanItemTitle),
-                    status: 'hidden_queue',
-                    estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
-                    actualDeepWorkMinutes: 0,
-                    startedAt: null,
-                    shownOnScreenAt: null,
-                    completedAt: null,
-                    isSuspectFakeSwipe: false,
-                    isExtrovertTask: Boolean(item.is_extrovert_task),
-                    copyablePayload: item.copyable_payload ?? null,
-                    projectId: item.project_id ?? null,
-                    deferralUntil: null,
-                    createdAt: now + enrichedTasks.length + idx + 1,
-                  },
-                ];
-                addedInPass++;
-              });
-              if (addedInPass === 0) break;
-            } catch {
-              const rescuedOnThrow = supplementMissingBrainDumpTasks({
-                dumpText,
-                sessionId: session.id,
-                aiCreatedTasks: enrichedTasks,
-                nowMs: now,
-              });
-              enrichedTasks = rescuedOnThrow.map((t, idx) =>
-                idx < enrichedTasks.length
-                  ? t
-                  : { ...t, priority: 'NORMAL', category: 'growth_skill' }
-              );
-              break;
             }
           }
-        }
 
-        const existingSessionTasks = get().tasks.filter(
-          (t) =>
-            t.sessionId === session.id &&
-            (t.status === 'hidden_queue' || t.status === 'active')
-        );
-        const keptExistingActive = existingSessionTasks.some((t) => t.status === 'active');
-        const llmPrimaryTitle = parsed.primary_task?.title
-          ? stripInternalMemoryTags(stripEmojis(parsed.primary_task.title))
-          : null;
-        // Enforce hidden Eisenhower × Battery ordering on every brain dump so CRITICAL/high-impact
-        // items always surface first even if the LLM returned them further down hidden_queue.
-        const sortedNewTasks = sortTasksByEisenhowerBattery(enrichedTasks, battery).map((t) => ({
-          ...t,
-          status: 'hidden_queue' as const,
-          shownOnScreenAt: null,
-        }));
-        const combined = [...existingSessionTasks, ...sortedNewTasks];
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
 
-        let hasActive = false;
-        const normalizedCombined = combined.map((t) => {
-          if (t.status === 'active') {
-            if (!hasActive) {
-              hasActive = true;
-              return { ...t, shownOnScreenAt: t.shownOnScreenAt ?? now };
+          const existingSessionTasks = get().tasks.filter(
+            (t) =>
+              t.sessionId === session.id &&
+              (t.status === 'hidden_queue' || t.status === 'active')
+          );
+          const existingSessionNorms = new Set(existingSessionTasks.map((t) => t.normalizedKey));
+          const existingSessionTitles = existingSessionTasks.map((t) => t.title);
+          const keptExistingActive = existingSessionTasks.some((t) => t.status === 'active');
+          const llmPrimaryTitle = parsed.primary_task?.title
+            ? stripInternalMemoryTags(stripEmojis(parsed.primary_task.title))
+            : null;
+          // Enforce hidden Eisenhower × Battery ordering on every brain dump so CRITICAL/high-impact
+          // items always surface first even if the LLM returned them further down hidden_queue,
+          // and strictly deduplicate against already-open tasks in this session.
+          const dedupedNewTasks = enrichedTasks.filter((t) => {
+            if (existingSessionNorms.has(t.normalizedKey)) return false;
+            if (isDuplicateOrExcludedTaskTitle(t.title, existingSessionTitles)) return false;
+            existingSessionNorms.add(t.normalizedKey);
+            existingSessionTitles.push(t.title);
+            return true;
+          });
+          const sortedNewTasks = sortTasksByEisenhowerBattery(dedupedNewTasks, battery).map((t) => ({
+            ...t,
+            status: 'hidden_queue' as const,
+            shownOnScreenAt: null,
+          }));
+          const combined = [...existingSessionTasks, ...sortedNewTasks];
+
+          let hasActive = false;
+          const normalizedCombined = combined.map((t) => {
+            if (t.status === 'active') {
+              if (!hasActive) {
+                hasActive = true;
+                return { ...t, shownOnScreenAt: t.shownOnScreenAt ?? now };
+              }
+              return { ...t, status: 'hidden_queue' as const };
             }
-            return { ...t, status: 'hidden_queue' as const };
+            return t;
+          });
+
+          let finalTasks = normalizedCombined;
+          if (!hasActive && finalTasks.length > 0) {
+            const promoted = promoteNextActiveTask(finalTasks, battery, now);
+            finalTasks = promoted.updatedTasks;
           }
-          return t;
-        });
 
-        let finalTasks = normalizedCombined;
-        if (!hasActive && finalTasks.length > 0) {
-          const promoted = promoteNextActiveTask(finalTasks, battery, now);
-          finalTasks = promoted.updatedTasks;
+          if (finalTasks.length > 0) {
+            await db.tasks.bulkPut(finalTasks);
+          }
+
+          const otherTasks = get().tasks.filter((t) => t.sessionId !== session.id);
+
+          const rawBootDialogue = extractSafeAiDialogue(
+            parsed as unknown as Record<string, unknown>,
+            ''
+          );
+          const bootActiveTask = finalTasks.find((t) => t.status === 'active') ?? null;
+          const bootDialogue = reconcileDialogueWithActiveCard({
+            dialogue: rawBootDialogue,
+            llmPrimaryTitle,
+            actualActiveTitle: bootActiveTask?.title ?? null,
+            keptExistingActive,
+            fallbackMessage: bootActiveTask
+              ? translate(
+                  lang,
+                  keptExistingActive ? 'bootDump.keptActiveCard' : 'bootDump.sortedActiveCard',
+                  { count: dedupedNewTasks.length, title: bootActiveTask.title }
+                )
+              : rawBootDialogue,
+          });
+
+          set({
+            isAiBusy: false,
+            isOfflineDumbMode: false,
+            dumbModeDrafts: [],
+            catEyeState: 'ready',
+            lastAiErrorKind: null,
+            lastAiErrorMessage: null,
+            lastDialogue: bootDialogue,
+            lastDialogueTaskId: bootActiveTask?.id ?? null,
+            redlineBlockedBanner: false,
+            redlineBlockedTaskId: null,
+            tasks: [...otherTasks, ...finalTasks],
+            archiveBacklog: [...get().archiveBacklog, ...newBacklog],
+            activeProjects: mergedProjects,
+            currentStation: finalTasks.length > 0 ? 'zen_tunnel' : 'queue_clear',
+            bootDumpDraft: '',
+            lastActiveInteractionAt: now,
+          });
+          broadcastChange('boot_complete');
+        } finally {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
+            set({ isAiBusy: false });
+          }
         }
-
-        if (finalTasks.length > 0) {
-          await db.tasks.bulkPut(finalTasks);
-        }
-
-        const otherTasks = get().tasks.filter((t) => t.sessionId !== session.id);
-
-        const rawBootDialogue = extractSafeAiDialogue(
-          parsed as unknown as Record<string, unknown>,
-          ''
-        );
-        const bootActiveTask = finalTasks.find((t) => t.status === 'active') ?? null;
-        const bootDialogue = reconcileDialogueWithActiveCard({
-          dialogue: rawBootDialogue,
-          llmPrimaryTitle,
-          actualActiveTitle: bootActiveTask?.title ?? null,
-          keptExistingActive,
-          fallbackMessage: bootActiveTask
-            ? translate(
-                lang,
-                keptExistingActive ? 'bootDump.keptActiveCard' : 'bootDump.sortedActiveCard',
-                { count: enrichedTasks.length, title: bootActiveTask.title }
-              )
-            : rawBootDialogue,
-        });
-
-        set({
-          isAiBusy: false,
-          isOfflineDumbMode: false,
-          dumbModeDrafts: [],
-          catEyeState: 'ready',
-          lastAiErrorKind: null,
-          lastAiErrorMessage: null,
-          lastDialogue: bootDialogue,
-          lastDialogueTaskId: bootActiveTask?.id ?? null,
-          redlineBlockedBanner: false,
-          redlineBlockedTaskId: null,
-          tasks: [...otherTasks, ...finalTasks],
-          archiveBacklog: [...state.archiveBacklog, ...newBacklog],
-          activeProjects: mergedProjects,
-          currentStation: finalTasks.length > 0 ? 'zen_tunnel' : 'queue_clear',
-          bootDumpDraft: '',
-          lastActiveInteractionAt: now,
-        });
-        broadcastChange('boot_complete');
       },
 
       addDumbModeDraft: (title, priority, minutes) => {
         const clean = title.trim();
         if (!clean) return;
+        const normKey = normalizeTaskKey(clean);
+        if (!normKey) return;
         const sessionId = get().activeSessionId ?? createId();
         const existing = get().dumbModeDrafts;
+        if (existing.some((t) => t.normalizedKey === normKey)) return;
         const next: TaskItem = {
           id: createId(),
           sessionId,
           parentTaskId: null,
           chunkOrder: null,
           title: clean,
-          normalizedKey: normalizeTaskKey(clean),
+          normalizedKey: normKey,
           priority,
           category: priority === 'CRITICAL' ? 'urgent_survival' : 'growth_skill',
           status: existing.length === 0 ? 'active' : 'hidden_queue',
@@ -3022,17 +3137,31 @@ export const useVoidCatStore = create<VoidCatStore>()(
           await db.dailySessions.put(session);
         }
 
-        const drafts = state.dumbModeDrafts
+        const draftByKey = new Map<string, TaskItem>();
+        state.dumbModeDrafts
           .filter((t) => typeof t.title === 'string' && t.title.trim().length > 0)
-          .map((t, idx) => ({
-            ...t,
-            sessionId: sessionId!,
-            title: t.title.trim(),
-            normalizedKey: normalizeTaskKey(t.title.trim()),
-            status: 'hidden_queue' as const,
-            shownOnScreenAt: null,
-            createdAt: now + idx,
-          }));
+          .forEach((t, idx) => {
+            const cleanTitle = t.title.trim();
+            const key = normalizeTaskKey(cleanTitle);
+            if (!key) return;
+            const prev = draftByKey.get(key);
+            if (prev) {
+              if (t.priority === 'CRITICAL' && prev.priority !== 'CRITICAL') {
+                draftByKey.set(key, { ...prev, priority: 'CRITICAL', category: 'urgent_survival' });
+              }
+              return;
+            }
+            draftByKey.set(key, {
+              ...t,
+              sessionId: sessionId!,
+              title: cleanTitle,
+              normalizedKey: key,
+              status: 'hidden_queue' as const,
+              shownOnScreenAt: null,
+              createdAt: now + idx,
+            });
+          });
+        const drafts = Array.from(draftByKey.values());
 
         // Preserve completed/voided/deferred history of this session in state (never drop them from state while leaving them in IndexedDB)
         const sessionHistoricalTasks = state.tasks.filter(
@@ -3055,6 +3184,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           const preservedCritical = existingOpenTasks.filter((t) =>
             isCriticalDescendant(t, state.tasks)
           );
+          const draftKeys = new Set(drafts.map((d) => d.normalizedKey));
+          const uniqueCritical = preservedCritical.filter((t) => !draftKeys.has(t.normalizedKey));
           retiredOpenTasks = existingOpenTasks
             .filter((t) => !isCriticalDescendant(t, state.tasks))
             .map((t) => ({
@@ -3062,11 +3193,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
               status: 'voided' as const,
               shownOnScreenAt: null,
             }));
-          openPool = [...drafts, ...preservedCritical];
+          openPool = [...drafts, ...uniqueCritical];
         } else if (drafts.length > 0) {
-          const demotedExisting = existingOpenTasks.map((t) =>
-            t.status === 'active' ? { ...t, status: 'hidden_queue' as const } : t
-          );
+          const draftKeys = new Set(drafts.map((d) => d.normalizedKey));
+          const demotedExisting = existingOpenTasks
+            .filter((t) => !draftKeys.has(t.normalizedKey))
+            .map((t) => (t.status === 'active' ? { ...t, status: 'hidden_queue' as const } : t));
           openPool = [...drafts, ...demotedExisting];
         } else {
           openPool = existingOpenTasks.map((t) =>
@@ -3570,7 +3702,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           ? translate(lang, 'store.longBreakAdvice')
           : null;
 
-        if (!state.isOfflineDumbMode) {
+        if (!state.isOfflineDumbMode && !get().isAiBusy) {
+          const myGen = ++activeAiCallGen;
+          const myCancelEpoch = getAiCancelEpoch();
           set({ isAiBusy: true, catEyeState: 'thinking' });
           try {
             const { systemPrompt, ghostIds } = await buildCurrentPromptContext(
@@ -3578,76 +3712,80 @@ export const useVoidCatStore = create<VoidCatStore>()(
               state.currentSession?.batteryStart ?? 50,
               'timer_stop_eval'
             );
-            const aiRes = await invokeVoidCatAI<TimerStopEvalResponse>({
-              settings: state.settings,
-              systemInstruction: systemPrompt,
-              userPrompt: JSON.stringify({
-                mode: 'timer_stop_eval',
-                live_local_clock: buildCompactLiveClockContext(Date.now(), lang, combinedReport),
-                battery_percent: state.currentSession?.batteryStart ?? 50,
-                elapsed_minutes: effectiveMin,
-                was_zombie_timer_over_180m: check.isZombie,
-                user_classification: classification,
-                friction_tag: cleanTag || null,
-                user_report: combinedReport,
-                minutes_since_long_break: minutesSinceLongBreak,
-                active_task_title: activeTask?.title ?? '',
-                task_estimated_minutes: activeTask?.estimatedMinutes ?? 15,
-              }),
-            });
-            set({ isAiBusy: false, catEyeState: aiRes.ok ? 'ready' : 'offline' });
+            if (myGen === activeAiCallGen && myCancelEpoch === getAiCancelEpoch()) {
+              const aiRes = await invokeVoidCatAI<TimerStopEvalResponse>({
+                settings: state.settings,
+                systemInstruction: systemPrompt,
+                userPrompt: JSON.stringify({
+                  mode: 'timer_stop_eval',
+                  live_local_clock: buildCompactLiveClockContext(Date.now(), lang, combinedReport),
+                  battery_percent: state.currentSession?.batteryStart ?? 50,
+                  elapsed_minutes: effectiveMin,
+                  was_zombie_timer_over_180m: check.isZombie,
+                  user_classification: classification,
+                  friction_tag: cleanTag || null,
+                  user_report: combinedReport,
+                  minutes_since_long_break: minutesSinceLongBreak,
+                  active_task_title: activeTask?.title ?? '',
+                  task_estimated_minutes: activeTask?.estimatedMinutes ?? 15,
+                }),
+              });
+              if (myGen === activeAiCallGen && myCancelEpoch === getAiCancelEpoch() && aiRes.errorKind !== 'cancelled') {
+                set({ isAiBusy: false, catEyeState: aiRes.ok ? 'ready' : 'offline' });
 
-            if (aiRes.ok && aiRes.data) {
-              await acknowledgeGhostSyncEvents(ghostIds);
-              if (aiRes.data.core_memory_update) {
-                const nextCore = applyAndPruneCoreMemory(
-                  get().memory.coreMemoryText,
-                  aiRes.data.core_memory_update,
-                  get().memory.manualMemoryLines,
-                  get().settings.uiLanguage
-                );
-                if (nextCore !== (get().memory.coreMemoryText ?? '')) {
-                  const nextMem = { ...get().memory, coreMemoryText: nextCore };
-                  await db.compactedMemory.put(nextMem);
-                  set({ memory: nextMem });
-                }
-              }
-              if (aiRes.data.effort_recognition) {
-                effortRecognition = stripInternalMemoryTags(stripEmojis(aiRes.data.effort_recognition));
-              }
-              if (aiRes.data.system_dialogue) {
-                dialogue = stripInternalMemoryTags(stripEmojis(aiRes.data.system_dialogue));
-              }
-              if (aiRes.data.action_recommendation) {
-                if (
-                  classification !== 'pure_distraction' &&
-                  verifiedDeep >= 5 &&
-                  state.settings.timerMode !== 'pomodoro' &&
-                  aiRes.data.action_recommendation.suggested_20pct_minutes > 0
-                ) {
-                  const maxBreak = isLongBreakAdvice ? 30 : 12;
-                  suggestedBreak = Math.min(
-                    maxBreak,
-                    Math.max(1, Math.round(aiRes.data.action_recommendation.suggested_20pct_minutes))
-                  );
-                }
-                if (
-                  minutesSinceLongBreak >= 90 &&
-                  verifiedDeep >= 15 &&
-                  classification === 'pure_work' &&
-                  aiRes.data.action_recommendation.type === 'long_30m_non_coercive_advice'
-                ) {
-                  isLongBreakAdvice = true;
-                }
-                if (aiRes.data.action_recommendation.biological_tradeoff_note) {
-                  biologicalNote = stripEmojis(
-                    aiRes.data.action_recommendation.biological_tradeoff_note
-                  );
+                if (aiRes.ok && aiRes.data) {
+                  await acknowledgeGhostSyncEvents(ghostIds);
+                  if (aiRes.data.core_memory_update) {
+                    const nextCore = applyAndPruneCoreMemory(
+                      get().memory.coreMemoryText,
+                      aiRes.data.core_memory_update,
+                      get().memory.manualMemoryLines,
+                      get().settings.uiLanguage
+                    );
+                    if (nextCore !== (get().memory.coreMemoryText ?? '')) {
+                      const nextMem = { ...get().memory, coreMemoryText: nextCore };
+                      await db.compactedMemory.put(nextMem);
+                      set({ memory: nextMem });
+                    }
+                  }
+                  if (aiRes.data.effort_recognition) {
+                    effortRecognition = stripInternalMemoryTags(stripEmojis(aiRes.data.effort_recognition));
+                  }
+                  if (aiRes.data.system_dialogue) {
+                    dialogue = stripInternalMemoryTags(stripEmojis(aiRes.data.system_dialogue));
+                  }
+                  if (aiRes.data.action_recommendation) {
+                    if (
+                      classification !== 'pure_distraction' &&
+                      verifiedDeep >= 5 &&
+                      state.settings.timerMode !== 'pomodoro' &&
+                      aiRes.data.action_recommendation.suggested_20pct_minutes > 0
+                    ) {
+                      const maxBreak = isLongBreakAdvice ? 30 : 12;
+                      suggestedBreak = Math.min(
+                        maxBreak,
+                        Math.max(1, Math.round(aiRes.data.action_recommendation.suggested_20pct_minutes))
+                      );
+                    }
+                    if (
+                      minutesSinceLongBreak >= 90 &&
+                      verifiedDeep >= 15 &&
+                      classification === 'pure_work' &&
+                      aiRes.data.action_recommendation.type === 'long_30m_non_coercive_advice'
+                    ) {
+                      isLongBreakAdvice = true;
+                    }
+                    if (aiRes.data.action_recommendation.biological_tradeoff_note) {
+                      biologicalNote = stripEmojis(
+                        aiRes.data.action_recommendation.biological_tradeoff_note
+                      );
+                    }
+                  }
                 }
               }
             }
           } finally {
-            if (get().isAiBusy) {
+            if (myGen === activeAiCallGen && get().isAiBusy) {
               set({ isAiBusy: false });
             }
           }
@@ -4185,7 +4323,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
               ? translate(lang, 'store.longBreakAdvice')
               : null;
 
-            if (!state.isOfflineDumbMode) {
+            if (!state.isOfflineDumbMode && !get().isAiBusy) {
+              const myGen = ++activeAiCallGen;
+              const myCancelEpoch = getAiCancelEpoch();
               set({ isAiBusy: true, catEyeState: 'thinking' });
               try {
                 const { systemPrompt, ghostIds } = await buildCurrentPromptContext(
@@ -4194,53 +4334,57 @@ export const useVoidCatStore = create<VoidCatStore>()(
                   'post_task_rest',
                   activeTask.title
                 );
-                const aiRest = await invokeVoidCatAI<PostTaskRestEvalResponse>({
-                  settings: state.settings,
-                  systemInstruction: systemPrompt,
-                  userPrompt: JSON.stringify({
-                    mode: 'post_task_rest',
-                    live_local_clock: buildCompactLiveClockContext(Date.now(), lang, activeTask.title),
-                    completed_task_title: activeTask.title,
-                    reply_language_rule: buildReplyLanguageDirective(
-                      activeTask.title,
-                      state.settings.uiLanguage
-                    ),
-                    was_shredded_subtask: isShreddedMicro,
-                    estimated_minutes: activeTask.estimatedMinutes,
-                    logged_timer_minutes: newlyLoggedMinutes,
-                    consecutive_tasks_without_break: nextConsecutiveTasks,
-                    minutes_since_long_break: telemetryAfterDone.minutesSinceLongBreak,
-                    remaining_queue_count: remainingQueueCount,
-                    battery_percent: state.currentSession?.batteryStart ?? 50,
-                  }),
-                });
-                set({ isAiBusy: false, catEyeState: aiRest.ok ? 'ready' : 'offline' });
+                if (myGen === activeAiCallGen && myCancelEpoch === getAiCancelEpoch()) {
+                  const aiRest = await invokeVoidCatAI<PostTaskRestEvalResponse>({
+                    settings: state.settings,
+                    systemInstruction: systemPrompt,
+                    userPrompt: JSON.stringify({
+                      mode: 'post_task_rest',
+                      live_local_clock: buildCompactLiveClockContext(Date.now(), lang, activeTask.title),
+                      completed_task_title: activeTask.title,
+                      reply_language_rule: buildReplyLanguageDirective(
+                        activeTask.title,
+                        state.settings.uiLanguage
+                      ),
+                      was_shredded_subtask: isShreddedMicro,
+                      estimated_minutes: activeTask.estimatedMinutes,
+                      logged_timer_minutes: newlyLoggedMinutes,
+                      consecutive_tasks_without_break: nextConsecutiveTasks,
+                      minutes_since_long_break: telemetryAfterDone.minutesSinceLongBreak,
+                      remaining_queue_count: remainingQueueCount,
+                      battery_percent: state.currentSession?.batteryStart ?? 50,
+                    }),
+                  });
+                  if (myGen === activeAiCallGen && myCancelEpoch === getAiCancelEpoch() && aiRest.errorKind !== 'cancelled') {
+                    set({ isAiBusy: false, catEyeState: aiRest.ok ? 'ready' : 'offline' });
 
-                if (aiRest.ok && aiRest.data) {
-                  await acknowledgeGhostSyncEvents(ghostIds);
-                  if (!aiRest.data.offer_rest || (aiRest.data.suggested_minutes ?? 0) <= 0) {
-                    suggestedMins = 0;
-                  } else {
-                    const allowLong = telemetryAfterDone.minutesSinceLongBreak >= 90 && newlyLoggedMinutes >= 15;
-                    const maxCap = allowLong ? 30 : 10;
-                    suggestedMins = Math.min(
-                      maxCap,
-                      Math.max(1, Math.round(aiRest.data.suggested_minutes))
-                    );
-                    if (aiRest.data.effort_recognition) {
-                      effortRecognition = stripEmojis(aiRest.data.effort_recognition);
+                    if (aiRest.ok && aiRest.data) {
+                      await acknowledgeGhostSyncEvents(ghostIds);
+                      if (!aiRest.data.offer_rest || (aiRest.data.suggested_minutes ?? 0) <= 0) {
+                        suggestedMins = 0;
+                      } else {
+                        const allowLong = telemetryAfterDone.minutesSinceLongBreak >= 90 && newlyLoggedMinutes >= 15;
+                        const maxCap = allowLong ? 30 : 10;
+                        suggestedMins = Math.min(
+                          maxCap,
+                          Math.max(1, Math.round(aiRest.data.suggested_minutes))
+                        );
+                        if (aiRest.data.effort_recognition) {
+                          effortRecognition = stripEmojis(aiRest.data.effort_recognition);
+                        }
+                        if (aiRest.data.system_dialogue) {
+                          dialogue = stripEmojis(aiRest.data.system_dialogue);
+                        }
+                        isLongBreakAdvice = allowLong && Boolean(aiRest.data.is_long_break);
+                        biologicalNote = aiRest.data.biological_note
+                          ? stripEmojis(aiRest.data.biological_note)
+                          : null;
+                      }
                     }
-                    if (aiRest.data.system_dialogue) {
-                      dialogue = stripEmojis(aiRest.data.system_dialogue);
-                    }
-                    isLongBreakAdvice = allowLong && Boolean(aiRest.data.is_long_break);
-                    biologicalNote = aiRest.data.biological_note
-                      ? stripEmojis(aiRest.data.biological_note)
-                      : null;
                   }
                 }
               } finally {
-                if (get().isAiBusy) {
+                if (myGen === activeAiCallGen && get().isAiBusy) {
                   set({ isAiBusy: false });
                 }
               }
@@ -4348,6 +4492,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           void (async () => {
             try {
               const cur = get();
+              if (cur.isAiBusy) return;
               const { systemPrompt } = await buildCurrentPromptContext(
                 cur,
                 cur.currentSession?.batteryStart ?? 50,
@@ -4675,6 +4820,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
       swipeDownShred: async () => {
         const state = get();
+        if (state.isAiBusy) return 'manual_needed';
         const activeTask = state.getActiveTask();
         if (!activeTask) return 'manual_needed';
         playVoidSoundCue(state.settings.soundEffectsEnabled, 'shred');
@@ -4684,6 +4830,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return 'manual_needed';
         }
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking' });
         try {
           const { systemPrompt, ghostIds } = await buildCurrentPromptContext(
@@ -4691,6 +4839,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             state.currentSession?.batteryStart ?? 50,
             'grinder'
           );
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) {
+            return 'manual_needed';
+          }
           const ancestorTitles = getAncestorTitles(activeTask, state.tasks);
           const res = await invokeVoidCatAI<GrinderResponse>({
             settings: state.settings,
@@ -4707,6 +4858,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             }),
             validate: (obj) => Array.isArray(obj.chunked_steps) && obj.chunked_steps.length > 0,
           });
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return 'manual_needed';
+          }
 
           if (!res.ok || !res.data) {
             const errKind = res.errorKind ?? 'network_timeout';
@@ -4724,6 +4878,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           }
 
           await acknowledgeGhostSyncEvents(ghostIds);
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) {
+            return 'manual_needed';
+          }
           const now = Date.now();
           const { updatedParent, children } = createShreddedChildren(
             activeTask,
@@ -4820,7 +4977,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           broadcastChange('swipe_shred');
           return 'shredded';
         } finally {
-          if (get().isAiBusy) {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
         }
@@ -4830,6 +4987,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const cleanMsg = userMessage.trim();
         if (!cleanMsg) return;
         const state = get();
+        if (state.isAiBusy) return;
         const lang = state.settings.uiLanguage;
         const activeTask = state.getActiveTask();
         const activeRest = state.getActiveRestTimer();
@@ -4873,6 +5031,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({
           isAiBusy: true,
           catEyeState: 'thinking',
@@ -4894,6 +5054,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           'cat_dispatch',
           cleanMsg
         );
+        if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
         const allRecent = get().chatMessages;
         const memEpoch = get().memory.memoryEpochAt ?? 0;
         const priorMessagesRaw =
@@ -4964,6 +5125,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           },
         });
 
+        if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+          return;
+        }
         if (!res.ok || !res.data) {
           const errKind = res.errorKind ?? 'network_timeout';
           const localizedErr = getLocalizedErrorMessage(lang, errKind);
@@ -5390,6 +5554,11 @@ export const useVoidCatStore = create<VoidCatStore>()(
             (t) => t.status === 'hidden_queue' && t.sessionId === sessionId
           );
           const liveRest = get().getActiveRestTimer();
+          const liveDeferred = get().tasks.filter(
+            (t) =>
+              t.sessionId === sessionId &&
+              (t.status === 'deferred' || t.status === 'parked_for_tomorrow')
+          );
           const result = validateAndApplyTaskMutations({
             mutations: sanitized,
             sessionId,
@@ -5397,6 +5566,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             activeTask: liveActive,
             hiddenQueue: liveHidden,
             backlog: latestBeforeMut.archiveBacklog,
+            existingDeferredTasks: liveDeferred,
             currentRestAgreedMinutes:
               liveRest?.restAgreedMinutes ?? latestBeforeMut.pendingRestOffer?.suggestedMinutes ?? null,
             allowCriticalRemoval: Boolean(d.critical_removal?.allowed),
@@ -5763,7 +5933,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           chatMessages: capChatMessages([...get().chatMessages, voidReplyItem], 80),
         });
         } finally {
-          if (get().isAiBusy) {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
         }
@@ -6231,6 +6401,11 @@ export const useVoidCatStore = create<VoidCatStore>()(
         );
         const activeRest = state.getActiveRestTimer();
 
+        const liveDeferred = state.tasks.filter(
+          (t) =>
+            t.sessionId === sessionId &&
+            (t.status === 'deferred' || t.status === 'parked_for_tomorrow')
+        );
         const result = validateAndApplyTaskMutations({
           mutations: state.pendingMutations,
           sessionId,
@@ -6238,10 +6413,46 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeTask,
           hiddenQueue,
           backlog: state.archiveBacklog,
+          existingDeferredTasks: liveDeferred,
           currentRestAgreedMinutes:
             activeRest?.restAgreedMinutes ?? state.pendingRestOffer?.suggestedMinutes ?? null,
           userExplicitlyConfirmed: true,
         });
+
+        let nextTimersAfterMut = get().timerSessions;
+        let nextActiveTimerIdAfterMut = get().activeTimerId;
+        let closedTimerForSnapshot: Partial<TimerSession> | null = null;
+        if (
+          nextActiveTimerIdAfterMut &&
+          activeTask &&
+          result.nextActiveTask?.id !== activeTask.id
+        ) {
+          const mutNow = Date.now();
+          const running = nextTimersAfterMut.find((t) => t.id === nextActiveTimerIdAfterMut);
+          if (running) {
+            closedTimerForSnapshot = { ...running };
+            const elapsed = calcPausedAwareElapsedMinutes(
+              running.workStartedAt,
+              running.pausedAt,
+              running.accumulatedPausedMs,
+              mutNow
+            );
+            const closedWork: TimerSession = {
+              ...running,
+              pausedAt: null,
+              workStoppedAt: mutNow,
+              verifiedDeepWorkMinutes:
+                running.verifiedDeepWorkMinutes || (elapsed > 0 ? elapsed : 0),
+            };
+            await db.timerSessions.put(closedWork);
+            nextTimersAfterMut = nextTimersAfterMut.map((t) =>
+              t.id === closedWork.id ? closedWork : t
+            );
+          }
+          nextActiveTimerIdAfterMut = null;
+          platformBridge.cancelTimedNotification?.('voidcat-pomodoro-end');
+          await platformBridge.syncWidgetState('idle_pending');
+        }
 
         const otherTasks = state.tasks.filter(
           (t) =>
@@ -6313,13 +6524,19 @@ export const useVoidCatStore = create<VoidCatStore>()(
           }
         }
 
+        const snapshotWithTimer =
+          result.undoSnapshot && closedTimerForSnapshot
+            ? { ...result.undoSnapshot, previousTimerState: closedTimerForSnapshot }
+            : result.undoSnapshot;
         set({
           tasks: [...mergedOthers, ...updatedActiveAndQueue],
+          timerSessions: nextTimersAfterMut,
+          activeTimerId: nextActiveTimerIdAfterMut,
           archiveBacklog: result.nextBacklog,
           pendingMutations: [],
           catPopupOpen: false,
-          undoStack: result.undoSnapshot
-            ? pushUndoSnapshot(state.undoStack, result.undoSnapshot)
+          undoStack: snapshotWithTimer
+            ? pushUndoSnapshot(state.undoStack, snapshotWithTimer)
             : state.undoStack,
           currentStation:
             state.currentStation === 'zen_tunnel' && !result.nextActiveTask
@@ -6760,6 +6977,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
       ) => {
         const clean = stripEmojis(title).trim();
         if (!clean) return;
+        const normKey = normalizeTaskKey(clean);
+        if (!normKey) return;
         const state = get();
         const now = Date.now();
         let sessionId = state.activeSessionId;
@@ -6783,6 +7002,37 @@ export const useVoidCatStore = create<VoidCatStore>()(
             endedIntoHibernationAt: null,
           };
           await db.dailySessions.put(nextSession);
+        }
+
+        const existingOpenMatch = get().tasks.find(
+          (t) =>
+            t.sessionId === sessionId &&
+            (t.status === 'active' || t.status === 'hidden_queue') &&
+            t.normalizedKey === normKey
+        );
+        if (existingOpenMatch) {
+          if (activateNow && existingOpenMatch.status === 'hidden_queue') {
+            const curActive = get().getActiveTask();
+            const promoted: TaskItem = {
+              ...existingOpenMatch,
+              status: 'active',
+              shownOnScreenAt: now,
+            };
+            const toPut: TaskItem[] = curActive
+              ? [{ ...curActive, status: 'hidden_queue', shownOnScreenAt: null }, promoted]
+              : [promoted];
+            await db.tasks.bulkPut(toPut);
+            const putMap = new Map(toPut.map((t) => [t.id, t]));
+            set({
+              tasks: get().tasks.map((t) => putMap.get(t.id) ?? t),
+              currentStation:
+                get().currentStation === 'queue_clear' || get().currentStation === 'dumb_mode'
+                  ? 'zen_tunnel'
+                  : get().currentStation,
+              lastActiveInteractionAt: now,
+            });
+          }
+          return;
         }
 
         const prevActive = state.getActiveTask();
@@ -7542,6 +7792,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const avoidRepeatSuggestions = (state.recentNextTaskSuggestions ?? []).slice(-6);
         const previousVoidMessage = null;
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({
           isAiBusy: true,
           catEyeState: 'thinking',
@@ -7555,6 +7807,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             battery,
             'next_task'
           );
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return false;
           const res = await invokeVoidCatAI<NextTaskResponse>({
             settings: state.settings,
             systemInstruction: systemPrompt,
@@ -7609,6 +7862,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
               (Array.isArray(obj.hidden_queue) && obj.hidden_queue.length > 0),
           });
 
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return false;
+          }
           if (!res.ok || !res.data) {
             const errKind = res.errorKind ?? 'network_timeout';
             const localizedErr = getLocalizedErrorMessage(lang, errKind);
@@ -7837,7 +8093,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           broadcastChange('next_task');
           return false;
         } finally {
-          if (get().isAiBusy) {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
         }
@@ -8053,6 +8309,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
       chooseFullEndDay: async (parkCriticalConfirmed = false) => {
         const state = get();
+        if (state.isAiBusy) return;
         const now = Date.now();
         const lang = state.settings.uiLanguage;
         const session = state.currentSession;
@@ -8141,6 +8398,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking', currentStation: 'socratic_autopsy' });
         try {
           const { systemPrompt, ghostIds } = await buildCurrentPromptContext(
@@ -8148,6 +8407,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             session?.batteryStart ?? 50,
             aiMode
           );
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
           const res = await invokeVoidCatAI<AutopsyResponse>({
             settings: state.settings,
             systemInstruction: systemPrompt,
@@ -8173,6 +8433,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             }),
             validate: (obj) => typeof obj.system_dialogue === 'string',
           });
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return;
+          }
 
           if (res.ok && res.data) {
             await acknowledgeGhostSyncEvents(ghostIds);
@@ -8259,7 +8522,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           }
         } finally {
-          if (get().isAiBusy) {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
         }
@@ -8268,6 +8531,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       submitAutopsyReply: async (replyText) => {
         const clean = replyText.trim();
         const state = get();
+        if (state.isAiBusy) return;
         const lang = state.settings.uiLanguage;
         const current = state.autopsyState;
         if (!current) return;
@@ -8288,6 +8552,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const sessionTasks = state.tasks.filter((t) => !session || t.sessionId === session.id);
         const telemetry = getActiveDailyTelemetry(session, sessionTasks, state.timerSessions);
 
+        const myGen = ++activeAiCallGen;
+        const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking' });
         try {
           const replyMode: VoidCatAIMode =
@@ -8298,6 +8564,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             replyMode,
             clean
           );
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch()) return;
           const res = await invokeVoidCatAI<AutopsyResponse>({
             settings: state.settings,
             systemInstruction: systemPrompt,
@@ -8312,6 +8579,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
               telemetry: toPromptSafeTelemetry(telemetry),
             }),
           });
+          if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            return;
+          }
 
           if (res.ok && res.data) {
             await acknowledgeGhostSyncEvents(ghostIds);
@@ -8391,7 +8661,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           }
         } finally {
-          if (get().isAiBusy) {
+          if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
         }

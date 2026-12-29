@@ -6432,6 +6432,281 @@ test('v1.0.5 root fixes: binary Tauri mic Channel, recursive messy dump parsing,
   assert.equal(serverSrc.includes("'gemini-2.5-flash'"), false, 'Deprecated 404 gemini-2.5-flash must be removed from server');
 });
 
+test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplicate cards, digit/substring dedup, edit_active, output tokens, and transient RPM 429 retry', async () => {
+  const { normalizeTaskKey } = await import('./logic');
+  const aiMod = await import('../services/aiAdapter');
+
+  // 1. normalizeTaskKey folds Persian/Arabic-Indic digits to ASCII so "فصل ۱" matches "فصل 1"
+  assert.equal(normalizeTaskKey('خواندن فصل ۱'), normalizeTaskKey('خواندن فصل 1'));
+  assert.equal(normalizeTaskKey('فصل ٢'), normalizeTaskKey('فصل 2'));
+
+  // 2. isDuplicateOrExcludedTaskTitle avoids false collisions on distinct digits & short-vs-long substrings
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('خواندن فصل ۲ از کتاب ریاضی', ['خواندن فصل ۱ از کتاب ریاضی']),
+    false,
+    'Different chapter numbers must never collide'
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('گزارش پروژه 10', ['گزارش پروژه 1']),
+    false,
+    'Distinct numeric IDs (1 vs 10) must never collide'
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('ارسال ایمیل به مشتری درباره قرارداد', ['ارسال ایمیل']),
+    false,
+    'Short task title must not swallow a longer distinct task'
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('ارسال ایمیل', ['ارسال ایمیل به مشتری درباره قرارداد']),
+    false,
+    'Longer task title must not block a distinct short task'
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('خواندن فصل ۱ از کتاب ریاضی', ['خواندن فصل 1 از کتاب ریاضی']),
+    true,
+    'Same task with Persian vs ASCII digit must deduplicate'
+  );
+
+  // 3. validateAndApplyTaskMutations: zero duplicates on add_to_queue, add_and_activate, schedule_task;
+  //    correct NORMAL category default; clean edit_active title update
+  const active = makeTask({
+    id: 'act-1',
+    title: 'نوشتن گزارش',
+    normalizedKey: normalizeTaskKey('نوشتن گزارش'),
+    priority: 'NORMAL',
+    category: 'growth_skill',
+    status: 'active',
+  });
+  const queued = makeTask({
+    id: 'q-1',
+    title: 'خرید نان',
+    normalizedKey: normalizeTaskKey('خرید نان'),
+    priority: 'NORMAL',
+    category: 'mechanical_body',
+    status: 'hidden_queue',
+  });
+
+  const dupQueueRes = validateAndApplyTaskMutations({
+    mutations: [
+      {
+        op: 'add_to_queue',
+        targetTaskId: null,
+        title: 'خرید نان',
+        estimatedMinutes: 10,
+        priority: 'NORMAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+      {
+        op: 'add_to_queue',
+        targetTaskId: null,
+        title: 'نوشتن گزارش',
+        estimatedMinutes: 15,
+        priority: 'NORMAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: active,
+    hiddenQueue: [queued],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+  });
+  assert.equal(dupQueueRes.nextHiddenQueue.length, 1, 'add_to_queue must not create duplicate queued cards');
+  assert.equal(dupQueueRes.nextActiveTask?.id, 'act-1');
+
+  const dupPromoteRes = validateAndApplyTaskMutations({
+    mutations: [
+      {
+        op: 'add_and_activate',
+        targetTaskId: null,
+        title: 'خرید نان',
+        estimatedMinutes: 12,
+        priority: 'NORMAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: active,
+    hiddenQueue: [queued],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+  });
+  assert.equal(dupPromoteRes.nextActiveTask?.id, 'q-1', 'add_and_activate must promote existing queued duplicate');
+  assert.equal(dupPromoteRes.nextActiveTask?.estimatedMinutes, 12);
+  assert.equal(dupPromoteRes.nextHiddenQueue.length, 1, 'must demote previous active without duplicating promoted card');
+  assert.equal(dupPromoteRes.nextHiddenQueue[0]?.id, 'act-1');
+
+  const dupSelfActivateRes = validateAndApplyTaskMutations({
+    mutations: [
+      {
+        op: 'add_and_activate',
+        targetTaskId: null,
+        title: 'نوشتن گزارش',
+        estimatedMinutes: 25,
+        priority: 'NORMAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: active,
+    hiddenQueue: [queued],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+  });
+  assert.equal(dupSelfActivateRes.nextActiveTask?.id, 'act-1');
+  assert.equal(dupSelfActivateRes.nextActiveTask?.estimatedMinutes, 25);
+  assert.equal(dupSelfActivateRes.nextHiddenQueue.length, 1, 're-activating same active card must not duplicate it in queue');
+
+  const newNormalActivateRes = validateAndApplyTaskMutations({
+    mutations: [
+      {
+        op: 'add_and_activate',
+        targetTaskId: null,
+        title: 'تمرین گیتار',
+        estimatedMinutes: 20,
+        priority: 'NORMAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: active,
+    hiddenQueue: [],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+  });
+  assert.equal(
+    newNormalActivateRes.nextActiveTask?.category,
+    'growth_skill',
+    'NORMAL add_and_activate without explicit category must not hijack urgent_survival sort score'
+  );
+
+  const editTitleRes = validateAndApplyTaskMutations({
+    mutations: [
+      {
+        op: 'edit_active',
+        targetTaskId: null,
+        title: 'نوشتن خلاصه گزارش مالی',
+        estimatedMinutes: 30,
+        priority: null,
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: active,
+    hiddenQueue: [],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+  });
+  assert.equal(editTitleRes.nextActiveTask?.title, 'نوشتن خلاصه گزارش مالی');
+  assert.equal(editTitleRes.nextActiveTask?.normalizedKey, normalizeTaskKey('نوشتن خلاصه گزارش مالی'));
+
+  const schedTime = new Date(2027, 0, 10, 17, 0, 0).getTime();
+  const schedDupRes = validateAndApplyTaskMutations({
+    mutations: [
+      {
+        op: 'schedule_task',
+        targetTaskId: null,
+        title: 'تماس با مشتری',
+        estimatedMinutes: 15,
+        priority: 'NORMAL',
+        category: null,
+        deferUntilIso: '2027-01-10T17:00',
+        requiresUserConfirm: false,
+      },
+      {
+        op: 'schedule_task',
+        targetTaskId: null,
+        title: 'تماس با مشتری',
+        estimatedMinutes: 15,
+        priority: 'NORMAL',
+        category: null,
+        deferUntilIso: '2027-01-10T17:00',
+        requiresUserConfirm: false,
+      },
+    ],
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: active,
+    hiddenQueue: [],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+    nowMs: new Date(2026, 11, 29, 10, 0, 0).getTime(),
+  });
+  assert.equal(schedDupRes.deferredTasks.length, 1, 'schedule_task must deduplicate identical title + timestamp');
+  assert.ok(schedTime > 0);
+
+  // 4. aiAdapter: real cancelled epoch + transient RPM 429 retry vs daily quota fail-fast
+  assert.equal(typeof (aiMod as { getAiCancelEpoch?: () => number }).getAiCancelEpoch, 'function');
+  const shouldRetryRateLimit = (aiMod as {
+    isRetryableRateLimitError?: (status: number | undefined, msg: string, retryAfterMs?: number | null) => boolean;
+  }).isRetryableRateLimitError;
+  assert.equal(typeof shouldRetryRateLimit, 'function');
+  assert.equal(shouldRetryRateLimit!(429, 'Rate limit exceeded. Please retry in 3s.', 3000), true);
+  assert.equal(shouldRetryRateLimit!(429, 'You exceeded your current quota, check your plan and billing details.'), false);
+  assert.equal(shouldRetryRateLimit!(429, 'Daily quota limit exceeded (RPD)'), false);
+  assert.equal(shouldRetryRateLimit!(429, 'Rate limit exceeded', 60_000), false);
+
+  const adapterSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
+  assert.ok(adapterSrc.includes("'cancelled'"), 'AIErrorKind must distinguish user cancellation');
+  assert.ok(adapterSrc.includes('maxOutputTokens: 8192'), 'Gemini direct REST must set maxOutputTokens: 8192');
+  assert.ok(adapterSrc.includes('max_tokens: 4096'), 'OpenAI-compatible must set max_tokens: 4096');
+  const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+  assert.ok(serverSrc.includes('maxOutputTokens: 8192'), 'server.ts Gemini paths must set maxOutputTokens: 8192');
+
+  // 5. Store concurrency & dedup invariants
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  const bootStart = storeSrc.indexOf('confirmBatteryAndEnterTunnel: async () => {');
+  const bootEnd = storeSrc.indexOf('addDumbModeDraft: (', bootStart);
+  const bootFn = storeSrc.slice(bootStart, bootEnd);
+  assert.ok(bootFn.includes('if (state.isAiBusy) return;'), 'confirmBatteryAndEnterTunnel must guard against concurrent calls');
+  const busyFalseIdx = bootFn.indexOf('set({ isAiBusy: false })');
+  const auditIdx = bootFn.indexOf('audit_pass: true');
+  assert.ok(auditIdx > 0 && (busyFalseIdx === -1 || busyFalseIdx > auditIdx), 'boot_up must NOT drop isAiBusy before audit_pass completes');
+  assert.ok(bootFn.includes("errorKind === 'cancelled'"), 'boot_up must exit silently on user cancel without dumb_mode or raw rescue');
+
+  const sendStart = storeSrc.indexOf('sendCatMessage: async (userMessage) => {');
+  const sendEnd = storeSrc.indexOf('executeSuggestedVoidAction: async (', sendStart);
+  const sendFn = storeSrc.slice(sendStart, sendEnd);
+  assert.ok(sendFn.includes('if (state.isAiBusy) return;'), 'sendCatMessage must guard against concurrent calls');
+  assert.ok(sendFn.includes("errorKind === 'cancelled'"), 'sendCatMessage must exit cleanly on user cancel');
+
+  const shredStart = storeSrc.indexOf('swipeDownShred: async () => {');
+  const shredEnd = storeSrc.indexOf('sendCatMessage: async (', shredStart);
+  assert.ok(storeSrc.slice(shredStart, shredEnd).includes('if (state.isAiBusy) return'), 'swipeDownShred must guard against concurrent calls');
+
+  const endDayStart = storeSrc.indexOf('chooseFullEndDay: async (');
+  const endDayEnd = storeSrc.indexOf('submitAutopsyReply: async (', endDayStart);
+  assert.ok(storeSrc.slice(endDayStart, endDayEnd).includes('if (state.isAiBusy) return;'), 'chooseFullEndDay must guard against concurrent calls');
+
+  const replyStart = storeSrc.indexOf('submitAutopsyReply: async (');
+  const replyEnd = storeSrc.indexOf('completeNightlyWipeAndPlotStar: async (', replyStart);
+  assert.ok(storeSrc.slice(replyStart, replyEnd).includes('if (state.isAiBusy) return;'), 'submitAutopsyReply must guard against concurrent calls');
+
+  const returnEndStart = storeSrc.indexOf('returnGateEndPreviousDay: async () => {');
+  const returnEndEnd = storeSrc.indexOf('submitReEntryRecalibration: async (', returnEndStart);
+  assert.ok(storeSrc.slice(returnEndStart, returnEndEnd).includes('if (state.isAiBusy) return;'), 'returnGateEndPreviousDay must guard against concurrent calls');
+
+  const bootViewsSrc = fs.readFileSync(path.resolve('src/components/BootUpViews.tsx'), 'utf8');
+  assert.ok(bootViewsSrc.includes('data-testid="dumb-mode-reconnect-btn"\n            disabled={isAiBusy}'), 'dumb-mode reconnect button must disable while AI is busy');
+  const hudSrc = fs.readFileSync(path.resolve('src/components/FixedHud.tsx'), 'utf8');
+  assert.ok(hudSrc.includes('data-testid="hud-shutdown-btn"\n          disabled={isAiBusy}'), 'HUD shutdown button must disable while AI is busy');
+  assert.ok(hudSrc.includes("currentStation !== 'dumb_mode'"), 'FixedHud must not duplicate inline DumbMode error banner');
+  assert.ok(storeSrc.includes("mode: 'boot_up_audit'"), 'boot_up audit pass must use dedicated boot_up_audit mode');
+  const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.ok(promptSrc.includes("case 'boot_up_audit':"), 'masterPrompt must define boot_up_audit schema');
+});
+
 
 
 

@@ -294,7 +294,7 @@ async function invokeCustomGeminiProxy(params: {
 }): Promise<string> {
   const sendRest = async (
     modelName: string,
-    opts: { useJsonMime: boolean; foldSystemIntoPrompt?: boolean; attachQueryKey?: boolean }
+    opts: { useJsonMime: boolean; useMaxTokens?: boolean; foldSystemIntoPrompt?: boolean; attachQueryKey?: boolean }
   ) => {
     let endpoint = buildServerGeminiRestUrl(params.baseUrl, modelName);
     await assertPublicHttpsDestination(endpoint);
@@ -328,9 +328,10 @@ async function invokeCustomGeminiProxy(params: {
         parts: [{ text: sysText }],
       };
     }
-    if (opts.useJsonMime) {
+    if (opts.useJsonMime || opts.useMaxTokens !== false) {
       payload.generationConfig = {
-        responseMimeType: 'application/json',
+        ...(opts.useJsonMime ? { responseMimeType: 'application/json' } : {}),
+        ...(opts.useMaxTokens !== false ? { maxOutputTokens: 8192 } : {}),
       };
     }
 
@@ -396,10 +397,11 @@ async function invokeCustomGeminiProxy(params: {
     }));
   }
   if (res.status === 400) {
-    ({ res, body } = await sendRest(initialModel, { useJsonMime: false }));
+    ({ res, body } = await sendRest(initialModel, { useJsonMime: false, useMaxTokens: false }));
     if (res.status === 400 && params.systemInstruction?.trim()) {
       ({ res, body } = await sendRest(initialModel, {
         useJsonMime: false,
+        useMaxTokens: false,
         foldSystemIntoPrompt: true,
       }));
     }
@@ -485,7 +487,8 @@ export async function dispatchGeminiRequest(params: {
     modelName: string,
     useJsonMime: boolean,
     apiVersion?: 'v1' | 'v1beta',
-    foldSystemIntoPrompt: boolean = false
+    foldSystemIntoPrompt: boolean = false,
+    useMaxTokens: boolean = true
   ) => {
     const ai = createServerGeminiClient(effectiveKey, apiVersion);
     const sysText = typeof params.systemInstruction === 'string' ? params.systemInstruction.trim() : '';
@@ -493,6 +496,7 @@ export async function dispatchGeminiRequest(params: {
     const config: {
       systemInstruction?: string;
       responseMimeType?: string;
+      maxOutputTokens?: number;
       thinkingConfig?: { thinkingLevel: ThinkingLevel };
     } = {};
     if (!foldSystemIntoPrompt && sysText) {
@@ -500,6 +504,9 @@ export async function dispatchGeminiRequest(params: {
     }
     if (useJsonMime) {
       config.responseMimeType = 'application/json';
+    }
+    if (useMaxTokens) {
+      config.maxOutputTokens = 8192;
     }
     if (supportsThinkingLevel(modelName)) {
       config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
@@ -550,21 +557,21 @@ export async function dispatchGeminiRequest(params: {
     const firstInfo = extractUpstreamErrorInfo(firstErr);
     if (firstInfo.status === 400) {
       try {
-        response = await callSdk(targetModel, false, primaryVersion, false);
+        response = await callSdk(targetModel, false, primaryVersion, false, false);
       } catch (secondErr: unknown) {
         const secondInfo = extractUpstreamErrorInfo(secondErr);
         if (secondInfo.status === 400 && params.systemInstruction?.trim()) {
           try {
-            response = await callSdk(targetModel, false, primaryVersion, true);
+            response = await callSdk(targetModel, false, primaryVersion, true, false);
           } catch (foldedErr: unknown) {
             if (primaryVersion !== 'v1beta') {
-              response = await callSdk(targetModel, false, 'v1beta', true);
+              response = await callSdk(targetModel, false, 'v1beta', true, false);
             } else {
               throw foldedErr;
             }
           }
         } else if (primaryVersion !== 'v1beta') {
-          response = await callSdk(targetModel, true, 'v1beta', false);
+          response = await callSdk(targetModel, true, 'v1beta', false, false);
         } else {
           throw secondErr;
         }

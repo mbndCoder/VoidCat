@@ -121,7 +121,7 @@ export const FixedHud: React.FC = () => {
           </div>
         )}
 
-        {lastAiErrorMessage ? (
+        {lastAiErrorMessage && currentStation !== 'dumb_mode' ? (
           (() => {
             const target = resolveErrorSettingsTarget(lastAiErrorKind);
             return (
@@ -211,10 +211,11 @@ export const FixedHud: React.FC = () => {
         <button
           type="button"
           data-testid="hud-shutdown-btn"
+          disabled={isAiBusy}
           onClick={() => void initiateShutdown()}
           aria-label={translate(lang, 'hud.shutdown')}
           title={translate(lang, 'hud.shutdown')}
-          className={`pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-transparent hover:border-[var(--vc-border)] hover:bg-[var(--vc-surface)] active:scale-[0.97] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-all duration-150 shrink-0 ${
+          className={`pointer-events-auto min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-transparent hover:border-[var(--vc-border)] hover:bg-[var(--vc-surface)] active:scale-[0.97] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-all duration-150 shrink-0 disabled:opacity-30 ${
             stealthDim ? 'opacity-15 hover:opacity-100' : 'opacity-75 hover:opacity-100'
           }`}
         >
