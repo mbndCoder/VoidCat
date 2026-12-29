@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "هنوز کار یا تمرکز تأییدشده‌ای ثبت نشده؛ بستن الان ستاره‌ای نمی‌زند.",
   "returnGate.autoCutoffNote": "پایان خودکار روز: ساعت {{time}} (در تنظیمات قابل تغییر است)",
   "returnGate.awayDurationDays": "{{days}} روز و {{hours}} ساعت از آخرین فعالیت گذشته است. از همین‌جا ادامه می‌دهی یا این روز را می‌بندی؟",
-  "returnGate.starUnverifiedOnly": "فقط تیک‌های سریع و تأییدنشده ثبت شده (بدون تایمر یا خروجی تأییدشده)؛ بستن الان ستاره‌ای نمی‌زند."
+  "returnGate.starUnverifiedOnly": "فقط تیک‌های سریع و تأییدنشده ثبت شده (بدون تایمر یا خروجی تأییدشده)؛ بستن الان ستاره‌ای نمی‌زند.",
+  "bootDump.sortedActiveCard": "{{count}} کار ثبت و اولویت‌بندی شد. شروع از: {{title}}",
+  "bootDump.keptActiveCard": "{{count}} کار جدید به صف اضافه شد. کارت فعال فعلی: {{title}}",
+  "nextTask.sortedActiveCard": "گام اولویت‌دار بعدی: {{title}}"
 }

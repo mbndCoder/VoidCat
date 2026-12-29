@@ -3,7 +3,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
+
+const NATIVE_MIC_CHUNK_SAMPLES: usize = 1280; // 80ms @ 16 kHz = 2,560 bytes raw Int16 LE PCM
 
 struct NativeMicState {
     stop_flag: Mutex<Option<Arc<AtomicBool>>>,
@@ -20,8 +23,9 @@ impl Default for NativeMicState {
 struct LinearResampler {
     ratio: f64,
     pos: f64,
-    prev: f32,
-    out: Vec<f32>,
+    prev_raw: f32,
+    prev_filt: f32,
+    out: Vec<u8>,
 }
 
 impl LinearResampler {
@@ -29,35 +33,53 @@ impl LinearResampler {
         Self {
             ratio: (src_rate as f64) / (dst_rate.max(1) as f64),
             pos: 0.0,
-            prev: 0.0,
-            out: Vec::with_capacity(1024),
+            prev_raw: 0.0,
+            prev_filt: 0.0,
+            out: Vec::with_capacity(NATIVE_MIC_CHUNK_SAMPLES * 2),
         }
     }
 
-    fn push_mono(&mut self, samples: &[f32], emit: &mut impl FnMut(Vec<f32>)) {
+    fn push_mono(&mut self, samples: &[f32], filt: &mut Vec<f32>, emit: &mut impl FnMut(Vec<u8>)) {
         if samples.is_empty() {
             return;
         }
-        let n = samples.len() as f64;
-        while self.pos < n {
+        let n = samples.len();
+        // Match the web AudioWorklet 3-tap anti-aliasing box filter when downsampling >= 2x
+        filt.clear();
+        if self.ratio >= 2.0 {
+            filt.reserve(n);
+            for j in 0..n {
+                let a = if j > 0 { samples[j - 1] } else { self.prev_raw };
+                let b = samples[j];
+                let d = if j + 1 < n { samples[j + 1] } else { b };
+                filt.push((a + b + d) / 3.0);
+            }
+        } else {
+            filt.extend_from_slice(samples);
+        }
+        let nf = n as f64;
+        while self.pos < nf {
             let idx = self.pos.floor() as isize;
             let frac = (self.pos - idx as f64) as f32;
             let a = if idx <= 0 {
-                self.prev
+                self.prev_filt
             } else {
-                samples[(idx - 1) as usize]
+                filt[(idx - 1) as usize]
             };
-            let b = samples[(idx.max(0) as usize).min(samples.len() - 1)];
-            self.out.push(a + (b - a) * frac);
-            if self.out.len() >= 640 {
-                let mut chunk = Vec::with_capacity(640);
+            let b = filt[(idx.max(0) as usize).min(n - 1)];
+            let val = (a + (b - a) * frac).clamp(-1.0, 1.0);
+            let s16 = (val * 32767.0).round() as i16;
+            self.out.extend_from_slice(&s16.to_le_bytes());
+            if self.out.len() >= NATIVE_MIC_CHUNK_SAMPLES * 2 {
+                let mut chunk = Vec::with_capacity(NATIVE_MIC_CHUNK_SAMPLES * 2);
                 std::mem::swap(&mut chunk, &mut self.out);
                 emit(chunk);
             }
             self.pos += self.ratio;
         }
-        self.pos -= n;
-        self.prev = *samples.last().unwrap_or(&0.0);
+        self.pos -= nf;
+        self.prev_raw = samples[n - 1];
+        self.prev_filt = filt[n - 1];
     }
 }
 
@@ -96,9 +118,14 @@ fn stop_native_mic(mic_state: State<'_, NativeMicState>) -> Result<(), String> {
 
 /// Captures microphone audio natively via cpal (ALSA/PipeWire on Linux, WASAPI on Windows,
 /// CoreAudio on macOS), completely bypassing broken AppImage GStreamer bundles and WebView quirks.
-/// Streams resampled 16 kHz mono Float32 chunks on the `voidcat-native-mic-pcm` event.
+/// Streams anti-aliased 16 kHz mono Int16 LE PCM chunks over a raw binary Tauri Channel
+/// (eliminating 25 Hz JSON float serialization overhead on WebKitGTK).
 #[tauri::command]
-fn start_native_mic(app: AppHandle, mic_state: State<'_, NativeMicState>) -> Result<(), String> {
+fn start_native_mic(
+    app: AppHandle,
+    mic_state: State<'_, NativeMicState>,
+    on_audio: Channel<InvokeResponseBody>,
+) -> Result<(), String> {
     // Stop any previous capture thread cleanly first
     if let Ok(mut guard) = mic_state.stop_flag.lock() {
         if let Some(prev) = guard.take() {
@@ -132,7 +159,6 @@ fn start_native_mic(app: AppHandle, mic_state: State<'_, NativeMicState>) -> Res
         let sample_format = config.sample_format();
         let stream_config: cpal::StreamConfig = config.into();
 
-        let resampler = Arc::new(Mutex::new(LinearResampler::new(sample_rate, 16_000)));
         let err_app = app.clone();
         let err_flag = Arc::clone(&stop_worker);
         let err_fn = move |err: cpal::StreamError| {
@@ -141,13 +167,14 @@ fn start_native_mic(app: AppHandle, mic_state: State<'_, NativeMicState>) -> Res
             }
         };
 
-        let emit_app = app.clone();
         let run_flag = Arc::clone(&stop_worker);
 
         let stream_result = match sample_format {
             cpal::SampleFormat::F32 => {
-                let rs = Arc::clone(&resampler);
+                let mut resampler = LinearResampler::new(sample_rate, 16_000);
                 let mut mono = Vec::with_capacity(1024);
+                let mut filt = Vec::with_capacity(1024);
+                let audio_ch = on_audio.clone();
                 device.build_input_stream(
                     &stream_config,
                     move |data: &[f32], _| {
@@ -155,19 +182,19 @@ fn start_native_mic(app: AppHandle, mic_state: State<'_, NativeMicState>) -> Res
                             return;
                         }
                         push_interleaved_to_mono(data, channels, |s| s, &mut mono);
-                        if let Ok(mut r) = rs.lock() {
-                            r.push_mono(&mono, &mut |chunk| {
-                                let _ = emit_app.emit("voidcat-native-mic-pcm", chunk);
-                            });
-                        }
+                        resampler.push_mono(&mono, &mut filt, &mut |chunk| {
+                            let _ = audio_ch.send(InvokeResponseBody::Raw(chunk));
+                        });
                     },
                     err_fn,
                     None,
                 )
             }
             cpal::SampleFormat::I16 => {
-                let rs = Arc::clone(&resampler);
+                let mut resampler = LinearResampler::new(sample_rate, 16_000);
                 let mut mono = Vec::with_capacity(1024);
+                let mut filt = Vec::with_capacity(1024);
+                let audio_ch = on_audio.clone();
                 device.build_input_stream(
                     &stream_config,
                     move |data: &[i16], _| {
@@ -177,22 +204,22 @@ fn start_native_mic(app: AppHandle, mic_state: State<'_, NativeMicState>) -> Res
                         push_interleaved_to_mono(
                             data,
                             channels,
-                            |s| (s as f32) / (i16::MAX as f32),
+                            |s| (s as f32) / 32768.0,
                             &mut mono,
                         );
-                        if let Ok(mut r) = rs.lock() {
-                            r.push_mono(&mono, &mut |chunk| {
-                                let _ = emit_app.emit("voidcat-native-mic-pcm", chunk);
-                            });
-                        }
+                        resampler.push_mono(&mono, &mut filt, &mut |chunk| {
+                            let _ = audio_ch.send(InvokeResponseBody::Raw(chunk));
+                        });
                     },
                     err_fn,
                     None,
                 )
             }
             cpal::SampleFormat::U16 => {
-                let rs = Arc::clone(&resampler);
+                let mut resampler = LinearResampler::new(sample_rate, 16_000);
                 let mut mono = Vec::with_capacity(1024);
+                let mut filt = Vec::with_capacity(1024);
+                let audio_ch = on_audio.clone();
                 device.build_input_stream(
                     &stream_config,
                     move |data: &[u16], _| {
@@ -205,11 +232,9 @@ fn start_native_mic(app: AppHandle, mic_state: State<'_, NativeMicState>) -> Res
                             |s| ((s as f32) - 32768.0) / 32768.0,
                             &mut mono,
                         );
-                        if let Ok(mut r) = rs.lock() {
-                            r.push_mono(&mono, &mut |chunk| {
-                                let _ = emit_app.emit("voidcat-native-mic-pcm", chunk);
-                            });
-                        }
+                        resampler.push_mono(&mono, &mut filt, &mut |chunk| {
+                            let _ = audio_ch.send(InvokeResponseBody::Raw(chunk));
+                        });
                     },
                     err_fn,
                     None,

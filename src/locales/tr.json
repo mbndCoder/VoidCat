@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "Henüz doğrulanmış iş yok; şimdi kapatmak yıldız eklemez.",
   "returnGate.autoCutoffNote": "Otomatik gün geçişi: {{time}}",
   "returnGate.awayDurationDays": "{{days}} gün {{hours}} saat uzaktaydın. Kaldığın yerden devam et veya bu günü kapat?",
-  "returnGate.starUnverifiedOnly": "Yalnızca zamanlayıcısız hızlı onaylar var; şimdi kapatmak yıldız kaydetmez."
+  "returnGate.starUnverifiedOnly": "Yalnızca zamanlayıcısız hızlı onaylar var; şimdi kapatmak yıldız kaydetmez.",
+  "bootDump.sortedActiveCard": "{{count}} görev kaydedildi ve önceliklendirildi. Başlangıç: {{title}}",
+  "bootDump.keptActiveCard": "Sıraya {{count}} yeni görev eklendi. Aktif kart: {{title}}",
+  "nextTask.sortedActiveCard": "Sonraki öncelikli adım: {{title}}"
 }

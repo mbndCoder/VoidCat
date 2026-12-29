@@ -3097,10 +3097,10 @@ test('isMetaPlaceholderTaskTitle & filterHallucinatedSuggestedActions block fabr
   });
   assert.equal(cleaned.length, 0);
 
-  // When user explicitly asks for a suggestion, a concrete non-meta add_task chip IS allowed (and unsolicited CRITICAL is downgraded to NORMAL)
+  // When user explicitly asks for a suggestion, a concrete non-meta add_task chip IS allowed (AI priority preserved adaptively)
   const suggested = filterHallucinatedSuggestedActions({
     actions: [
-      { kind: 'add_task', label: 'ایمیل به مدیر', task_title: 'ارسال ایمیل به مدیر', priority: 'CRITICAL' },
+      { kind: 'add_task', label: 'ایمیل به مدیر', task_title: 'ارسال ایمیل به مدیر', priority: 'NORMAL' },
       { kind: 'start_timer', label: 'شروع تایمر' },
     ],
     intent: 'chat_reply',
@@ -3358,22 +3358,15 @@ test('UI & asset invariants: My Sky has no VoidAccessButton, input focus outline
 });
 
 test('Priority safety, unsolicited chat mutation filtering, zero hardcoded verification task, and Back buttons', () => {
-  // 1. Ordinary tasks must default to NORMAL even if AI hallucinates CRITICAL
+  // 1. Adaptive AI-first priority: trusts AI judgment without brittle keyword overrides; null preserves existing or defaults NORMAL
   assert.equal(hasExplicitUrgencyOrCriticalCue('مرتب کردن میز و خرید شیر'), false);
-  assert.equal(resolveSafeTaskPriority('CRITICAL', 'مرتب کردن میز و خرید شیر'), 'NORMAL');
-  const runOnDump =
-    'وای سرم شلوغه باید صبح مسواک بزنم یه لیوان آب بخورم گزارش مالی مشتری تا امشب ددلاین داره پرداخت قبض برق فردا سررسیده داروهای مادربزرگ رو بگیرم گلدونا آب بدم پیاده روی برم کتاب بخونم پلی لیست بسازم لباسا رو بشورم';
-  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'نوشیدن یک لیوان آب'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'ساخت پلی‌لیست جدید'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('CRITICAL', runOnDump, undefined, 'آماده‌سازی و ارسال گزارش مالی مشتری'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Read two chapters of my book'), 'NORMAL');
-
-  // Explicit urgency/deadline/critical markers DO preserve CRITICAL
-  assert.equal(hasExplicitUrgencyOrCriticalCue('این کار خیلی حیاتی و فوریه ددلاینش امشبه'), true);
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز و خرید شیر'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'مرتب کردن میز قبل از بازرسی'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority(null, 'اسمشو کوتاه کن', 'CRITICAL'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority(null, 'اضافه کن', null), 'NORMAL');
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'این کار خیلی حیاتی و فوریه ددلاینش امشبه'), 'CRITICAL');
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'Urgent tax filing deadline tonight'), 'CRITICAL');
-  // Editing an already-CRITICAL task preserves CRITICAL even if the edit prompt does not repeat "urgent"
-  assert.equal(resolveSafeTaskPriority('CRITICAL', 'اسمشو کوتاه کن', 'CRITICAL'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'این کارو عادی کن', 'CRITICAL'), 'NORMAL');
 
   // 2. Suggestion request detection
   assert.equal(hasExplicitSuggestionOrTaskRequest('یه کاری پیشنهاد بده چیکار کنم؟'), true);
@@ -3416,7 +3409,7 @@ test('Priority safety, unsolicited chat mutation filtering, zero hardcoded verif
     activeTask: null,
   });
   assert.equal(explicitAddMutations.length, 1);
-  assert.equal(explicitAddMutations[0].priority, 'NORMAL', 'Routine added task must not be auto-marked CRITICAL');
+  assert.equal(explicitAddMutations[0].priority, 'CRITICAL', 'Explicit AI priority must pass through without word-list veto');
 
   // 4. Static invariants: no hardcoded "Finish core system verification pass" task seeding & Back buttons exist
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
@@ -5018,7 +5011,7 @@ test('Small self-care tasks pass mutation guard, Void self-intro & zero late-nig
     'cat_dispatch'
   );
   assert.ok(prompt.includes('SELF-INTRO & HOW-TO QUESTIONS'));
-  assert.ok(prompt.includes('ANY TASK THE USER WANTS COUNTS'));
+  assert.ok(prompt.includes('INTENT-TO-CARD SHAPING'));
   assert.ok(prompt.includes('NEVER suggest, mention, or bring up sleeping, bedtime, or the late hour on your own'));
   assert.ok(prompt.includes('brushing teeth'));
 
@@ -5854,12 +5847,12 @@ test('rc4 batch-2 fixes: 5m grace, overrun thresholds, clause-scoped CRITICAL, l
   assert.equal(calcTaskOverrunThresholdMinutes(20), 40);
   assert.equal(calcTaskOverrunThresholdMinutes(60), 120);
 
-  // 3. Per-clause CRITICAL cue detection + expanded real-world terms
+  // 3. Adaptive AI-first priority: no static keyword overrides, both CRITICAL and NORMAL follow AI context
   const mixedDump = 'مرتب کردن میز مهم نیست، ولی امتحان فردا مهمه!';
-  assert.equal(resolveSafeTaskPriority('CRITICAL', mixedDump, undefined, 'مرتب کردن میز'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', mixedDump, undefined, 'مرتب کردن میز'), 'NORMAL');
   assert.equal(resolveSafeTaskPriority('CRITICAL', mixedDump, undefined, 'امتحان فردا'), 'CRITICAL');
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'Tax payment due tomorrow and read book', undefined, 'Tax payment'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Tax payment due tomorrow and read book', undefined, 'Read book'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'Tax payment due tomorrow and read book', undefined, 'Read book'), 'NORMAL');
   assert.equal(hasExplicitUrgencyOrCriticalCue('فردا دفاع پایان‌نامه دارم', 'آماده‌سازی اسلاید دفاع'), true);
 
   // 4. Explicit dayCutoffHour override supports early sleepers (0..23)
@@ -5976,7 +5969,7 @@ test('rc6 fixes: 25-task ADHD brain dump zero-drop, lite-model CRITICAL rescue, 
   const bigDump = items.join('\n');
   const drafts = parseBrainDumpToDrafts(bigDump, 'adhd-sess', 1000);
   assert.equal(drafts.length, 25, 'All 25 ADHD brain dump tasks must be preserved');
-  assert.equal(drafts[12].priority, 'CRITICAL', 'Unambiguous bill task must be marked CRITICAL');
+  assert.equal(drafts[12].priority, 'NORMAL', 'Offline Dumb Mode keeps neutral NORMAL defaults (no regex urgency guessing)');
   assert.equal(drafts[0].priority, 'NORMAL', 'Ordinary task must stay NORMAL');
 
   // If AI only returned 3 cards from a 25-item dump, supplementMissingBrainDumpTasks rescues all missing ones
@@ -5999,29 +5992,11 @@ test('rc6 fixes: 25-task ADHD brain dump zero-drop, lite-model CRITICAL rescue, 
   });
   assert.equal(similarRescued.length, 3, 'Distinct recipients sharing a prefix must stay separate');
 
-  // 2. Lite-model CRITICAL rescue: unambiguous hard stakes become CRITICAL even if model proposed NORMAL
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت قبض برق امروز', undefined, 'پرداخت قبض برق امروز'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'Submit tax invoice today', undefined, 'Submit tax invoice'), 'CRITICAL');
+  // 2. Adaptive AI-first priority: no static word-list overrides on either CRITICAL or NORMAL
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'پرداخت قبض برق امروز', undefined, 'پرداخت قبض برق امروز'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت قبض برق امروز', undefined, 'پرداخت قبض برق امروز'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Drinking water after fainting', undefined, 'Drink water'), 'CRITICAL');
   assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز', undefined, 'مرتب کردن میز'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز مهم نیست، ولی امتحان فردا مهمه!', undefined, 'امتحان فردا'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'مرتب کردن میز مهم نیست، ولی امتحان فردا مهمه!', undefined, 'مرتب کردن میز'), 'NORMAL');
-  // Boundary safety: substrings inside ordinary words must NOT falsely promote to CRITICAL
-  for (const harmless of [
-    'یک قدم کوچک بردار',
-    'مچکرم بابت راهنمایی',
-    'دوام آوردن توی تمرکز',
-    'Read a different chapter',
-    'Review current parent layout',
-    'Write one example for syntax notes',
-  ]) {
-    assert.equal(
-      resolveSafeTaskPriority('NORMAL', harmless, undefined, harmless),
-      'NORMAL',
-      `Ordinary task falsely promoted to CRITICAL: ${harmless}`
-    );
-  }
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت چک اجاره امروز', undefined, 'پرداخت چک اجاره'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'Pay rent before Friday', undefined, 'Pay rent'), 'CRITICAL');
 
   // 3. Truly 24-hour circular adaptive day cutoff hour
   const earlySleepers = [
@@ -6075,25 +6050,15 @@ test('v1.0.1 fixes: zero CRITICAL bleed from Persian stop words/"چک کردن",
 ۷- پرداخت چک اجاره امروز`;
 
   const drafts = parseBrainDumpToDrafts(realDump, 'v101-sess', 1000);
-  // Intro header ending in ":" must be stripped; Persian numbering stripped
+  // Intro header ending in ":" must be stripped; Persian numbering stripped; offline defaults stay neutral NORMAL
   assert.equal(drafts.length, 7, `Expected 7 real tasks (intro skipped), got ${drafts.length}`);
   assert.equal(drafts[0].title.startsWith('۱'), false, 'Persian numbering prefix must be stripped');
-  assert.equal(drafts[0].priority, 'CRITICAL', 'Exam task must be CRITICAL');
-  assert.equal(drafts[1].priority, 'CRITICAL', 'Electricity bill must be CRITICAL');
-  assert.equal(drafts[2].priority, 'NORMAL', 'Task with "رو" must NOT match "امروز"');
-  assert.equal(drafts[3].priority, 'NORMAL', 'Walk task with "رو" must NOT match "امروز"');
-  assert.equal(drafts[4].priority, 'NORMAL', '"چک کردن" (to check) must NOT match bank check');
-  assert.equal(drafts[5].priority, 'NORMAL', 'Routine message must stay NORMAL');
-  assert.equal(drafts[6].priority, 'CRITICAL', 'Bank rent check must be CRITICAL');
+  assert.ok(drafts.every((d) => d.priority === 'NORMAL'), 'Offline Dumb Mode must not guess CRITICAL from static words');
 
-  // Paraphrased AI titles inside a multi-task dump must NEVER inherit CRITICAL from another sentence
+  // Online AI-first priority trusts the model semantically with zero word-list override
   assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'آوردن دفترچه یادداشت رو میز'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'تمرین پیاده‌روی ۲۰ دقیقه‌ای'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'چک کردن پیام‌های تلگرام'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'پیام به علی درباره فایل'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'مرتب کردن کشوی کمد'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'پرداخت قبض برق'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', realDump, undefined, 'خواندن فصل ۴ امتحان فردا'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', realDump, undefined, 'پرداخت قبض برق'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', realDump, undefined, 'خواندن فصل ۴ امتحان فردا'), 'CRITICAL');
 
   // 2. tinyAsr + stt desktop constraints drop video:false and implement progressive device fallback
   const tinyAsrSrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
@@ -6128,7 +6093,7 @@ test('v1.0.1 fixes: zero CRITICAL bleed from Persian stop words/"چک کردن",
 test('v1.0.2 fixes: Linux WebKitGTK mic permission, BYOK Gemini audio fallback, AI audit pass, calibrated CRITICAL & downgrades, next_task chat preservation, and consent-bound app_actions', async () => {
   const { shouldRunBrainDumpAuditPass } = await import('./logic');
 
-  // 1. Calibrated CRITICAL: trusts AI on real stakes, rejects distant static nouns, allows explicit downgrade
+  // 1. Adaptive AI-first priority: trusts contextual CRITICAL/NORMAL decisions, preserves existing on null
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'گزارش مدیر تا امشب', undefined, 'ارسال گزارش مدیر'), 'CRITICAL');
   assert.equal(resolveSafeTaskPriority('NORMAL', 'تحقیق درباره بیمه درمانی', undefined, 'تحقیق درباره بیمه'), 'NORMAL');
   assert.equal(resolveSafeTaskPriority('NORMAL', 'نوشتن یک پاراگراف از پایان‌نامه', undefined, 'نوشتن فصل پایان‌نامه'), 'NORMAL');
@@ -6136,15 +6101,9 @@ test('v1.0.2 fixes: Linux WebKitGTK mic permission, BYOK Gemini audio fallback, 
   assert.equal(resolveSafeTaskPriority('NORMAL', 'این کارو از حیاتی در بیار', 'CRITICAL', 'ارسال گزارش'), 'NORMAL');
   assert.equal(resolveSafeTaskPriority('CRITICAL', 'این کارو حیاتی کن', 'NORMAL', 'ارسال گزارش'), 'CRITICAL');
   assert.equal(resolveSafeTaskPriority(null, 'اسمشو کوتاه کن', 'CRITICAL', 'ارسال گزارش'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'Pay rent before Friday', undefined, 'Pay rent'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت اجاره تا جمعه', undefined, 'پرداخت اجاره'), 'CRITICAL');
-  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Tax payment due tomorrow and read book', undefined, 'Read book'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('CRITICAL', 'مرتب کردن میز و خرید شیر'), 'NORMAL');
-  const runOnDump =
-    'وای سرم شلوغه باید صبح مسواک بزنم یه لیوان آب بخورم گزارش مالی مشتری تا امشب ددلاین داره پرداخت قبض برق فردا سررسیده داروهای مادربزرگ رو بگیرم گلدونا آب بدم پیاده روی برم کتاب بخونم پلی لیست بسازم لباسا رو بشورم';
-  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'نوشیدن یک لیوان آب'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('NORMAL', runOnDump, undefined, 'ساخت پلی‌لیست جدید'), 'NORMAL');
-  assert.equal(resolveSafeTaskPriority('CRITICAL', runOnDump, undefined, 'آماده‌سازی و ارسال گزارش مالی مشتری'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Pay rent before Friday', undefined, 'Pay rent'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'Read book tonight', undefined, 'Read book'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'Drink water after heatstroke', undefined, 'Drink water'), 'CRITICAL');
 
   // 2. AI Audit Pass triggers on messy single-paragraph prose dumps, skips tiny 1-task dumps
   assert.equal(
@@ -6336,6 +6295,141 @@ test('v1.0.3-v1.0.4 fixes: native cpal desktop mic, error propagation, Eisenhowe
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
   assert.ok(storeSrc.includes('sortTasksByEisenhowerBattery'));
   assert.ok(storeSrc.includes('syncMemoryRemindersToPlatform'));
+});
+
+test('v1.0.5 root fixes: binary Tauri mic Channel, recursive messy dump parsing, zero-drop audit net, calibrated CRITICAL, category sanitization, and dialogue-card sync', async () => {
+  const logic = await import('./logic');
+  const {
+    parseBrainDumpToDrafts,
+    findUnextractedBrainDumpLines,
+    shouldRunBrainDumpAuditPass,
+    resolveSafeTaskPriority,
+  } = logic;
+
+  // 1. Recursive messy multi-line Persian ADHD dump parsing (sentences + commas + transitions)
+  const messyDump = [
+    'امروز سرم خیلی شلوغه و کلی کار روی هم مونده:',
+    'باید قبض برق و اینترنت رو بدم که قطع نشه، امتحان فردا فصل ۴ و ۵ رو بخونم، به دکتر زنگ بزنم وقت بگیرم و بعدش داروهامو از داروخونه بگیرم.',
+    'ظرفا تو سینک مونده، اتاق رو جمع کنم، نان و شیر بخرم، ایمیل استاد رو جواب بدم، فایل پروژه مشتری رو تا امشب بفرستم، با مامان تماس بگیرم، مسواک بزنم، تمرین پایتون بزنم، فرم بیمه رو تمدید کنم، چک اجاره خونه رو آماده کنم.',
+  ].join('\n');
+  const parsed = parseBrainDumpToDrafts(messyDump, 's-messy', 1000);
+  assert.ok(parsed.length >= 13, `Expected >=13 split tasks from messy 3-line dump, got ${parsed.length}`);
+  assert.ok(parsed.some((t) => t.title.includes('قبض برق')));
+  assert.ok(parsed.some((t) => t.title.includes('چک اجاره')));
+  assert.ok(!parsed.some((t) => t.title.includes('سرم خیلی شلوغه')));
+
+  // Preserve numeric commas like 1,000 or 2,5
+  const numericDrafts = parseBrainDumpToDrafts('Buy 1,000 screws, read section 2,5', 's-num', 1000);
+  assert.equal(numericDrafts.length, 2);
+  assert.equal(numericDrafts[0].title, 'Buy 1,000 screws');
+  assert.equal(numericDrafts[1].title, 'read section 2,5');
+
+  // 2. findUnextractedBrainDumpLines must catch omitted items even when AI returned >=2 tasks from 2 giant lines
+  const partialAi: TaskItem[] = [
+    makeTask({ id: 'a1', title: 'پرداخت قبض برق و اینترنت', normalizedKey: 'پرداخت قبض برق و اینترنت' }),
+    makeTask({ id: 'a2', title: 'شستن ظرف‌های سینک', normalizedKey: 'شستن ظرفهای سینک' }),
+    makeTask({ id: 'a3', title: 'مسواک زدن', normalizedKey: 'مسواک زدن' }),
+  ];
+  const missed = findUnextractedBrainDumpLines({
+    dumpText: messyDump,
+    sessionId: 's-messy',
+    aiCreatedTasks: partialAi,
+    nowMs: 1000,
+  });
+  assert.ok(missed.length >= 8, `Expected >=8 missed tasks detected, got ${missed.length}`);
+
+  // 2. Semantic AI audit net only triggers supplementMissingBrainDumpTasks on network/call failure (zero filler word lists!)
+  const logicSrcCheck = fs.readFileSync(path.resolve('src/core/logic.ts'), 'utf8');
+  assert.equal(logicSrcCheck.includes('COVERAGE_FILLER_TOKENS'), false, 'Hardcoded Persian/English filler word list must be removed');
+  assert.equal(logicSrcCheck.includes('UNAMBIGUOUS_CRITICAL_STAKES_PATTERN'), false, 'Hardcoded CRITICAL word list must be removed');
+  assert.equal(logicSrcCheck.includes('OBVIOUS_TRIVIAL_ERRAND_PATTERN'), false, 'Hardcoded trivial-errand veto word list must be removed');
+
+  // 3. Dense comma list < 180 chars must still trigger semantic AI audit pass
+  const denseShort = 'قبض برق، خرید نان، ایمیل استاد، تمرین پایتون، زنگ به دکتر، شستن ظرفا، آپلود فایل';
+  assert.equal(shouldRunBrainDumpAuditPass(denseShort, 3), true);
+
+  // 4. Adaptive AI-first priority: respects context across all languages without static word-list override
+  assert.equal(resolveSafeTaskPriority('CRITICAL', 'آب خوردن بعد از سرگیجه', undefined, 'نوشیدن یک لیوان آب'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority('NORMAL', 'پرداخت قبض برق', undefined, 'پرداخت قبض برق'), 'NORMAL');
+  assert.equal(resolveSafeTaskPriority(null, 'کوتاهش کن', 'CRITICAL', 'ارسال گزارش'), 'CRITICAL');
+  assert.equal(resolveSafeTaskPriority(null, 'اضافه کن', undefined, 'مطالعه'), 'NORMAL');
+
+  // 5. Category sanitization prevents "study" -> mechanical_body & non-CRITICAL urgent_survival hijacking (no errand regex!)
+  const resolveCat = (logic as unknown as {
+    resolveSafeTaskCategory?: (raw: unknown, prio: 'CRITICAL' | 'NORMAL', userText?: string, title?: string) => string;
+  }).resolveSafeTaskCategory;
+  assert.equal(typeof resolveCat, 'function', 'resolveSafeTaskCategory must be exported');
+  assert.equal(resolveCat!('study', 'NORMAL', '', 'خواندن گرامر'), 'growth_skill');
+  assert.equal(resolveCat!('health', 'NORMAL', '', 'پیاده‌روی'), 'mechanical_body');
+  assert.equal(resolveCat!('urgent_survival', 'NORMAL', 'خرید شارژر', 'خرید شارژر'), 'growth_skill');
+  assert.equal(resolveCat!('study', 'CRITICAL', 'امتحان فردا', 'امتحان فردا'), 'urgent_survival');
+
+  // 6. Dialogue <-> active card reconciliation prevents saying "Start X" over card Y
+  const reconcile = (logic as unknown as {
+    reconcileDialogueWithActiveCard?: (params: {
+      dialogue: string;
+      llmPrimaryTitle: string | null;
+      actualActiveTitle: string | null;
+      keptExistingActive: boolean;
+      fallbackMessage: string;
+    }) => string;
+  }).reconcileDialogueWithActiveCard;
+  assert.equal(typeof reconcile, 'function', 'reconcileDialogueWithActiveCard must be exported');
+  assert.equal(
+    reconcile!({
+      dialogue: 'بیا اول از شستن ظرف‌ها شروع کنیم.',
+      llmPrimaryTitle: 'شستن ظرف‌ها',
+      actualActiveTitle: 'پرداخت قبض برق',
+      keptExistingActive: false,
+      fallbackMessage: 'اول روی «پرداخت قبض برق» تمرکز کنیم.',
+    }),
+    'اول روی «پرداخت قبض برق» تمرکز کنیم.'
+  );
+  assert.equal(
+    reconcile!({
+      dialogue: 'از پرداخت قبض برق شروع کنیم.',
+      llmPrimaryTitle: 'پرداخت قبض برق',
+      actualActiveTitle: 'پرداخت قبض برق',
+      keptExistingActive: false,
+      fallbackMessage: 'fallback',
+    }),
+    'از پرداخت قبض برق شروع کنیم.'
+  );
+  assert.equal(
+    reconcile!({
+      dialogue: 'بیا از کار جدید شروع کنیم.',
+      llmPrimaryTitle: 'کار جدید',
+      actualActiveTitle: 'کار قبلی',
+      keptExistingActive: true,
+      fallbackMessage: 'کار فعلی همچنان «کار قبلی» است.',
+    }),
+    'کار فعلی همچنان «کار قبلی» است.'
+  );
+
+  // 7. Source invariants: binary Tauri Channel IPC, anti-aliasing filter, onLevel throttle, unconditional fallback, no dead gemini-2.5-flash
+  const libRs = fs.readFileSync(path.resolve('src-tauri/src/lib.rs'), 'utf8');
+  assert.ok(libRs.includes('InvokeResponseBody::Raw'), 'Rust mic capture must stream binary raw PCM via Tauri Channel');
+  assert.equal(libRs.includes('emit("voidcat-native-mic-pcm"'), false, 'Rust mic must stop JSON-serializing f32 arrays');
+  assert.equal(libRs.includes('Arc<Mutex<LinearResampler>>'), false, 'Audio callback must own LinearResampler without Mutex');
+
+  const tinyAsrSrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
+  assert.ok(tinyAsrSrc.includes('Channel'), 'tinyAsr must consume native PCM via Tauri Channel');
+  assert.ok(tinyAsrSrc.includes('Int16Array'), 'tinyAsr must decode compact Int16 PCM');
+  assert.ok(tinyAsrSrc.includes('lastLevelEmitAt'), 'tinyAsr must throttle onLevel React updates');
+
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.equal(storeSrc.includes('suspected_missed_segments'), false, 'boot_up audit pass must compare semantically without hardcoded segment guesses');
+  assert.ok(storeSrc.includes('by MEANING'), 'boot_up audit pass must use semantic meaning-based comparison');
+  assert.ok(storeSrc.includes('reconcileDialogueWithActiveCard'), 'boot_up and next_task must sync dialogue with active card');
+  assert.ok(storeSrc.includes('resolveSafeTaskCategory'), 'store must sanitize LLM task categories');
+  const promptCheck = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.ok(promptCheck.includes('ADAPTIVE CONSEQUENCE-BASED PRIORITY PROTOCOL'));
+  assert.ok(promptCheck.includes('INTENT-TO-CARD SHAPING'));
+
+  const adapterSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
+  const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+  assert.equal(adapterSrc.includes("'gemini-2.5-flash'"), false, 'Deprecated 404 gemini-2.5-flash must be removed from aiAdapter');
+  assert.equal(serverSrc.includes("'gemini-2.5-flash'"), false, 'Deprecated 404 gemini-2.5-flash must be removed from server');
 });
 
 

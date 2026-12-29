@@ -256,7 +256,7 @@ export async function invokeGeminiClientDirectRest(
   const candidateModels = options?.singleModelOnly
     ? [requestedModel]
     : Array.from(
-        new Set([requestedModel, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'])
+        new Set([requestedModel, 'gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite'])
       );
 
   const sendAttempt = async (

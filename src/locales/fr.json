@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "Aucun travail vérifié pour l’instant : aucune étoile ajoutée.",
   "returnGate.autoCutoffNote": "Bascule auto du jour : {{time}}",
   "returnGate.awayDurationDays": "Absence de {{days}} j {{hours}} h. Reprendre la session ou clôturer cette journée ?",
-  "returnGate.starUnverifiedOnly": "Seules des validations rapides non vérifiées existent (sans minuteur): aucune étoile ne sera enregistrée."
+  "returnGate.starUnverifiedOnly": "Seules des validations rapides non vérifiées existent (sans minuteur): aucune étoile ne sera enregistrée.",
+  "bootDump.sortedActiveCard": "{{count}} tâches enregistrées et classées. On commence par : {{title}}",
+  "bootDump.keptActiveCard": "{{count}} nouvelles tâches ajoutées à la file. On reste sur la carte active : {{title}}",
+  "nextTask.sortedActiveCard": "Prochaine étape prioritaire : {{title}}"
 }

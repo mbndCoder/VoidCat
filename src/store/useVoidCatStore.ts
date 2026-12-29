@@ -56,6 +56,7 @@ import {
   pruneExpiredMemoryReminders,
   pruneOldDailyAutopsyLogs,
   pushUndoSnapshot,
+  reconcileDialogueWithActiveCard,
   reconcileMemoryAfterManualEdit,
   resolveChildCompletionAndProjectAdvance,
   resolveChildVoiding,
@@ -64,6 +65,7 @@ import {
   resolveExpiredRuntimeTransientState,
   resolveReturnGateDestination,
   resolveSafePomodoroBaselineMs,
+  resolveSafeTaskCategory,
   resolveSafeTaskPriority,
   resolveDumbModeRecoveryStation,
   resolveSuggestedActionRoute,
@@ -2560,6 +2562,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               battery_percent: battery,
             }),
             validate: (obj) => typeof obj.system_dialogue === 'string',
+            options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
           });
         } catch (err) {
           res = {
@@ -2649,6 +2652,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         if (parsed.primary_task && parsed.primary_task.title) {
           const cleanPrimary = stripInternalMemoryTags(stripEmojis(parsed.primary_task.title));
           if (!isMetaPlaceholderTaskTitle(cleanPrimary)) {
+            const safePrimaryPrio = resolveSafeTaskPriority(parsed.primary_task.priority, dumpText, undefined, cleanPrimary);
             createdTasks.push({
               id: createId(),
               sessionId: session.id,
@@ -2656,8 +2660,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
               chunkOrder: null,
               title: cleanPrimary,
               normalizedKey: normalizeTaskKey(cleanPrimary),
-              priority: resolveSafeTaskPriority(parsed.primary_task.priority, dumpText, undefined, cleanPrimary),
-              category: parsed.primary_task.category ?? 'growth_skill',
+              priority: safePrimaryPrio,
+              category: resolveSafeTaskCategory(parsed.primary_task.category, safePrimaryPrio, dumpText, cleanPrimary),
               status: 'active',
               estimatedMinutes: Math.max(1, Math.round(parsed.primary_task.estimated_minutes || 15)),
               actualDeepWorkMinutes: 0,
@@ -2680,6 +2684,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             const cleanItemTitle = stripInternalMemoryTags(stripEmojis(item.title));
             if (isMetaPlaceholderTaskTitle(cleanItemTitle)) return;
             const isFirst = createdTasks.length === 0;
+            const safeItemPrio = resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle);
             createdTasks.push({
               id: createId(),
               sessionId: session.id,
@@ -2687,8 +2692,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
               chunkOrder: null,
               title: cleanItemTitle,
               normalizedKey: normalizeTaskKey(cleanItemTitle),
-              priority: resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle),
-              category: item.category ?? 'growth_skill',
+              priority: safeItemPrio,
+              category: resolveSafeTaskCategory(item.category, safeItemPrio, dumpText, cleanItemTitle),
               status: isFirst ? 'active' : 'hidden_queue',
               estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
               actualDeepWorkMinutes: 0,
@@ -2737,6 +2742,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
         // AI audit passes against the ORIGINAL dumpText + already_extracted_titles so ZERO tasks are
         // dropped, merged, or pasted verbatim from raw user text. Only fall back to deterministic
         // splitting if a continuation call genuinely fails due to network/quota loss.
+        // For non-trivial/messy dumps in ANY language or dialect, run up to 2 semantic AI audit passes
+        // comparing meaning (not word lists) against the ORIGINAL dumpText + already_extracted_titles.
+        // Only fall back to deterministic splitting if an audit pass genuinely fails due to network/error,
+        // so AI-curated cards never get polluted by raw verbatim sentences or cross-dialect duplicates.
         let enrichedTasks = createdTasks;
         if (
           enrichedTasks.length > 0 &&
@@ -2757,7 +2766,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                   brain_dump_text: dumpText,
                   already_extracted_titles: enrichedTasks.map((t) => t.title),
                   audit_note:
-                    'Compare word-by-word against the original brain_dump_text. Return ONLY distinct real commitments that were missed, skipped, or merged — rewritten cleanly as separate concise actionable cards with accurate estimated_minutes, category, and calibrated priority (default NORMAL). If every real task is already covered, return primary_task: null and hidden_queue: [].',
+                    'Compare every clause and intent in brain_dump_text against already_extracted_titles by MEANING (not exact words, across any language/dialect/paraphrase). Return ONLY distinct real commitments that were genuinely omitted or merged, shaped as clean concrete actionable cards with realistic estimated_minutes, exact category (urgent_survival | growth_skill | mechanical_body), and consequence-based priority (CRITICAL iff delaying 24-48h risks concrete harm/penalty/failure/health danger; otherwise NORMAL). Do NOT repeat already-covered items under different words and do NOT invent bonus tasks. If all real commitments are covered, return primary_task: null and hidden_queue: [].',
                   reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
                   battery_percent: battery,
                 }),
@@ -2765,22 +2774,20 @@ export const useVoidCatStore = create<VoidCatStore>()(
                   typeof obj.system_dialogue === 'string' ||
                   Array.isArray(obj.hidden_queue) ||
                   obj.primary_task === null,
+                options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
               });
               if (!contRes.ok || !contRes.data) {
-                const missingDrafts = findUnextractedBrainDumpLines({
+                const rescuedOnErr = supplementMissingBrainDumpTasks({
                   dumpText,
                   sessionId: session.id,
                   aiCreatedTasks: enrichedTasks,
                   nowMs: now,
                 });
-                if (missingDrafts.length > 0) {
-                  enrichedTasks = supplementMissingBrainDumpTasks({
-                    dumpText,
-                    sessionId: session.id,
-                    aiCreatedTasks: enrichedTasks,
-                    nowMs: now,
-                  });
-                }
+                enrichedTasks = rescuedOnErr.map((t, idx) =>
+                  idx < enrichedTasks.length
+                    ? t
+                    : { ...t, priority: 'NORMAL', category: 'growth_skill' }
+                );
                 break;
               }
               const contParsed = contRes.data;
@@ -2806,6 +2813,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 }
                 existingNorms.add(norm);
                 existingTitles.push(cleanItemTitle);
+                const safeContPrio = resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle);
                 enrichedTasks = [
                   ...enrichedTasks,
                   {
@@ -2815,8 +2823,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
                     chunkOrder: null,
                     title: cleanItemTitle,
                     normalizedKey: norm,
-                    priority: resolveSafeTaskPriority(item.priority, dumpText, undefined, cleanItemTitle),
-                    category: item.category ?? 'growth_skill',
+                    priority: safeContPrio,
+                    category: resolveSafeTaskCategory(item.category, safeContPrio, dumpText, cleanItemTitle),
                     status: 'hidden_queue',
                     estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
                     actualDeepWorkMinutes: 0,
@@ -2835,12 +2843,17 @@ export const useVoidCatStore = create<VoidCatStore>()(
               });
               if (addedInPass === 0) break;
             } catch {
-              enrichedTasks = supplementMissingBrainDumpTasks({
+              const rescuedOnThrow = supplementMissingBrainDumpTasks({
                 dumpText,
                 sessionId: session.id,
                 aiCreatedTasks: enrichedTasks,
                 nowMs: now,
               });
+              enrichedTasks = rescuedOnThrow.map((t, idx) =>
+                idx < enrichedTasks.length
+                  ? t
+                  : { ...t, priority: 'NORMAL', category: 'growth_skill' }
+              );
               break;
             }
           }
@@ -2851,6 +2864,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
             t.sessionId === session.id &&
             (t.status === 'hidden_queue' || t.status === 'active')
         );
+        const keptExistingActive = existingSessionTasks.some((t) => t.status === 'active');
+        const llmPrimaryTitle = parsed.primary_task?.title
+          ? stripInternalMemoryTags(stripEmojis(parsed.primary_task.title))
+          : null;
         // Enforce hidden Eisenhower × Battery ordering on every brain dump so CRITICAL/high-impact
         // items always surface first even if the LLM returned them further down hidden_queue.
         const sortedNewTasks = sortTasksByEisenhowerBattery(enrichedTasks, battery).map((t) => ({
@@ -2884,11 +2901,24 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
         const otherTasks = get().tasks.filter((t) => t.sessionId !== session.id);
 
-        const bootDialogue = extractSafeAiDialogue(
+        const rawBootDialogue = extractSafeAiDialogue(
           parsed as unknown as Record<string, unknown>,
           ''
         );
         const bootActiveTask = finalTasks.find((t) => t.status === 'active') ?? null;
+        const bootDialogue = reconcileDialogueWithActiveCard({
+          dialogue: rawBootDialogue,
+          llmPrimaryTitle,
+          actualActiveTitle: bootActiveTask?.title ?? null,
+          keptExistingActive,
+          fallbackMessage: bootActiveTask
+            ? translate(
+                lang,
+                keptExistingActive ? 'bootDump.keptActiveCard' : 'bootDump.sortedActiveCard',
+                { count: enrichedTasks.length, title: bootActiveTask.title }
+              )
+            : rawBootDialogue,
+        });
 
         set({
           isAiBusy: false,
@@ -5099,6 +5129,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             };
           }
           await db.compactedMemory.put(updatedMem);
+          syncMemoryRemindersToPlatform(updatedMem.coreMemoryText, Date.now());
           set({ memory: updatedMem });
         }
 
@@ -7619,6 +7650,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             ) {
               blockedTitles.push(cleanTitle);
               sessionId = sessionId ?? createId();
+              const safeNextPrimaryPrio = resolveSafeTaskPriority(parsed.primary_task.priority, urgencyContextText, undefined, cleanTitle);
               created.push({
                 id: createId(),
                 sessionId,
@@ -7626,8 +7658,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 chunkOrder: null,
                 title: cleanTitle,
                 normalizedKey: normKey,
-                priority: resolveSafeTaskPriority(parsed.primary_task.priority, urgencyContextText, undefined, cleanTitle),
-                category: parsed.primary_task.category ?? 'growth_skill',
+                priority: safeNextPrimaryPrio,
+                category: resolveSafeTaskCategory(parsed.primary_task.category, safeNextPrimaryPrio, urgencyContextText, cleanTitle),
                 status: 'active',
                 estimatedMinutes: Math.max(1, Math.round(parsed.primary_task.estimated_minutes || 15)),
                 actualDeepWorkMinutes: 0,
@@ -7659,6 +7691,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               blockedTitles.push(cleanTitle);
               sessionId = sessionId ?? createId();
               const isFirst = created.length === 0;
+              const safeNextItemPrio = resolveSafeTaskPriority(item.priority, urgencyContextText, undefined, cleanTitle);
               created.push({
                 id: createId(),
                 sessionId,
@@ -7666,8 +7699,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 chunkOrder: null,
                 title: cleanTitle,
                 normalizedKey: normKey,
-                priority: resolveSafeTaskPriority(item.priority, urgencyContextText, undefined, cleanTitle),
-                category: item.category ?? 'growth_skill',
+                priority: safeNextItemPrio,
+                category: resolveSafeTaskCategory(item.category, safeNextItemPrio, urgencyContextText, cleanTitle),
                 status: isFirst ? 'active' : 'hidden_queue',
                 estimatedMinutes: Math.max(1, Math.round(item.estimated_minutes || 15)),
                 actualDeepWorkMinutes: 0,
@@ -7695,12 +7728,24 @@ export const useVoidCatStore = create<VoidCatStore>()(
           );
 
           if (created.length > 0 && canCreateTasks) {
+            const llmNextPrimaryTitle = parsed.primary_task?.title
+              ? stripInternalMemoryTags(stripEmojis(parsed.primary_task.title))
+              : null;
             const orderedCreated = sortTasksByEisenhowerBattery(created, battery).map((t, i) => ({
               ...t,
               status: (i === 0 ? 'active' : 'hidden_queue') as TaskItem['status'],
               shownOnScreenAt: i === 0 ? now : null,
             }));
             created.splice(0, created.length, ...orderedCreated);
+            const syncedNextDialogue = reconcileDialogueWithActiveCard({
+              dialogue: normalizedDialogue,
+              llmPrimaryTitle: llmNextPrimaryTitle,
+              actualActiveTitle: created[0]?.title ?? null,
+              keptExistingActive: false,
+              fallbackMessage: translate(lang, 'nextTask.sortedActiveCard', {
+                title: created[0]?.title ?? '',
+              }),
+            });
             if (!nextSession && sessionId) {
               const createdSession: DailySession = {
                 id: sessionId,
@@ -7731,7 +7776,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               currentSession: nextSession,
               tasks: [...get().tasks, ...created],
               pomodoroCycleBaselineMs: 0,
-              lastDialogue: normalizedDialogue,
+              lastDialogue: syncedNextDialogue,
               lastDialogueTaskId: created[0]?.id ?? null,
               recentNextTaskSuggestions: [
                 ...(get().recentNextTaskSuggestions ?? []),

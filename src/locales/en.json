@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "No verified work logged yet: closing now won’t record a star.",
   "returnGate.autoCutoffNote": "Auto day rollover: {{time}} (adjustable in Settings)",
   "returnGate.awayDurationDays": "You have been away for {{days}}d {{hours}}h. Continue where you left off, or close this day?",
-  "returnGate.starUnverifiedOnly": "Only rapid unverified completions were logged (no timer or verified output), so closing now will not record a star."
+  "returnGate.starUnverifiedOnly": "Only rapid unverified completions were logged (no timer or verified output), so closing now will not record a star.",
+  "bootDump.sortedActiveCard": "Saved {{count}} tasks and prioritized what matters most. Starting with: {{title}}",
+  "bootDump.keptActiveCard": "Added {{count}} new tasks to your queue. Staying on your active card: {{title}}",
+  "nextTask.sortedActiveCard": "Next highest-priority step: {{title}}"
 }

@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "Noch keine bestätigte Arbeit — Abschließen setzt noch keinen Stern.",
   "returnGate.autoCutoffNote": "Automatischer Tageswechsel: {{time}}",
   "returnGate.awayDurationDays": "Du warst {{days}} T. {{hours}} Std. weg. Dort weitermachen oder diesen Tag schließen?",
-  "returnGate.starUnverifiedOnly": "Es wurden nur schnelle, ungeprüfte Haken erfasst (ohne Timer). Beim Schließen wird kein Stern gesetzt."
+  "returnGate.starUnverifiedOnly": "Es wurden nur schnelle, ungeprüfte Haken erfasst (ohne Timer). Beim Schließen wird kein Stern gesetzt.",
+  "bootDump.sortedActiveCard": "{{count}} Aufgaben gespeichert und priorisiert. Start mit: {{title}}",
+  "bootDump.keptActiveCard": "{{count}} neue Aufgaben eingereiht. Aktive Karte bleibt: {{title}}",
+  "nextTask.sortedActiveCard": "Nächster priorisierter Schritt: {{title}}"
 }

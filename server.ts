@@ -407,8 +407,8 @@ async function invokeCustomGeminiProxy(params: {
   if (res.status === 404) {
     const fallbacks = [
       'gemini-flash-latest',
-      'gemini-2.5-flash',
       'gemini-flash-lite-latest',
+      'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
       'gemini-helium',
     ].filter((m) => m !== initialModel);
@@ -583,7 +583,7 @@ export async function dispatchGeminiRequest(params: {
       if (!resolvedAfter404) {
         const fallbackChain = (
           isCustomKey
-            ? ['gemini-flash-latest', 'gemini-2.5-flash']
+            ? ['gemini-flash-latest', 'gemini-3.5-flash-lite']
             : ['gemini-helium', 'gemini-3.5-flash-lite']
         ).filter((m) => m !== targetModel);
         let lastErr: unknown = firstErr;

@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "아직 확인된 작업이 없어 지금 닫아도 별이 생기지 않습니다.",
   "returnGate.autoCutoffNote": "자동 하루 전환: {{time}}",
   "returnGate.awayDurationDays": "{{days}}일 {{hours}}시간 자리를 비웠습니다. 이어서 진행할까요, 아니면 이 하루를 닫을까요?",
-  "returnGate.starUnverifiedOnly": "타이머 없는 빠른 완료 기록만 있어 지금 닫아도 별이 기록되지 않습니다."
+  "returnGate.starUnverifiedOnly": "타이머 없는 빠른 완료 기록만 있어 지금 닫아도 별이 기록되지 않습니다.",
+  "bootDump.sortedActiveCard": "{{count}}개 작업을 저장하고 우선순위로 정렬했습니다. 시작: {{title}}",
+  "bootDump.keptActiveCard": "대기열에 {{count}}개 작업을 추가했습니다. 현재 카드: {{title}}",
+  "nextTask.sortedActiveCard": "다음 우선 단계: {{title}}"
 }

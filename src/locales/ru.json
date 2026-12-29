@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "Подтверждённой работы пока нет — звезда не добавится.",
   "returnGate.autoCutoffNote": "Автозакрытие дня: {{time}}",
   "returnGate.awayDurationDays": "Вы отсутствовали {{days}} д {{hours}} ч. Продолжить сессию или закрыть этот день?",
-  "returnGate.starUnverifiedOnly": "Есть только быстрые неподтверждённые отметки (без таймера), поэтому звезда сейчас не запишется."
+  "returnGate.starUnverifiedOnly": "Есть только быстрые неподтверждённые отметки (без таймера), поэтому звезда сейчас не запишется.",
+  "bootDump.sortedActiveCard": "Сохранено задач: {{count}}, отсортировано по приоритету. Начинаем с: {{title}}",
+  "bootDump.keptActiveCard": "В очередь добавлено задач: {{count}}. Текущая карточка: {{title}}",
+  "nextTask.sortedActiveCard": "Следующий приоритетный шаг: {{title}}"
 }

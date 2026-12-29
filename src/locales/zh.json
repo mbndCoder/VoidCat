@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "尚无已验证的工作，现在结束不会记录星星。",
   "returnGate.autoCutoffNote": "自动换日时间：{{time}}",
   "returnGate.awayDurationDays": "你已离开 {{days}} 天 {{hours}} 小时。要继续上次进度，还是结束这一天？",
-  "returnGate.starUnverifiedOnly": "目前只有未开启计时器的快速勾选记录，现在结束不会点亮星星。"
+  "returnGate.starUnverifiedOnly": "目前只有未开启计时器的快速勾选记录，现在结束不会点亮星星。",
+  "bootDump.sortedActiveCard": "已保存并排序 {{count}} 项任务。先从：{{title}}",
+  "bootDump.keptActiveCard": "已将 {{count}} 项新任务加入队列。继续当前卡片：{{title}}",
+  "nextTask.sortedActiveCard": "下一步优先任务：{{title}}"
 }

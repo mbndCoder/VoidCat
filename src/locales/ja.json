@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "確認済みの作業がまだないため、今閉じても星は増えません。",
   "returnGate.autoCutoffNote": "自動日付切替：{{time}}",
   "returnGate.awayDurationDays": "{{days}}日{{hours}}時間離れていました。このまま続けますか、それともこの日を閉じますか？",
-  "returnGate.starUnverifiedOnly": "タイマー無しの素早い完了のみが記録されているため、今閉じても星は記録されません。"
+  "returnGate.starUnverifiedOnly": "タイマー無しの素早い完了のみが記録されているため、今閉じても星は記録されません。",
+  "bootDump.sortedActiveCard": "{{count}}件のタスクを保存して優先順にしました。最初は: {{title}}",
+  "bootDump.keptActiveCard": "{{count}}件をキューに追加しました。現在のカード: {{title}}",
+  "nextTask.sortedActiveCard": "次の優先ステップ: {{title}}"
 }

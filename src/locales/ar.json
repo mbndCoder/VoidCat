@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "لا يوجد عمل موثّق بعد؛ الإغلاق الآن لن يضيف نجمة.",
   "returnGate.autoCutoffNote": "الإغلاق التلقائي لليوم: {{time}} (قابل للتعديل من الإعدادات)",
   "returnGate.awayDurationDays": "مرّ {{days}} يوم و{{hours}} ساعة منذ آخر نشاط. هل تريد المتابعة أم إغلاق هذا اليوم؟",
-  "returnGate.starUnverifiedOnly": "سُجّلت إنجازات سريعة غير موثقة فقط (دون مؤقت أو عمل موثق)، لذا لن يُسجّل نجم عند الإغلاق الآن."
+  "returnGate.starUnverifiedOnly": "سُجّلت إنجازات سريعة غير موثقة فقط (دون مؤقت أو عمل موثق)، لذا لن يُسجّل نجم عند الإغلاق الآن.",
+  "bootDump.sortedActiveCard": "تم حفظ {{count}} مهام وترتيبها حسب الأولوية. نبدأ بـ: {{title}}",
+  "bootDump.keptActiveCard": "تمت إضافة {{count}} مهام جديدة إلى الصف. نبقى على مهمتك الحالية: {{title}}",
+  "nextTask.sortedActiveCard": "الخطوة التالية ذات الأولوية: {{title}}"
 }

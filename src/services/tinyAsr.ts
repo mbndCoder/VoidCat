@@ -55,8 +55,16 @@ function hasIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+interface TauriChannelLike<T = unknown> {
+  onmessage: (message: T) => void;
+  cleanupCallback?: () => void;
+}
+
 interface TauriGlobal {
-  core?: { invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T> };
+  core?: {
+    invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+    Channel?: new <T = unknown>(onmessage?: (message: T) => void) => TauriChannelLike<T>;
+  };
   event?: {
     listen?: <T = unknown>(
       event: string,
@@ -572,8 +580,10 @@ class TinyAsrRuntime implements SttProvider {
   private scriptNode: ScriptProcessorNode | null = null;
   private workletBlobUrl: string | null = null;
   private nativeMicActive = false;
+  private nativeMicChannel: TauriChannelLike<ArrayBuffer | Uint8Array | number[]> | null = null;
   private nativeUnlistenPcm: (() => void) | null = null;
   private nativeUnlistenErr: (() => void) | null = null;
+  private lastLevelEmitAt = 0;
   private visListenerAttached = false;
   private configuredModelFile: string | null = null;
 
@@ -809,7 +819,11 @@ class TinyAsrRuntime implements SttProvider {
     }
     const rms = Math.sqrt(sumSq / Math.max(1, chunk.length));
     this.gateState = computeVoiceLevelFromRms(rms, this.gateState);
-    this.activeOpts?.onLevel?.(this.gateState.level);
+    const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowPerf - this.lastLevelEmitAt >= 80) {
+      this.lastLevelEmitAt = nowPerf;
+      this.activeOpts?.onLevel?.(this.gateState.level);
+    }
 
     const copy = new Float32Array(chunk.length);
     copy.set(chunk);
@@ -843,14 +857,32 @@ class TinyAsrRuntime implements SttProvider {
   private async openNativeTauriMic(): Promise<boolean> {
     this.lastNativeMicError = null;
     const tauri = getTauriGlobal();
-    if (!tauri?.core?.invoke || !tauri?.event?.listen) return false;
+    if (!tauri?.core?.invoke || !tauri?.core?.Channel || !tauri?.event?.listen) return false;
 
     const myGen = this.sessionGen;
-    const unlistenPcm = await tauri.event.listen<number[]>('voidcat-native-mic-pcm', (ev) => {
+    // Consume raw binary Int16 LE PCM straight from Rust cpal via Tauri Channel
+    // (eliminates JSON float serialization overhead & GC pressure on WebKitGTK).
+    const onAudio = new tauri.core.Channel<ArrayBuffer | Uint8Array | number[]>((payload) => {
       if (!this.isListening || this.sessionGen !== myGen) return;
-      if (Array.isArray(ev.payload) && ev.payload.length > 0) {
-        this.pushAudioChunk(Float32Array.from(ev.payload));
+      let bytes: Uint8Array | null = null;
+      if (payload instanceof ArrayBuffer) {
+        bytes = new Uint8Array(payload);
+      } else if (payload instanceof Uint8Array) {
+        bytes = payload;
+      } else if (Array.isArray(payload) && payload.length >= 2) {
+        bytes = Uint8Array.from(payload);
       }
+      if (!bytes || bytes.byteLength < 2) return;
+      const sampleCount = bytes.byteLength >> 1;
+      const aligned =
+        bytes.byteOffset % 2 === 0
+          ? new Int16Array(bytes.buffer, bytes.byteOffset, sampleCount)
+          : new Int16Array(bytes.slice().buffer);
+      const floats = new Float32Array(sampleCount);
+      for (let i = 0; i < sampleCount; i++) {
+        floats[i] = aligned[i] / 32768;
+      }
+      this.pushAudioChunk(floats);
     });
     const unlistenErr = await tauri.event.listen<string>('voidcat-native-mic-error', (ev) => {
       if (!this.isListening || this.sessionGen !== myGen) return;
@@ -863,11 +895,12 @@ class TinyAsrRuntime implements SttProvider {
       opts?.onStateChange(false);
       opts?.onError(msg);
     });
-    this.nativeUnlistenPcm = unlistenPcm;
+    this.nativeMicChannel = onAudio;
+    this.nativeUnlistenPcm = null;
     this.nativeUnlistenErr = unlistenErr;
 
     try {
-      await tauri.core.invoke('start_native_mic');
+      await tauri.core.invoke('start_native_mic', { onAudio });
       if (!this.isListening || this.sessionGen !== myGen) {
         void tauri.core.invoke('stop_native_mic').catch(() => undefined);
         this.teardownAudio();
@@ -876,8 +909,12 @@ class TinyAsrRuntime implements SttProvider {
       this.nativeMicActive = true;
       return true;
     } catch (err) {
-      this.nativeUnlistenPcm?.();
-      this.nativeUnlistenPcm = null;
+      try {
+        this.nativeMicChannel?.cleanupCallback?.();
+      } catch {
+        // ignore
+      }
+      this.nativeMicChannel = null;
       this.nativeUnlistenErr?.();
       this.nativeUnlistenErr = null;
       this.lastNativeMicError = err instanceof Error ? err.message : String(err);
@@ -1044,6 +1081,14 @@ class TinyAsrRuntime implements SttProvider {
       this.nativeMicActive = false;
       const tauri = getTauriGlobal();
       void tauri?.core?.invoke?.('stop_native_mic').catch(() => undefined);
+    }
+    if (this.nativeMicChannel) {
+      try {
+        this.nativeMicChannel.cleanupCallback?.();
+      } catch {
+        // ignore
+      }
+      this.nativeMicChannel = null;
     }
     if (this.nativeUnlistenPcm) {
       try {

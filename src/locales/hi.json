@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "अभी कोई सत्यापित काम दर्ज नहीं है — बंद करने से तारा नहीं बनेगा।",
   "returnGate.autoCutoffNote": "स्वतः दिन समाप्ति: {{time}}",
   "returnGate.awayDurationDays": "आप {{days}} दिन {{hours}} घंटे से दूर थे। वहीं से जारी रखें या यह दिन बंद करें?",
-  "returnGate.starUnverifiedOnly": "केवल तेज़ असत्यापित टिक दर्ज हैं (बिना टाइमर), इसलिए अभी बंद करने पर तारा दर्ज नहीं होगा।"
+  "returnGate.starUnverifiedOnly": "केवल तेज़ असत्यापित टिक दर्ज हैं (बिना टाइमर), इसलिए अभी बंद करने पर तारा दर्ज नहीं होगा।",
+  "bootDump.sortedActiveCard": "{{count}} कार्य सहेजकर प्राथमिकता में रखे गए। शुरुआत: {{title}}",
+  "bootDump.keptActiveCard": "कतार में {{count}} नए कार्य जोड़े गए। मौजूदा कार्ड: {{title}}",
+  "nextTask.sortedActiveCard": "अगला प्राथमिकता वाला कदम: {{title}}"
 }

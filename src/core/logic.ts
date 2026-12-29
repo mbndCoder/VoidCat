@@ -1657,6 +1657,109 @@ function stripListPrefix(s: string): string {
     .trim();
 }
 
+function normalizeForCoverageMatch(raw: string): string {
+  return normalizeDigits(normalizeTaskKey(raw))
+    .replace(/ي/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/[\u064b-\u065f\u0670]/g, '');
+}
+
+/**
+ * Purely structural enum validator for LLM-proposed task categories.
+ * Zero keyword/word-list overrides: trusts valid enum values, prevents non-CRITICAL tasks
+ * from hijacking the +60 urgent_survival sort score, and maps unrecognized category synonyms cleanly.
+ */
+export function resolveSafeTaskCategory(
+  rawCategory: unknown,
+  priority: TaskPriority,
+  _userText?: string | null,
+  _taskTitle?: string | null
+): TaskCategory {
+  const clean = typeof rawCategory === 'string' ? rawCategory.trim().toLowerCase() : '';
+  if (clean === 'urgent_survival' || clean === 'growth_skill' || clean === 'mechanical_body') {
+    if (priority !== 'CRITICAL' && clean === 'urgent_survival') {
+      return 'growth_skill';
+    }
+    return clean;
+  }
+  if (priority === 'CRITICAL') return 'urgent_survival';
+  if (/^(study|learn|work|code|coding|project|write|writing|read|reading|focus|career|creative|skill|deep_work)/.test(clean)) {
+    return 'growth_skill';
+  }
+  if (/^(body|health|chore|chores|home|house|errand|errands|clean|cleaning|exercise|walk|food|shop|shopping|hygiene|medical|admin_body|routine)/.test(clean)) {
+    return 'mechanical_body';
+  }
+  return 'growth_skill';
+}
+
+/**
+ * Ensures the displayed Void dialogue never contradicts the actual active card shown after
+ * deterministic Eisenhower × Battery sorting or when keeping an existing active card.
+ */
+export function reconcileDialogueWithActiveCard(params: {
+  dialogue: string;
+  llmPrimaryTitle: string | null | undefined;
+  actualActiveTitle: string | null | undefined;
+  keptExistingActive: boolean;
+  fallbackMessage: string;
+}): string {
+  const cleanDialogue = (params.dialogue ?? '').trim();
+  const actualKey = normalizeForCoverageMatch(params.actualActiveTitle ?? '');
+  if (!actualKey) return cleanDialogue;
+  if (params.keptExistingActive) {
+    return params.fallbackMessage;
+  }
+  const llmKey = normalizeForCoverageMatch(params.llmPrimaryTitle ?? '');
+  if (llmKey && llmKey !== actualKey) {
+    return params.fallbackMessage;
+  }
+  return cleanDialogue || params.fallbackMessage;
+}
+
+function splitMessySegmentRecursively(segment: string): string[] {
+  const cleaned = stripListPrefix(segment);
+  if (!cleaned) return [];
+
+  // 1. Split sentences inside multi-sentence lines (keep decimals intact)
+  const sentenceParts = cleaned
+    .split(/[.!?؟]+/)
+    .map((s) => stripListPrefix(s))
+    .filter((s) => s.length >= 3);
+  const afterSentences = sentenceParts.length >= 2 ? sentenceParts : [cleaned];
+
+  // 2. Split Persian/Arabic/English commas inside EVERY sentence (preserve 1,000 and 2,5)
+  const afterCommas: string[] = [];
+  for (const s of afterSentences) {
+    const commaParts = s
+      .split(/(?<!\d)[،,]|[،,](?!\d)/)
+      .map((p) => stripListPrefix(p).replace(/^(?:همچنین|بعدش|بعداً|بعدا)\s+/, '').trim())
+      .filter((p) => p.length >= 3);
+    if (commaParts.length >= 2) {
+      afterCommas.push(...commaParts);
+    } else {
+      afterCommas.push(s);
+    }
+  }
+
+  // 3. Split long run-on clauses on explicit transition connectors
+  const finalParts: string[] = [];
+  for (const part of afterCommas) {
+    if (part.length > 48) {
+      const transitionParts = part
+        .split(/\s+(?:و\s+بعدش|بعدش|و\s+همچنین|همچنین|بعدشم|بعداً|بعدا|and\s+then|also\s+need\s+to|then\s+i\s+need\s+to|then)\s+/i)
+        .map((p) => stripListPrefix(p))
+        .filter((p) => p.length >= 4);
+      if (transitionParts.length >= 2) {
+        finalParts.push(...transitionParts);
+        continue;
+      }
+    }
+    finalParts.push(part);
+  }
+  return finalParts;
+}
+
 export function parseBrainDumpToDrafts(
   rawText: string,
   sessionId: string,
@@ -1668,54 +1771,30 @@ export function parseBrainDumpToDrafts(
     .filter((line) => line.length > 0);
 
   // Drop pure intro/header lines ending in ":" when real tasks follow (e.g. "امروز کلی کار دارم:")
-  let rawSegments =
+  let nonIntroLines =
     rawLines.length > 1
       ? rawLines.filter((line) => !(line.length <= 120 && /[:：]\s*$/.test(line)))
       : rawLines;
-  if (rawSegments.length === 0) rawSegments = rawLines;
+  if (nonIntroLines.length === 0) nonIntroLines = rawLines;
 
-  // If the user wrote natural prose on a single paragraph, split gently by sentences or commas
-  if (rawSegments.length === 1) {
-    const single = rawSegments[0];
-    const sentenceParts = single
-      .split(/[.!?؟]+/)
-      .map((s) => stripListPrefix(s))
-      .filter((s) => s.length >= 4);
-
-    if (sentenceParts.length >= 2) {
-      rawSegments = sentenceParts;
-    } else if (/[،,]/.test(single)) {
-      const commaParts = single
-        .split(/[،,]/)
-        .map((part) => stripListPrefix(part))
-        .filter((part) => part.length >= 4);
-      if (commaParts.length >= 2) {
-        rawSegments = commaParts;
-      }
-    } else if (single.length > 60) {
-      // Gentle transition-word split for long run-on single sentences
-      const transitionParts = single
-        .split(/\s+(?:و بعدش|بعدش|و همچنین|همچنین|بعدشم|and then|also need to|then i need to|then)\s+/i)
-        .map((s) => stripListPrefix(s))
-        .filter((s) => s.length >= 5);
-      if (transitionParts.length >= 2) {
-        rawSegments = transitionParts;
-      }
-    }
+  const rawSegments: string[] = [];
+  for (const line of nonIntroLines) {
+    rawSegments.push(...splitMessySegmentRecursively(line));
   }
 
   // Support long messy ADHD brain dumps up to 40 distinct items (single-card UI still keeps focus calm)
-  rawSegments = rawSegments.slice(0, 40);
+  const capped = rawSegments.slice(0, 40);
 
-  return rawSegments.map((title, idx) => ({
+  return capped.map((title, idx) => ({
     id: createId(),
     sessionId,
     parentTaskId: null,
     chunkOrder: null,
     title,
     normalizedKey: normalizeTaskKey(title),
-    priority: (hasUnambiguousCriticalCue(title) ? 'CRITICAL' : 'NORMAL') as TaskPriority,
-    category: (hasUnambiguousCriticalCue(title) ? 'urgent_survival' : 'growth_skill') as TaskCategory,
+    // Offline Dumb Mode has zero AI: keep neutral defaults so users toggle CRITICAL explicitly
+    priority: 'NORMAL' as TaskPriority,
+    category: 'growth_skill' as TaskCategory,
     status: idx === 0 ? 'active' : 'hidden_queue',
     estimatedMinutes: 15,
     actualDeepWorkMinutes: 0,
@@ -1733,8 +1812,8 @@ export function parseBrainDumpToDrafts(
 
 /**
  * Returns distinct parsed items from dumpText not yet covered by aiCreatedTasks.
- * Used to run a clean AI continuation pass (so long ADHD dumps produce properly shaped cards
- * instead of dumping raw verbatim user prose chunks into hidden_queue).
+ * Used both to feed `suspected_missed_segments` into the AI audit pass and as the final
+ * zero-drop safety net when the model skips items on long messy dumps.
  */
 export function findUnextractedBrainDumpLines(params: {
   dumpText: string;
@@ -1745,21 +1824,20 @@ export function findUnextractedBrainDumpLines(params: {
   const nowMs = params.nowMs ?? Date.now();
   const parsedDrafts = parseBrainDumpToDrafts(params.dumpText, params.sessionId, nowMs);
   if (parsedDrafts.length <= 1) return [];
-  if (params.aiCreatedTasks.length >= parsedDrafts.length) return [];
 
   const extractMatchTokens = (norm: string): string[] =>
     norm.split(' ').filter((w) => w.length >= 2 || /\d/.test(w));
   const extractDigits = (norm: string): string =>
     (norm.match(/\d+/g) ?? []).join(',');
 
-  const aiKeys = params.aiCreatedTasks.map((t) => normalizeTaskKey(t.title));
+  const aiKeys = params.aiCreatedTasks.map((t) => normalizeForCoverageMatch(t.title));
   const aiWordSets = aiKeys.map((k) => new Set(extractMatchTokens(k)));
   const aiDigitSigs = aiKeys.map(extractDigits);
 
   const missing: TaskItem[] = [];
   for (const draft of parsedDrafts) {
     if (params.aiCreatedTasks.length + missing.length >= 40) break;
-    const draftKey = draft.normalizedKey;
+    const draftKey = normalizeForCoverageMatch(draft.title);
     if (!draftKey || draftKey.length < 3) continue;
 
     const draftWords = extractMatchTokens(draftKey);
@@ -1776,10 +1854,11 @@ export function findUnextractedBrainDumpLines(params: {
       for (const w of draftWords) {
         if (aiSet.has(w)) overlap++;
       }
+      if (overlap === 0) return false;
       const coverage = overlap / draftWords.length;
       const unionSize = new Set([...draftWords, ...aiSet]).size;
       const jaccard = unionSize > 0 ? overlap / unionSize : 0;
-      return coverage >= 0.75 && jaccard >= 0.6;
+      return (coverage >= 0.7 && jaccard >= 0.45) || (draftWords.length >= 3 && coverage >= 0.8);
     });
 
     if (!alreadyCovered) {
@@ -1790,15 +1869,17 @@ export function findUnextractedBrainDumpLines(params: {
 }
 
 /**
- * Returns true when a brain dump is long or complex enough to warrant an AI audit pass
- * checking that zero commitments were omitted, merged, or copied verbatim onto cards.
+ * Returns true when a brain dump is long or dense enough to warrant an AI semantic audit pass
+ * checking across any language/dialect that zero commitments were omitted or merged.
  */
 export function shouldRunBrainDumpAuditPass(dumpText: string, createdCount: number): boolean {
   const trimmed = (dumpText || '').trim();
   if (!trimmed) return false;
-  if (trimmed.length >= 180) return true;
-  if (createdCount >= 8) return true;
-  return parseBrainDumpToDrafts(trimmed, 'audit-check', 0).length >= 6;
+  if (trimmed.length >= 80) return true;
+  if (createdCount >= 6) return true;
+  const parsed = parseBrainDumpToDrafts(trimmed, 'audit-check', 0);
+  if (parsed.length >= 4) return true;
+  return parsed.length > createdCount;
 }
 
 /**
@@ -2172,7 +2253,8 @@ export function applyCoreMemoryUpdateText(
     }
   }
 
-  // 3. Append new facts with singleton-slot & token-overlap deduplication
+  // 3. Append new facts (including replace_full, kept non-destructive so a lite model can never
+  //    accidentally wipe previously learned memory lines) with singleton-slot & token-overlap dedup.
   const incomingLines: string[] = [];
   if (typeof update.replace_full === 'string' && update.replace_full.trim()) {
     for (const ln of update.replace_full.split('\n')) {
@@ -4321,143 +4403,21 @@ export function hasExplicitUrgencyOrCriticalCue(
   });
 }
 
-const UNAMBIGUOUS_CRITICAL_STAKES_PATTERN =
-  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|ددلاین|امتحان(?:ات|م|ت|ش|مان|تان|شان)?|آزمون(?:م|ت|ش)?|کنکور(?:م|ت)?|قبض(?:ها|های|م|ت|ش)?|قسط(?:ها|های|م|ت|ش)?|اجاره(?:\s*(?:خانه|خونه|مغازه|واحد|ماهانه))?|(?:چک\s*(?:بانکی|صیادی|اجاره|قسط|حقوق|مشتری|پاس|برگشت|سررسید)|(?:پرداخت|پاس\s*کردن|صدور|کشیدن|وصول)\s+چک)|مالیات(?:ها|م|ت|ش)?|بیمه(?:\u200c?ام|\u200c?ات|\u200c?اش)?|وام(?:م|ت|ش|ها)?|دارو(?:ها|های|م|ت|ش|خانه)?|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز(?:م|ت|ش)?|بلیت|بلیط|دادگاه|پایان[\s\u200c]*نامه|دفاع(?:م|ت|ش)?|پاسپورت|ویزا|سایت\s*خوابیده|باگ\s*تولید|آخرین\s*مهلت|critical|urgent|emergency|deadline|exam(?:s)?|overdue|outage|production\s+bug|hospital|court|flight(?:s)?|thesis|defense|tax(?:es)?|invoice(?:s)?|bill(?:s)?|rent|medicine(?:s)?|passport|visa|عاجل|ضروري|فاتورة|ضريبة|محكمة|رحلة|جواز|تأشيرة|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
-
 /**
- * Narrow high-precision detector used to rescue real critical tasks even when a lite AI model
- * forgets to tag priority as CRITICAL. Uses whole-word matching, masks Persian "چک کردن" ("to check"),
- * and strictly prevents urgency bleeding across unrelated tasks in a brain dump.
- */
-export function hasUnambiguousCriticalCue(
-  text: string | null | undefined,
-  taskTitle?: string | null
-): boolean {
-  const cleanTitle = (taskTitle ?? '').trim();
-  if (cleanTitle) {
-    const maskedTitle = maskNonFinancialCheckPhrases(cleanTitle);
-    if (
-      UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(maskedTitle) &&
-      !NEGATED_URGENCY_PATTERN.test(maskedTitle)
-    ) {
-      return true;
-    }
-  }
-  if (!text || typeof text !== 'string') return false;
-  const clauses = splitUrgencyClauses(text);
-  if (clauses.length === 0) return false;
-  if (cleanTitle) {
-    const keywords = extractMatchKeywords(cleanTitle);
-    if (keywords.length > 0) {
-      const matched = clauses.filter((c) => clauseMatchesKeywords(c, keywords));
-      if (matched.length > 0) {
-        return matched.some((c) => {
-          const masked = maskNonFinancialCheckPhrases(c);
-          return (
-            UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(masked) &&
-            !NEGATED_URGENCY_PATTERN.test(masked)
-          );
-        });
-      }
-      if (clauses.length > 1 || text.length > cleanTitle.length + 25) return false;
-    } else if (clauses.length > 1 || text.length > cleanTitle.length + 25) {
-      return false;
-    }
-  }
-  return clauses.some((c) => {
-    const masked = maskNonFinancialCheckPhrases(c);
-    return (
-      UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(masked) &&
-      !NEGATED_URGENCY_PATTERN.test(masked)
-    );
-  });
-}
-
-const ACUTE_URGENCY_MARKER_PATTERN =
-  /(?<![\p{L}\p{N}])(?:حیاتی|فوری|اورژانس|آخرین\s*مهلت|باگ\s*تولید|سایت\s*خوابیده|ددلاین\s*(?:امروز|امشب|فردا)|critical|urgent|emergency|overdue|outage|production\s+bug|عاجل|ضروري|acil|dringend|urgente|срочно|紧急|緊急|긴급)(?![\p{L}\p{N}])/iu;
-
-const TIME_BOUNDED_DEADLINE_PATTERN =
-  /(?<![\p{L}\p{N}])(?:امروز|امشب|فردا|ساعت|همین\s*الان|ددلاین|سررسید|آخرین\s*مهلت|دیگه\s*وقت\s*نیست|تا\s*(?:شنبه|یک[\s\u200c]*شنبه|دوشنبه|سه[\s\u200c]*شنبه|چهارشنبه|پنج[\s\u200c]*شنبه|جمعه|فردا|امشب|ظهر|عصر|شب|آخر\s*(?:روز|هفته|ماه))|today|tonight|tomorrow|due|deadline|overdue|asap|right\s+now|(?:before|by)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|noon|morning|evening|eod|end\s+of\s+(?:day|week|month))|اليوم|غدا|موعد|قبل\s+(?:غد|الجمعة|الاثنين|الثلاثاء|الأربعاء|الخميس|السبت|الأحد|نهاية))(?![\p{L}\p{N}])/iu;
-
-const OBVIOUS_TRIVIAL_ERRAND_PATTERN =
-  /(?<![\p{L}\p{N}])(?:مسواک|آب\s*خوردن|نوشیدن\s+(?:یک\s+لیوان\s+|کمی\s+)?آب|چای|قهوه|ظرف(?:ا|ها|ای)?|سینک|میز\s*کار|میز|لباس(?:ا|ها)?|لباسشویی|گل(?:‌ها|ها)?|دوش\s*گرفتن|دوش|پیاده[\s\u200c]*روی|آهنگ(?:ا|ای|ها)?|پلی[\s\u200c]*لیست|دانلود(?:ها)?|تلگرام|شارژر|دفترچه|آشغال(?:ا|ها)?|زباله|لبنیات|نان|نون|شیر|کتاب\s*خواندن|خواندن\s+(?:کتاب|رمان|فصل|مقاله)|مطالعه\s+(?:کتاب|مقاله|معمولی)|مرور\s*یادداشت|brush\s+teeth|drink\s+(?:a\s+glass\s+of\s+|some\s+)?water|make\s+tea|coffee|dishes|sink|clean\s+(?:my\s+)?desk|laundry|water\s+plants|shower|walk|playlist|downloads|charger|notebook|trash|garbage|milk|bread|groceries|read\s+(?:a\s+|two\s+|some\s+|the\s+)?(?:chapters?|books?|articles?|novels?|magazines?))(?![\p{L}\p{N}])/iu;
-
-const LOW_PRIORITY_REQUEST_PATTERN =
-  /(?<![\p{L}\p{N}])(?:کار\s*سبک|کار\s*ساده|کار\s*کوچ(?:ی)?ک|light\s+task|easy\s+task|small\s+task|low[\s-]energy\s+task)(?![\p{L}\p{N}])/iu;
-
-/**
- * Smart, non-inverted priority resolver:
- * - Trusts AI's `CRITICAL` judgment for real-world high-consequence tasks even when phrased without
- *   narrow static nouns (e.g. "report to manager tonight", "client outage", "rent due"), rejecting
- *   it only when negated or applied to an obvious trivial chore lacking explicit urgency words.
- * - Promotes AI's `NORMAL` -> `CRITICAL` ONLY for acute emergencies or time-bounded hard stakes
- *   (NEVER from bare static nouns like "thesis", "insurance", "loan", "exam next month").
- * - Allows explicit `edit_active` downgrades (`CRITICAL` -> `NORMAL`) when proposedPriority === 'NORMAL'.
+ * Adaptive, language-agnostic priority resolver:
+ * - Online AI decides CRITICAL vs NORMAL semantically from real 24-48h consequences and user context
+ *   in `<user_truth>` (never overridden by static word lists or language-specific regexes).
+ * - When AI omits priority (null/undefined), preserves existingPriority on edits or defaults to NORMAL.
  */
 export function resolveSafeTaskPriority(
   proposedPriority: TaskPriority | null | undefined,
-  userText: string | null | undefined,
+  _userText?: string | null,
   existingPriority?: TaskPriority | null,
-  taskTitle?: string | null
+  _taskTitle?: string | null
 ): TaskPriority {
-  if (proposedPriority == null) {
-    return existingPriority === 'CRITICAL' ? 'CRITICAL' : 'NORMAL';
-  }
-
-  const cleanTitle = (taskTitle ?? '').trim();
-  const maskedTitle = maskNonFinancialCheckPhrases(cleanTitle);
-  const clauses = typeof userText === 'string' && userText.trim() ? splitUrgencyClauses(userText) : [];
-  const keywords = cleanTitle ? extractMatchKeywords(cleanTitle) : [];
-  const matchedClauses =
-    keywords.length > 0 ? clauses.filter((c) => clauseMatchesKeywords(c, keywords)) : [];
-  const isSingleShortContext =
-    typeof userText === 'string' && clauses.length <= 1 && userText.length <= cleanTitle.length + 35;
-  const scopedText =
-    matchedClauses.length > 0 && matchedClauses.every((c) => c.length <= cleanTitle.length + 120)
-      ? matchedClauses.map(maskNonFinancialCheckPhrases).join(' ')
-      : (isSingleShortContext || cleanTitle.length === 0) && typeof userText === 'string'
-        ? maskNonFinancialCheckPhrases(userText)
-        : maskedTitle;
-
-  const isNegated =
-    (maskedTitle.length > 0 && NEGATED_URGENCY_PATTERN.test(maskedTitle)) ||
-    (scopedText.length > 0 && NEGATED_URGENCY_PATTERN.test(scopedText));
-  if (isNegated) return 'NORMAL';
-
-  const hasAcuteExplicit =
-    (maskedTitle.length > 0 && ACUTE_URGENCY_MARKER_PATTERN.test(maskedTitle)) ||
-    (scopedText.length > 0 && ACUTE_URGENCY_MARKER_PATTERN.test(scopedText));
-
-  const trivialTarget = maskedTitle.length > 0 ? maskedTitle : scopedText;
-  const isTrivial =
-    trivialTarget.length > 0 && OBVIOUS_TRIVIAL_ERRAND_PATTERN.test(trivialTarget);
-  const askedForLightTask =
-    typeof userText === 'string' && LOW_PRIORITY_REQUEST_PATTERN.test(userText);
-
-  const combinedForStake = [maskedTitle, scopedText].filter(Boolean).join(' ');
-  const hasHardStake = UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(combinedForStake);
-  const hasDeadline = TIME_BOUNDED_DEADLINE_PATTERN.test(combinedForStake);
-
-  const hasHardStakeOnTitle =
-    maskedTitle.length > 0 && UNAMBIGUOUS_CRITICAL_STAKES_PATTERN.test(maskedTitle);
-
-  if (proposedPriority === 'CRITICAL') {
-    if (
-      ((isTrivial && !hasHardStakeOnTitle) ||
-        (askedForLightTask && !(hasHardStake && hasDeadline))) &&
-      !hasAcuteExplicit
-    ) {
-      return 'NORMAL';
-    }
-    return 'CRITICAL';
-  }
-
-  // proposedPriority === 'NORMAL': only override AI on acute explicit emergencies or time-bounded hard stakes
-  if (hasAcuteExplicit) return 'CRITICAL';
-  if (hasHardStake && hasDeadline && (!isTrivial || hasHardStakeOnTitle)) {
-    return 'CRITICAL';
-  }
-  return 'NORMAL';
+  if (proposedPriority === 'CRITICAL') return 'CRITICAL';
+  if (proposedPriority === 'NORMAL') return 'NORMAL';
+  return existingPriority === 'CRITICAL' ? 'CRITICAL' : 'NORMAL';
 }
 
 /**

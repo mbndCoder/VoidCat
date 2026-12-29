@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "Nenhum trabalho verificado ainda — encerrar agora não cria estrela.",
   "returnGate.autoCutoffNote": "Virada automática do dia: {{time}}",
   "returnGate.awayDurationDays": "Você ficou ausente por {{days}} d {{hours}} h. Continuar de onde parou ou encerrar este dia?",
-  "returnGate.starUnverifiedOnly": "Apenas conclusões rápidas não verificadas foram registradas (sem cronômetro). Fechar agora não grava estrela."
+  "returnGate.starUnverifiedOnly": "Apenas conclusões rápidas não verificadas foram registradas (sem cronômetro). Fechar agora não grava estrela.",
+  "bootDump.sortedActiveCard": "{{count}} tarefas salvas e priorizadas. Começando por: {{title}}",
+  "bootDump.keptActiveCard": "{{count}} novas tarefas adicionadas à fila. Seguindo com o cartão ativo: {{title}}",
+  "nextTask.sortedActiveCard": "Próximo passo prioritário: {{title}}"
 }

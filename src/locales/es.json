@@ -613,5 +613,8 @@
   "returnGate.starNoneYet": "Aún no hay trabajo verificado; cerrar ahora no añade estrella.",
   "returnGate.autoCutoffNote": "Cierre automático del día: {{time}}",
   "returnGate.awayDurationDays": "Estuviste ausente {{days}} d {{hours}} h. ¿Continuar donde lo dejaste o cerrar este día?",
-  "returnGate.starUnverifiedOnly": "Solo hay cierres rápidos sin verificar (sin temporizador). Cerrar ahora no registrará una estrella."
+  "returnGate.starUnverifiedOnly": "Solo hay cierres rápidos sin verificar (sin temporizador). Cerrar ahora no registrará una estrella.",
+  "bootDump.sortedActiveCard": "Guardadas {{count}} tareas y priorizadas. Empezamos con: {{title}}",
+  "bootDump.keptActiveCard": "Añadidas {{count}} tareas nuevas a la cola. Seguimos con tu tarjeta activa: {{title}}",
+  "nextTask.sortedActiveCard": "Siguiente paso prioritario: {{title}}"
 }
