@@ -18,6 +18,7 @@ Nothing leaves your device unless you actively turn on a feature that requires a
 |---|---|---|
 | **Offline / Manual Mode** | Nothing | Local device only |
 | **Optional `tinyasr` Offline Speech Pack** | One-time model download request when you press Download in Settings; zero audio ever uploaded afterward (stored locally via CacheStorage with IndexedDB fallback) | Upstream model host fetched once; no online speech API is called by VoidCat |
+| **Optional Cloudflare Demo AI (`/api/demo/dispatch`)** | Only if you explicitly opt in to the daily-quota Free Demo without a personal key: same prompt context sent to the Worker, plus a daily **salted SHA-256 hash** of your IP + UTC date solely for quota counting (never raw IPs, never conversation logs) | Hosted Cloudflare Worker (`voidcat.mbnd-coder.workers.dev` / `voidcat.mbnd.ir`), routed to whichever demo backend the host configured (`Cloudflare Workers AI`, `Gemini`, `OpenAI-compatible`, or `Anthropic`) |
 | **Online AI (BYOK)** | Current prompt context (`living_core_memory`, active task/queue summary, recent chat turns, clock/timezone, and your message) | Exclusively the `Base URL` and model you configured in Settings (Google Gemini, OpenAI-Compatible endpoint, Anthropic, or local `Ollama` / `LM Studio`) |
 | **Local Express Proxy (`server.ts`)** | Same AI payload routed only to prevent browser CORS blocks on custom endpoints | Public HTTPS destinations validated against SSRF rules (or loopback only if self-hosted intentionally) |
 | **Optional Links (GitHub / Coffee)** | Standard link navigation only when you click them | `github.com/mbndCoder/VoidCat` / `mbnd.ir/coffee` |
@@ -37,7 +38,7 @@ When running VoidCat through its Express proxy:
 
 ## 4. Honest Browser Storage & Security Limits
 
-- VoidCat calls `navigator.storage.persist()` automatically, yet mobile browsers (notably iOS Safari when not installed to the Home Screen) can still clear `IndexedDB` after inactivity or manual cache wipes. Installing VoidCat as a PWA and exporting periodic JSON backups is recommended.
+- VoidCat calls `navigator.storage.persist()` automatically, yet mobile browsers (notably **iOS / macOS Safari** when not installed to the Home Screen) can still evict `IndexedDB` and CacheStorage after ~7 days of inactivity or manual cache wipes. Installing VoidCat as a PWA and exporting periodic JSON backups is recommended (non-standalone Safari users also see a calm reminder inside **Settings > Memory & Data**).
 - JSON backup exports **strip `apiKey` and `passcodeHash` by default**. Include them only if you explicitly opt in while moving backups between your own trusted devices.
 - The built-in Privacy Lock deters casual access on a shared device. It is **not** full-disk encryption; protect sensitive devices with an OS passcode and disk encryption.
 - Local API keys stored in browser storage are readable by anyone with full physical/OS access or browser DevTools access to your profile. Use a scoped or spending-limited API key whenever possible.

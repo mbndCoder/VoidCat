@@ -74,6 +74,10 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
       });
       return;
     }
+    // Never overwrite a valid saved download flag when CacheStorage/IDB had a transient read error
+    if (st.hadReadError) {
+      return;
+    }
     if (settings.localSttDownloaded) {
       void updateSettings({
         localSttDownloaded: false,
@@ -192,20 +196,20 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
           <Mic className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" aria-hidden="true" />
           <span>{translate(lang, 'settings.tinyasrTitle')}</span>
         </span>
-        <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+        <p className="text-xs text-[var(--vc-text-faint)] leading-5">
           {translate(lang, 'settings.tinyasrDesc')}
         </p>
       </div>
 
       {!cacheStatus.supported ? (
-        <p className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-[11px] text-[var(--vc-text-muted)] leading-5">
+        <p className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs text-[var(--vc-text-muted)] leading-5">
           {translate(lang, 'settings.tinyasrUnsupported')}
         </p>
       ) : (
         <div className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3 space-y-3">
           {/* Custom VoidCat-native language pack dropdown (matches Provider & Language dropdowns) */}
           <div ref={menuRef} className="space-y-1.5">
-            <span className="block text-[11px] text-[var(--vc-text-muted)]">
+            <span className="block text-xs text-[var(--vc-text-muted)]">
               {translate(lang, 'settings.tinyasrPackLabel')}
             </span>
             <button
@@ -226,7 +230,7 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
                 )}
               </span>
               <span className="flex items-center gap-2 shrink-0">
-                <span dir="ltr" className="font-timer text-[11px] text-[var(--vc-text-faint)]">
+                <span dir="ltr" className="font-timer text-xs text-[var(--vc-text-faint)]">
                   {activeSpec.mb} MiB
                 </span>
                 <ChevronDown
@@ -277,7 +281,7 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
                           <Check className="w-3.5 h-3.5 text-[var(--vc-done)] shrink-0" aria-hidden="true" />
                         )}
                       </span>
-                      <span dir="ltr" className="font-timer text-[11px] text-[var(--vc-text-faint)] shrink-0">
+                      <span dir="ltr" className="font-timer text-xs text-[var(--vc-text-faint)] shrink-0">
                         {m.mb} MiB
                       </span>
                     </button>
@@ -316,7 +320,7 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <p dir="ltr" className="text-[11px] font-timer text-[var(--vc-text-muted)]">
+                    <p dir="ltr" className="text-xs font-timer text-[var(--vc-text-muted)]">
                       {progress.percent}% · {(progress.loadedBytes / (1024 * 1024)).toFixed(1)} /{' '}
                       {(progress.totalBytes / (1024 * 1024)).toFixed(1)} MiB
                     </p>
@@ -324,7 +328,7 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
                       type="button"
                       data-testid="tinyasr-cancel-btn"
                       onClick={handleCancel}
-                      className="vc-btn min-h-[34px] px-3 rounded-lg text-[11px] flex items-center gap-1 shrink-0"
+                      className="vc-btn min-h-[34px] px-3 rounded-lg text-xs flex items-center gap-1 shrink-0"
                     >
                       <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{translate(lang, 'hud.cancel')}</span>
@@ -346,10 +350,10 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
           )}
 
           {errorMsg && (
-            <p className="text-[11px] text-[var(--vc-redline)] leading-5 break-words">{errorMsg}</p>
+            <p className="text-xs text-[var(--vc-redline)] leading-5 break-words">{errorMsg}</p>
           )}
 
-          <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+          <p className="text-xs text-[var(--vc-text-faint)] leading-5">
             {translate(lang, 'settings.tinyasrLicenseNote')}
           </p>
         </div>

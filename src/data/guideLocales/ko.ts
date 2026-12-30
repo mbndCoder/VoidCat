@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const KO_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: '언어', body: '여기서 앱 언어를 바꾸세요. 화면 방향도 자동으로 맞춰집니다.' },
-  g_sz_theme: { title: '테마', body: '기기 설정을 따르는 자동, 또는 다크/라이트를 직접 고를 수 있습니다.' },
-  g_sz_start_ai: { title: 'AI로 시작', body: '기본 모드입니다. API 키를 연결하면 Void가 할 일을 정리하고 솔직하게 함께합니다.' },
-  g_sz_start_off: { title: '오프라인으로 계속', body: '인터넷이나 키가 없어도 수동 대기열로 바로 들어갑니다. 모든 데이터는 기기에 남습니다.' },
-  g_sz_settings: { title: 'AI 및 모델 설정', body: 'Gemini, OpenAI 호환, Claude, 커스텀 주소를 고르고 연결을 테스트하세요.' },
-  g_sz_privacy: { title: '개인정보 및 약관', body: '로컬 저장 내용, 외부 전송 범위, AGPL-3.0, GitHub 링크를 확인할 수 있습니다.' },
   g_dump_input: { title: '생각 비우기 입력창', body: '쉼표나 형식 없이 머릿속 내용을 그대로 적으세요.' },
   g_dump_mic: { title: '음성 입력 버튼', body: '오프라인 tinyasr 팩으로 받아씁니다. 아직 없으면 바로 다운로드 화면으로 이동합니다. (키보드 음성 입력도 언제든 가능합니다.)' },
   g_dump_next: { title: '에너지 단계로', body: '대기열을 만들기 전 현재 에너지 입력 화면으로 이동합니다.' },

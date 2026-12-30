@@ -23,6 +23,7 @@ export const FixedHud: React.FC = () => {
   const settings = useVoidCatStore((s) => s.settings);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
   const lastAiErrorKind = useVoidCatStore((s) => s.lastAiErrorKind);
+  const settingsOpen = useVoidCatStore((s) => s.settingsOpen);
   const lastAiErrorMessage = useVoidCatStore((s) => s.lastAiErrorMessage);
   const clearLastAiError = useVoidCatStore((s) => s.clearLastAiError);
   const undoToastVisible = useVoidCatStore((s) => s.undoToastVisible);
@@ -67,8 +68,10 @@ export const FixedHud: React.FC = () => {
     settings.stealthModeEnabled &&
     (currentStation === 'zen_tunnel' || currentStation === 'rest_active');
 
+  const showAiErrorBanner =
+    Boolean(lastAiErrorMessage) && currentStation !== 'dumb_mode' && !settingsOpen;
   const hasCenterToast =
-    undoToastVisible || Boolean(lastAiErrorMessage) || isAiBusy || Boolean(inAppNotice);
+    undoToastVisible || showAiErrorBanner || isAiBusy || Boolean(inAppNotice);
 
   if (hideCorners && !hasCenterToast) return null;
 
@@ -120,7 +123,7 @@ export const FixedHud: React.FC = () => {
           </div>
         )}
 
-        {lastAiErrorMessage && currentStation !== 'dumb_mode' ? (
+        {showAiErrorBanner ? (
           (() => {
             const target = resolveErrorSettingsTarget(lastAiErrorKind);
             return (
@@ -128,7 +131,7 @@ export const FixedHud: React.FC = () => {
                 data-testid="hud-ai-error"
                 role="alert"
                 dir={dir}
-                className="pointer-events-auto vc-card-enter flex flex-col sm:flex-row sm:items-center gap-2 px-3 py-2 rounded-xl border border-[var(--vc-redline)]/60 bg-[var(--vc-surface)] text-[11px] text-[var(--vc-redline)] w-full max-w-[min(calc(100vw-6.5rem),28rem)] shadow-md"
+                className="pointer-events-auto vc-card-enter flex flex-col sm:flex-row sm:items-center gap-2 px-3 py-2 rounded-xl border border-[var(--vc-redline)]/60 bg-[var(--vc-surface)] text-xs text-[var(--vc-redline)] w-full max-w-[min(calc(100vw-6.5rem),28rem)] shadow-md"
               >
                 <div className="flex items-start gap-1.5 w-full sm:flex-1 min-w-0">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -144,7 +147,7 @@ export const FixedHud: React.FC = () => {
                       clearLastAiError();
                       openSettingsAt(target.tab, target.focusTarget);
                     }}
-                    className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[var(--vc-amber)] hover:opacity-90 text-[var(--vc-on-amber)] px-2.5 py-1 text-[10px] font-medium shrink-0 cursor-pointer"
+                    className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[var(--vc-amber)] hover:opacity-90 text-[var(--vc-on-amber)] px-2.5 py-1 text-xs font-medium shrink-0 cursor-pointer"
                   >
                     <Wrench className="w-3 h-3 shrink-0" />
                     <span>{translate(lang, target.labelKey)}</span>
@@ -167,7 +170,7 @@ export const FixedHud: React.FC = () => {
             role="status"
             aria-live="polite"
             dir={dir}
-            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)]/95 text-[11px] text-[var(--vc-text-muted)] max-w-xs truncate"
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)]/95 text-xs text-[var(--vc-text-muted)] max-w-xs truncate"
           >
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--vc-amber)] shrink-0" />
             <span className="truncate">{translate(lang, 'hud.aiConnecting')}</span>

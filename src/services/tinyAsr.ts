@@ -28,6 +28,8 @@ export interface TinyAsrCacheStatus {
   runtimeReady: boolean;
   installedModels: string[];
   totalBytes: number;
+  /** True when CacheStorage or IndexedDB threw during inspection; callers must NOT wipe saved flags. */
+  hadReadError?: boolean;
 }
 
 interface TinyAsrWord {
@@ -322,6 +324,7 @@ export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
   let hasWasm = false;
   let hasVad = false;
   let totalBytes = 0;
+  let hadReadError = false;
   const installedModels: string[] = [];
   const seenNames = new Set<string>();
 
@@ -347,7 +350,7 @@ export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
         ingest(name, len);
       }
     } catch {
-      // Fallback to IndexedDB listing below
+      hadReadError = true;
     }
   }
   if (hasIndexedDb()) {
@@ -357,7 +360,7 @@ export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
         ingest(row.name, row.byteLength);
       }
     } catch {
-      // ignore
+      hadReadError = true;
     }
   }
 
@@ -366,6 +369,7 @@ export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
     runtimeReady: hasWasm && hasVad,
     installedModels: Array.from(new Set(installedModels)),
     totalBytes,
+    ...(hadReadError ? { hadReadError: true } : {}),
   };
 }
 

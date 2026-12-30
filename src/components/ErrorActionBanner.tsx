@@ -54,7 +54,7 @@ export const ErrorActionBanner: React.FC<ErrorActionBannerProps> = ({
       data-testid={testId}
       role="alert"
       className={`rounded-xl border border-[var(--vc-redline)]/45 bg-[var(--vc-surface)] text-[var(--vc-text)] ${
-        compact ? 'px-3 py-2.5 text-[11px]' : 'px-3.5 py-2.5 text-xs'
+        compact ? 'px-3 py-2.5 text-xs' : 'px-3.5 py-2.5 text-xs'
       } flex flex-col ${compact ? '' : 'sm:flex-row sm:items-center sm:justify-between'} gap-2.5 w-full min-w-0 ${className}`}
     >
       <p
@@ -69,7 +69,7 @@ export const ErrorActionBanner: React.FC<ErrorActionBannerProps> = ({
             type="button"
             data-testid={testId ? `${testId}-fix-btn` : 'error-fix-btn'}
             onClick={() => openSettingsAt(targetTab, targetFocus)}
-            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--vc-amber)] hover:opacity-90 text-[var(--vc-on-amber)] px-3 py-1.5 text-[11px] font-medium transition-opacity shrink-0 cursor-pointer"
+            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-[var(--vc-amber)] hover:opacity-90 text-[var(--vc-on-amber)] px-3 py-1.5 text-xs font-medium transition-opacity shrink-0 cursor-pointer"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span>{resolvedLabel}</span>
@@ -80,7 +80,7 @@ export const ErrorActionBanner: React.FC<ErrorActionBannerProps> = ({
             type="button"
             data-testid={testId ? `${testId}-retry-btn` : 'error-retry-btn'}
             onClick={onRetry}
-            className="vc-btn min-h-[36px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-medium shrink-0 cursor-pointer"
+            className="vc-btn min-h-[36px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5 shrink-0" />
             <span>{retryLabel ?? translate(lang, 'errors.retry')}</span>

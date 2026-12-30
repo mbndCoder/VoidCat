@@ -306,7 +306,7 @@ export const InteractiveTutorial: React.FC = () => {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[11px] font-timer text-[var(--vc-amber)] font-medium shrink-0">
+            <span className="text-xs font-timer text-[var(--vc-amber)] font-medium shrink-0">
               {translate(lang, 'tutorial.stepCount', { current: clampedIdx + 1, total })}
             </span>
             <button
@@ -316,7 +316,7 @@ export const InteractiveTutorial: React.FC = () => {
                 setActiveMode((m) => (m === 'ai' ? 'offline' : 'ai'));
                 setStepIdx(0);
               }}
-              className="min-h-[26px] px-2 rounded-md border border-[var(--vc-border)] bg-[var(--vc-bg)] text-[10px] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] truncate"
+              className="min-h-[26px] px-2 rounded-md border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] truncate"
             >
               {translate(lang, activeMode === 'ai' ? 'tutorial.switchToOffline' : 'tutorial.switchToAi')}
             </button>
@@ -326,7 +326,7 @@ export const InteractiveTutorial: React.FC = () => {
             data-testid="guide-skip-btn"
             onClick={handleFinish}
             aria-label={translate(lang, 'hud.skip')}
-            className="min-h-[28px] px-2 rounded-lg text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] flex items-center gap-1 shrink-0"
+            className="min-h-[28px] px-2 rounded-lg text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] flex items-center gap-1 shrink-0"
           >
             <span>{translate(lang, 'hud.skip')}</span>
             <X className="w-3.5 h-3.5" />
@@ -354,7 +354,7 @@ export const InteractiveTutorial: React.FC = () => {
         {isLast && activeMode === 'offline' && (
           <p
             data-testid="guide-coffee-note"
-            className="text-[11px] leading-5 text-[var(--vc-text-faint)] pt-2 border-t border-[var(--vc-border)]/60"
+            className="text-xs leading-5 text-[var(--vc-text-faint)] pt-2 border-t border-[var(--vc-border)]/60"
           >
             {translate(lang, 'tutorial.optionalCoffeeNote')}
           </p>

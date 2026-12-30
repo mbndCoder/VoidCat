@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const PT_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: 'Idioma', body: 'Troque o idioma do app aqui. A direção do texto se ajusta automaticamente.' },
-  g_sz_theme: { title: 'Tema', body: 'Deixe em Automático para seguir o aparelho ou escolha Escuro / Claro.' },
-  g_sz_start_ai: { title: 'Começar com IA', body: 'O modo principal. Com sua chave API, Void organiza suas tarefas com honestidade.' },
-  g_sz_start_off: { title: 'Continuar offline', body: 'Sem internet ou chave? Vá direto para a fila manual. Tudo fica neste dispositivo.' },
-  g_sz_settings: { title: 'Configurações de IA e modelo', body: 'Escolha Gemini, compatível com OpenAI, Claude ou endpoint próprio e teste a conexão.' },
-  g_sz_privacy: { title: 'Privacidade e termos', body: 'Veja o que fica local, o que sai do aparelho, a licença AGPL-3.0 e o GitHub.' },
   g_dump_input: { title: 'Despejo mental', body: 'Escreva tudo o que está na cabeça em texto livre, sem vírgulas ou formato.' },
   g_dump_mic: { title: 'Botão de voz', body: 'Toque para ditar offline com o pacote tinyasr. Se ainda não estiver baixado, abre direto o download. (O ditado do teclado funciona sempre.)' },
   g_dump_next: { title: 'Ir para energia', body: 'Avança para marcar sua energia real antes de montar a fila.' },

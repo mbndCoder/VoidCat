@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "أنت في الوضع اليدوي دون إنترنت. عند العودة للوضع المتصل يتم فحص الاتصال أولاً.",
   "settings.switchToOfflineBtn": "التبديل إلى دون إنترنت",
   "settings.switchToOnlineBtn": "العودة إلى متصل (AI)",
-  "dumbMode.duplicateToast": "هذه المهمة موجودة بالفعل في قائمتك."
+  "dumbMode.duplicateToast": "هذه المهمة موجودة بالفعل في قائمتك.",
+  "errors.modelNotFound": "النموذج غير موجود أو غير مدعوم من هذا المزود. تحقق من معرّف النموذج في الإعدادات.",
+  "errors.demoQuotaExceeded": "انتهت حصة العرض التجريبي المجاني اليوم. أضف مفتاح API المجاني الخاص بك في الإعدادات > الذكاء الاصطناعي للمتابعة.",
+  "screenZero.tryDemo": "تجربة مجانية (حد يومي)",
+  "settings.demoTitle": "ذكاء اصطناعي تجريبي (حصة يومية)",
+  "settings.demoDesc": "يستخدم حصة مشتركة محدودة عند عدم وجود مفتاح شخصي. المتبقي اليوم: {{remaining}}/{{limit}}.",
+  "settings.safariEvictionNote": "قد يمسح متصفح Safari بيانات الموقع بعد 7 أيام من عدم النشاط ما لم تُضف VoidCat إلى الشاشة الرئيسية أو تحتفظ بنسخة JSON.",
+  "settings.demoOn": "مفعّل",
+  "settings.demoOff": "تفعيل",
+  "errors.demoResetTime": "يُعاد التعيين حوالي {{time}}.",
+  "settings.copyDebugReport": "نسخ تقرير تشخيص آمن",
+  "settings.debugReportCopied": "تم نسخ التقرير دون مفاتيح أو مهام.",
+  "bootDump.backupReminder": "لديك {{stars}} نجمة محفوظة محلياً دون نسخة احتياطية حديثة. هل تحفظ نسخة JSON؟",
+  "bootDump.backupExportNow": "فتح النسخ",
+  "bootDump.backupLater": "لاحقاً",
+  "bootDump.fillExample": "تجربة مثال",
+  "bootDump.exampleText": "إنهاء العرض قبل الخامسة مساءً، شراء مستلزمات المنزل، مراسلة صديق حول الغد، قراءة 10 صفحات، وترتيب مجلد التنزيلات"
 }

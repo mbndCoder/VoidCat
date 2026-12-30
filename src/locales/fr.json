@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "Hors ligne (Manuel). Le retour en ligne vérifie d’abord la connexion.",
   "settings.switchToOfflineBtn": "Passer hors ligne",
   "settings.switchToOnlineBtn": "Revenir en ligne (IA)",
-  "dumbMode.duplicateToast": "Cette tâche est déjà dans votre liste."
+  "dumbMode.duplicateToast": "Cette tâche est déjà dans votre liste.",
+  "errors.modelNotFound": "Modèle introuvable ou non pris en charge par ce fournisseur. Vérifiez l’ID du modèle dans les Paramètres.",
+  "errors.demoQuotaExceeded": "Le quota de démo gratuite du jour est épuisé. Ajoutez votre clé API gratuite dans Paramètres > IA pour continuer.",
+  "screenZero.tryDemo": "Essayer la démo gratuite (limite quotidienne)",
+  "settings.demoTitle": "IA de démo gratuite (quota quotidien)",
+  "settings.demoDesc": "Utilise un quota partagé limité sans clé personnelle. Restant aujourd’hui : {{remaining}}/{{limit}}.",
+  "settings.safariEvictionNote": "Safari peut effacer les données après 7 jours d’inactivité sauf si VoidCat est ajouté à l’écran d’accueil ou sauvegardé en JSON.",
+  "settings.demoOn": "Actif",
+  "settings.demoOff": "Activer",
+  "errors.demoResetTime": "Réinitialisation vers {{time}}.",
+  "settings.copyDebugReport": "Copier un rapport de diagnostic sûr",
+  "settings.debugReportCopied": "Rapport copié (sans clés ni tâches).",
+  "bootDump.backupReminder": "Vous avez {{stars}} étoiles locales sans sauvegarde récente. Exporter un JSON ?",
+  "bootDump.backupExportNow": "Ouvrir sauvegarde",
+  "bootDump.backupLater": "Plus tard",
+  "bootDump.fillExample": "Essayer un exemple",
+  "bootDump.exampleText": "Finir les slides avant 17h, faire les courses, répondre à Sam pour demain, lire 10 pages et ranger les téléchargements"
 }

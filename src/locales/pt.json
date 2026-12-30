@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "Offline (Manual). Ao voltar online, a conexão é verificada primeiro.",
   "settings.switchToOfflineBtn": "Mudar para offline",
   "settings.switchToOnlineBtn": "Voltar online (IA)",
-  "dumbMode.duplicateToast": "Esta tarefa já está na sua lista."
+  "dumbMode.duplicateToast": "Esta tarefa já está na sua lista.",
+  "errors.modelNotFound": "Modelo não encontrado ou não compatível com este provedor. Verifique o ID do modelo nas Configurações.",
+  "errors.demoQuotaExceeded": "A cota gratuita de demonstração de hoje acabou. Adicione sua própria chave API gratuita em Configurações > IA para continuar.",
+  "screenZero.tryDemo": "Testar demo grátis (limite diário)",
+  "settings.demoTitle": "IA de demo gratuita (cota diária)",
+  "settings.demoDesc": "Usa uma cota compartilhada limitada sem chave pessoal. Restam {{remaining}}/{{limit}} hoje.",
+  "settings.safariEvictionNote": "O Safari pode limpar os dados após 7 dias sem uso, a menos que o VoidCat seja adicionado à Tela de Início ou salvo em backup JSON.",
+  "settings.demoOn": "Ativo",
+  "settings.demoOff": "Ativar",
+  "errors.demoResetTime": "Reinicia por volta de {{time}}.",
+  "settings.copyDebugReport": "Copiar relatório seguro",
+  "settings.debugReportCopied": "Relatório copiado (sem chaves nem tarefas).",
+  "bootDump.backupReminder": "Você tem {{stars}} estrelas locais sem backup recente. Salvar backup JSON?",
+  "bootDump.backupExportNow": "Abrir backup",
+  "bootDump.backupLater": "Depois",
+  "bootDump.fillExample": "Testar exemplo",
+  "bootDump.exampleText": "Concluir roteiro até 17h, fazer compras, responder amigo sobre amanhã, ler 10 páginas e organizar downloads"
 }

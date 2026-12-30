@@ -34,11 +34,23 @@ import { useVoidCatStore } from '../store/useVoidCatStore';
 import { useModalLayer } from '../hooks/useModalLayer';
 import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import type { AIErrorKind } from '../services/aiAdapter';
-import { cancelActiveAiRequests, classifyAiHttpError, pingAIProvider } from '../services/aiAdapter';
+import {
+  cancelActiveAiRequests,
+  classifyAiHttpError,
+  fetchDemoStatus,
+  formatDemoResetLocalTime,
+  getLastDemoQuotaResetIso,
+  pingAIProvider,
+  type DemoStatusPayload,
+} from '../services/aiAdapter';
+import { recordBackupExported } from '../core/backupReminder';
+import { buildSafeDebugReport } from '../utils/debugReport';
+import { isTinyAsrSupported } from '../services/tinyAsr';
 import {
   VOIDCAT_COFFEE_URL,
   VOIDCAT_GITHUB_URL,
   formatMemoryLineForDisplay,
+  resolveAiErrorTranslationKey,
   resolveDumbModeRecoveryStation,
   resolveErrorSettingsTarget,
   validateBackupPayload,
@@ -163,8 +175,25 @@ export const SettingsModal: React.FC = () => {
   const togglingConnectionRef = useRef(false);
   const toggleReqIdRef = useRef(0);
   const [modeFeedback, setModeFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [demoStatus, setDemoStatus] = useState<DemoStatusPayload | null>(null);
   const pingAbortRef = useRef<AbortController | null>(null);
   const pingReqIdRef = useRef(0);
+
+  const isNonStandaloneSafari =
+    typeof navigator !== 'undefined' &&
+    typeof window !== 'undefined' &&
+    /^((?!chrome|android|crios|fxios|edgios|opr).)*safari/i.test(navigator.userAgent) &&
+    !window.matchMedia?.('(display-mode: standalone)').matches &&
+    !(navigator as { standalone?: boolean }).standalone;
+
+  useEffect(() => {
+    if (!open || tab !== 'ai') return;
+    const controller = new AbortController();
+    void fetchDemoStatus(controller.signal).then((st) => {
+      if (!controller.signal.aborted) setDemoStatus(st);
+    });
+    return () => controller.abort();
+  }, [open, tab]);
 
   // Permanent Living Void Memory (read-only by default, pencil edit + 2-step delete)
   const [editingCoreMemory, setEditingCoreMemory] = useState(false);
@@ -175,6 +204,7 @@ export const SettingsModal: React.FC = () => {
   // Backup & Reset states
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [exportStatus, setExportStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [debugCopied, setDebugCopied] = useState(false);
   const [cutoffPickerOpen, setCutoffPickerOpen] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -319,6 +349,7 @@ export const SettingsModal: React.FC = () => {
       aiAdapter: adapter,
       baseUrl: mode.defaultBaseUrl,
       customModelId: mode.defaultModel,
+      useDemoMode: false,
     });
   };
 
@@ -434,6 +465,7 @@ export const SettingsModal: React.FC = () => {
           }
         });
         if (result === 'saved') {
+          recordBackupExported();
           setExportStatus({ ok: true, msg: translate(lang, 'settings.exportSaved') });
         } else if (result === 'error') {
           setExportStatus({ ok: false, msg: translate(lang, 'settings.exportFailed') });
@@ -459,6 +491,7 @@ export const SettingsModal: React.FC = () => {
           title: 'VoidCat Backup',
           url: uri,
         });
+        recordBackupExported();
         return;
       } catch {
         setExportStatus({ ok: false, msg: translate(lang, 'settings.exportFailed') });
@@ -476,6 +509,7 @@ export const SettingsModal: React.FC = () => {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
+    recordBackupExported();
     setExportStatus({ ok: true, msg: translate(lang, 'settings.exportSaved') });
   };
 
@@ -782,7 +816,7 @@ export const SettingsModal: React.FC = () => {
                               : 'border-[var(--vc-border)] bg-[var(--vc-bg)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
                           }`}
                         >
-                          <span dir="ltr" className="font-timer text-[11px]">
+                          <span dir="ltr" className="font-timer text-xs">
                             {modelId}
                           </span>
                           {active && <Check className="w-3 h-3 text-[var(--vc-amber)] shrink-0" />}
@@ -848,7 +882,11 @@ export const SettingsModal: React.FC = () => {
                     onChange={(e) => {
                       if (pinging) cancelActivePing();
                       setPingResult(null);
-                      void updateSettings({ apiKey: e.target.value });
+                      const nextKey = e.target.value;
+                      void updateSettings({
+                        apiKey: nextKey,
+                        ...(nextKey.trim() ? { useDemoMode: false } : {}),
+                      });
                     }}
                     placeholder={
                       settings.aiAdapter === 'gemini_rest'
@@ -881,7 +919,7 @@ export const SettingsModal: React.FC = () => {
                     if (openExternalUrlIfNative(url)) e.preventDefault();
                   }}
                   data-testid="settings-free-apikey-link"
-                  className="inline-flex items-center gap-1 mt-1.5 text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] transition-colors underline underline-offset-4 decoration-[var(--vc-border)] hover:decoration-[var(--vc-amber)]"
+                  className="inline-flex items-center gap-1 mt-1.5 text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] transition-colors underline underline-offset-4 decoration-[var(--vc-border)] hover:decoration-[var(--vc-amber)]"
                 >
                   <span>{translate(lang, 'settings.freeApiKeyHelp')}</span>
                 </a>
@@ -951,6 +989,7 @@ export const SettingsModal: React.FC = () => {
                         baseUrl: '',
                         apiKey: '',
                         customModelId: '',
+                        useDemoMode: false,
                       });
                     }}
                     className="min-h-[44px] px-3.5 rounded-xl border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] flex items-center gap-1.5"
@@ -978,23 +1017,36 @@ export const SettingsModal: React.FC = () => {
                       className="rounded-xl border border-[var(--vc-redline)]/45 bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
                     >
                       <p className="w-full sm:w-auto sm:flex-1 min-w-0 text-[var(--vc-redline)] break-words leading-5">
-                        {errKind === 'model'
+                        {errKind === 'model' && !visibleModelId.trim()
                           ? `${translate(lang, 'settings.pingFail')} ${translate(lang, 'settings.modelRequired')}`
-                          : `${translate(lang, 'settings.pingFail')} ${pingResult.detail}`}
+                          : errKind === 'model'
+                            ? `${translate(lang, 'settings.pingFail')} ${translate(lang, 'errors.modelNotFound')}`
+                            : errKind === 'demo_quota_exceeded'
+                              ? (() => {
+                                  const t = formatDemoResetLocalTime(
+                                    demoStatus?.resetsAtUtc ?? getLastDemoQuotaResetIso(),
+                                    lang
+                                  );
+                                  const base = translate(lang, 'errors.demoQuotaExceeded');
+                                  return t
+                                    ? `${base} ${translate(lang, 'errors.demoResetTime', { time: t })}`
+                                    : base;
+                                })()
+                              : `${translate(lang, 'settings.pingFail')} ${pingResult.detail}`}
                       </p>
                       <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                         <button
                           type="button"
                           data-testid="settings-ping-fix-btn"
                           onClick={() => focusSettingsField(target.focusTarget)}
-                          className="min-h-[36px] rounded-lg bg-[var(--vc-amber)] text-[var(--vc-on-amber)] px-3 py-1.5 text-[11px] font-medium hover:opacity-90"
+                          className="min-h-[36px] rounded-lg bg-[var(--vc-amber)] text-[var(--vc-on-amber)] px-3 py-1.5 text-xs font-medium hover:opacity-90"
                         >
                           {translate(lang, target.labelKey)}
                         </button>
                         <button
                           type="button"
                           onClick={() => void handlePing()}
-                          className="vc-btn min-h-[36px] rounded-lg px-3 py-1.5 text-[11px]"
+                          className="vc-btn min-h-[36px] rounded-lg px-3 py-1.5 text-xs"
                         >
                           {translate(lang, 'errors.retry')}
                         </button>
@@ -1003,6 +1055,50 @@ export const SettingsModal: React.FC = () => {
                   );
                 })()}
               </div>
+
+              {/* Opt-in Daily-Quota Demo AI Card (only shown when server/worker exposes demo or currently enabled) */}
+              {!settings.apiKey.trim() && (demoStatus?.enabled || settings.useDemoMode) && (
+                <div className="pt-3 border-t border-[var(--vc-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <span className="block text-xs font-medium text-[var(--vc-text)]">
+                      {translate(lang, 'settings.demoTitle')}
+                      {demoStatus?.provider && (
+                        <span dir="ltr" className="ms-1.5 font-timer text-[var(--vc-text-faint)] font-normal">
+                          ({demoStatus.provider === 'cloudflare_ai' ? 'Cloudflare AI' : demoStatus.provider})
+                        </span>
+                      )}
+                    </span>
+                    <p className="text-xs text-[var(--vc-text-muted)] leading-5">
+                      {translate(lang, 'settings.demoDesc', {
+                        remaining: demoStatus?.userRemaining ?? 0,
+                        limit: demoStatus?.userLimit ?? 10,
+                      })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-demo-toggle-btn"
+                    onClick={() => {
+                      setPingResult(null);
+                      const enabling = !settings.useDemoMode;
+                      void updateSettings(
+                        enabling
+                          ? { useDemoMode: true, baseUrl: '', apiKey: '', customModelId: '' }
+                          : { useDemoMode: false }
+                      );
+                    }}
+                    className={`min-h-[40px] px-4 rounded-xl text-xs font-medium shrink-0 border transition-colors ${
+                      settings.useDemoMode
+                        ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/15 text-[var(--vc-amber)]'
+                        : 'vc-btn'
+                    }`}
+                  >
+                    {settings.useDemoMode
+                      ? translate(lang, 'settings.demoOn')
+                      : translate(lang, 'settings.demoOff')}
+                  </button>
+                </div>
+              )}
 
               {/* Explicit Offline <-> Online Mode Switch */}
               <div className="pt-3 border-t border-[var(--vc-border)] space-y-2.5">
@@ -1047,12 +1143,16 @@ export const SettingsModal: React.FC = () => {
                       type="button"
                       data-testid="settings-offline-toggle-btn"
                       aria-busy={togglingConnection}
-                      disabled={togglingConnection || (isOfflineDumbMode && (pinging || isAiBusy))}
+                      disabled={togglingConnection}
                       onClick={async () => {
                         setModeFeedback(null);
+                        cancelActivePing();
+                        setPingResult(null);
                         if (isOfflineDumbMode) {
+                          if (useVoidCatStore.getState().isAiBusy) {
+                            cancelActiveAiRequests();
+                          }
                           const reqId = ++toggleReqIdRef.current;
-                          setPingResult(null);
                           togglingConnectionRef.current = true;
                           setTogglingConnection(true);
                           try {
@@ -1061,19 +1161,14 @@ export const SettingsModal: React.FC = () => {
                             if (!ok) {
                               const st = useVoidCatStore.getState();
                               if (st.lastAiErrorKind !== 'cancelled') {
-                                const msg =
-                                  st.lastAiErrorMessage || translate(lang, 'errors.networkTimeout');
+                                const msg = translate(
+                                  lang,
+                                  resolveAiErrorTranslationKey(st.lastAiErrorKind ?? 'network_timeout')
+                                );
                                 setModeFeedback({ ok: false, msg });
-                                setPingResult({
-                                  ok: false,
-                                  detail: msg,
-                                  errorKind: st.lastAiErrorKind ?? 'network_timeout',
-                                });
                               }
                             } else {
-                              const okMsg = translate(lang, 'settings.pingOk');
-                              setModeFeedback({ ok: true, msg: okMsg });
-                              setPingResult({ ok: true, detail: okMsg });
+                              setOpen(false);
                             }
                           } finally {
                             if (reqId === toggleReqIdRef.current) {
@@ -1085,13 +1180,11 @@ export const SettingsModal: React.FC = () => {
                           toggleReqIdRef.current += 1;
                           togglingConnectionRef.current = false;
                           setTogglingConnection(false);
-                          cancelActivePing();
-                          setPingResult(null);
+                          if (useVoidCatStore.getState().isAiBusy) {
+                            cancelActiveAiRequests();
+                          }
                           switchToOfflineMode();
-                          setModeFeedback({
-                            ok: true,
-                            msg: translate(lang, 'dumbMode.intentionalTitle'),
-                          });
+                          setOpen(false);
                         }
                       }}
                       className="vc-btn min-h-[42px] px-4 rounded-xl text-xs font-medium shrink-0 inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
@@ -1161,7 +1254,7 @@ export const SettingsModal: React.FC = () => {
                                 : 'settings.timerModePomodoro'
                             )}
                           </div>
-                          <p className="text-[11px] text-[var(--vc-text-faint)] mt-1 leading-5">
+                          <p className="text-xs text-[var(--vc-text-faint)] mt-1 leading-5">
                             {translate(
                               lang,
                               mode === 'ascending'
@@ -1178,7 +1271,7 @@ export const SettingsModal: React.FC = () => {
                 {settings.timerMode === 'pomodoro' && (
                   <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 text-xs">
                     <div className="space-y-1.5">
-                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                      <span className="block text-xs text-[var(--vc-text-faint)]">
                         {translate(lang, 'settings.pomoWork')}
                       </span>
                       <NumericStepper
@@ -1195,7 +1288,7 @@ export const SettingsModal: React.FC = () => {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                      <span className="block text-xs text-[var(--vc-text-faint)]">
                         {translate(lang, 'settings.pomoShortBreak')}
                       </span>
                       <NumericStepper
@@ -1212,7 +1305,7 @@ export const SettingsModal: React.FC = () => {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                      <span className="block text-xs text-[var(--vc-text-faint)]">
                         {translate(lang, 'settings.pomoLongBreak')}
                       </span>
                       <NumericStepper
@@ -1229,7 +1322,7 @@ export const SettingsModal: React.FC = () => {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <span className="block text-[11px] text-[var(--vc-text-faint)]">
+                      <span className="block text-xs text-[var(--vc-text-faint)]">
                         {translate(lang, 'settings.pomoCycles')}
                       </span>
                       <NumericStepper
@@ -1254,7 +1347,7 @@ export const SettingsModal: React.FC = () => {
                       <span className="block font-medium text-[var(--vc-text)]">
                         {translate(lang, 'settings.dayCutoffLabel')}
                       </span>
-                      <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      <p className="text-xs text-[var(--vc-text-faint)] leading-5">
                         {translate(lang, 'settings.dayCutoffDesc')}
                       </p>
                     </div>
@@ -1345,7 +1438,7 @@ export const SettingsModal: React.FC = () => {
                     <span className="block text-[var(--vc-text)] font-medium">
                       {translate(lang, 'settings.stealthMode')}
                     </span>
-                    <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                    <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
                       {translate(lang, 'settings.stealthModeDesc')}
                     </span>
                   </div>
@@ -1364,7 +1457,7 @@ export const SettingsModal: React.FC = () => {
                       <span className="block text-[var(--vc-text)] font-medium">
                         {translate(lang, 'settings.standbyPing')}
                       </span>
-                      <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
                         {translate(lang, 'settings.standbyPingDesc')}
                       </span>
                     </div>
@@ -1381,7 +1474,7 @@ export const SettingsModal: React.FC = () => {
 
                   {settings.silentStandbyPingEnabled && (
                     <div className="flex flex-wrap items-center gap-2.5 ps-1">
-                      <label htmlFor="vc-standby-hours" className="text-[11px] text-[var(--vc-text-muted)]">
+                      <label htmlFor="vc-standby-hours" className="text-xs text-[var(--vc-text-muted)]">
                         {translate(lang, 'settings.standbyDelayLabel')}
                       </label>
                       <NumericStepper
@@ -1428,7 +1521,7 @@ export const SettingsModal: React.FC = () => {
                     <span className="block text-[var(--vc-text)] font-medium">
                       {translate(lang, 'settings.breakEndNudge')}
                     </span>
-                    <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                    <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
                       {translate(lang, 'settings.breakEndNudgeDesc')}
                     </span>
                   </div>
@@ -1448,7 +1541,7 @@ export const SettingsModal: React.FC = () => {
                     <span className="block text-[var(--vc-text)] font-medium">
                       {translate(lang, 'settings.soundEffects')}
                     </span>
-                    <span className="block text-[11px] text-[var(--vc-text-faint)] leading-5">
+                    <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
                       {translate(lang, 'settings.soundEffectsDesc')}
                     </span>
                   </div>
@@ -1472,7 +1565,7 @@ export const SettingsModal: React.FC = () => {
                 {(notifStatus || settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) && (
                   <div
                     data-testid="settings-notif-status"
-                    className="rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-[11px] text-[var(--vc-text-muted)] leading-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
+                    className="rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs text-[var(--vc-text-muted)] leading-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
                   >
                     <p className="w-full sm:w-auto sm:flex-1 min-w-0 break-words">
                       {notifStatus ||
@@ -1489,7 +1582,7 @@ export const SettingsModal: React.FC = () => {
                           type="button"
                           data-testid="settings-notif-retry-btn"
                           onClick={() => void handleRetryNotificationPermission()}
-                          className="vc-btn min-h-[34px] px-3 rounded-lg text-[11px] shrink-0"
+                          className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
                         >
                           {translate(lang, 'settings.notifRetryBtn')}
                         </button>
@@ -1498,7 +1591,7 @@ export const SettingsModal: React.FC = () => {
                         type="button"
                         data-testid="settings-notif-test-btn"
                         onClick={() => void handleSendTestNotification()}
-                        className="vc-btn min-h-[34px] px-3 rounded-lg text-[11px] shrink-0"
+                        className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
                       >
                         {translate(lang, 'settings.notifTestBtn')}
                       </button>
@@ -1521,7 +1614,7 @@ export const SettingsModal: React.FC = () => {
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {memorySavedFeedback && (
-                      <span className="text-[11px] text-[var(--vc-done)] flex items-center gap-1 me-1">
+                      <span className="text-xs text-[var(--vc-done)] flex items-center gap-1 me-1">
                         <Check className="w-3 h-3" />
                         <span>{translate(lang, 'hud.save')}</span>
                       </span>
@@ -1598,7 +1691,7 @@ export const SettingsModal: React.FC = () => {
                                   className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-6"
                                 >
                                   {formatted.isReminder && formatted.formattedDate && (
-                                    <span className="inline-flex items-center rounded-md border border-[var(--vc-amber)]/35 bg-[var(--vc-amber)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--vc-amber)] shrink-0 max-w-full truncate">
+                                    <span className="inline-flex items-center rounded-md border border-[var(--vc-amber)]/35 bg-[var(--vc-amber)]/10 px-1.5 py-0.5 text-xs font-medium text-[var(--vc-amber)] shrink-0 max-w-full truncate">
                                       {formatted.formattedDate}
                                     </span>
                                   )}
@@ -1661,6 +1754,14 @@ export const SettingsModal: React.FC = () => {
 
               {/* Safe JSON Export / Import + Factory Reset */}
               <section className="pt-4 border-t border-[var(--vc-border)] space-y-3">
+                {!isInstalled && isNonStandaloneSafari && (
+                  <p
+                    data-testid="settings-safari-eviction-note"
+                    className="rounded-xl border border-[var(--vc-amber)]/35 bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs text-[var(--vc-text-muted)] leading-5"
+                  >
+                    {translate(lang, 'settings.safariEvictionNote')}
+                  </p>
+                )}
                 <label className="flex items-center gap-2.5 text-xs text-[var(--vc-text-muted)] cursor-pointer">
                   <input
                     type="checkbox"
@@ -1723,6 +1824,42 @@ export const SettingsModal: React.FC = () => {
                       testId="settings-import-error"
                     />
                   ))}
+
+                <div className="pt-2 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="settings-copy-debug-btn"
+                    onClick={async () => {
+                      const st = useVoidCatStore.getState();
+                      const report = buildSafeDebugReport({
+                        settings: st.settings,
+                        isOfflineDumbMode: st.isOfflineDumbMode,
+                        lastAiErrorKind: st.lastAiErrorKind,
+                        lastDemoResetIso: demoStatus?.resetsAtUtc ?? getLastDemoQuotaResetIso(),
+                        tasksCount: st.tasks.length,
+                        starsCount: st.constellationPoints.length,
+                        tinyAsrSupported: isTinyAsrSupported(),
+                        notificationPermission: notifPermState ?? getCurrentNotificationPermission(),
+                      });
+                      try {
+                        await navigator.clipboard.writeText(report);
+                        setDebugCopied(true);
+                        setTimeout(() => setDebugCopied(false), 2600);
+                      } catch {
+                        // ignore clipboard block
+                      }
+                    }}
+                    className="vc-btn min-h-[42px] px-4 rounded-xl text-xs inline-flex items-center gap-2"
+                  >
+                    {debugCopied ? <Check className="w-3.5 h-3.5 text-[var(--vc-done)]" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>
+                      {translate(
+                        lang,
+                        debugCopied ? 'settings.debugReportCopied' : 'settings.copyDebugReport'
+                      )}
+                    </span>
+                  </button>
+                </div>
 
                 <div className="pt-2">
                   {!resetConfirmOpen ? (
@@ -1944,7 +2081,7 @@ export const SettingsModal: React.FC = () => {
                   {settings.privacyLockEnabled && (
                     <span
                       data-testid="settings-lock-active-badge"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--vc-done)]/45 bg-[var(--vc-done)]/10 text-[11px] font-medium text-[var(--vc-done)]"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--vc-done)]/45 bg-[var(--vc-done)]/10 text-xs font-medium text-[var(--vc-done)]"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{translate(lang, 'settings.lockActiveBadge')}</span>
@@ -2074,14 +2211,14 @@ export const SettingsModal: React.FC = () => {
                         )}
                       </div>
                     ) : (
-                      <p className="text-[11px] text-[var(--vc-text-faint)] leading-5">
+                      <p className="text-xs text-[var(--vc-text-faint)] leading-5">
                         {translate(lang, 'lock.biometricUnavailable')}
                       </p>
                     )}
 
                     {biometricStatus &&
                       (biometricStatus === translate(lang, 'settings.biometricReady') ? (
-                        <p className="text-[11px] text-[var(--vc-done)] leading-5">
+                        <p className="text-xs text-[var(--vc-done)] leading-5">
                           {biometricStatus}
                         </p>
                       ) : (
@@ -2200,7 +2337,7 @@ export const SettingsModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void copyText(c.label, c.addr)}
-                            className="vc-btn min-h-[36px] px-3 rounded-lg text-[11px] flex items-center gap-1.5"
+                            className="vc-btn min-h-[36px] px-3 rounded-lg text-xs flex items-center gap-1.5"
                           >
                             {copiedAddr === c.label ? (
                               <Check className="w-3.5 h-3.5 text-[var(--vc-done)]" />

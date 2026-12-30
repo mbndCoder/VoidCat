@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const ZH_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: '语言', body: '在这里切换应用语言，界面方向会自动匹配。' },
-  g_sz_theme: { title: '主题', body: '保持“自动”跟随系统，或手动选择深色/浅色。' },
-  g_sz_start_ai: { title: '使用 AI 开始', body: '主要模式。填入 API 密钥后，Void 会帮你梳理任务并坦诚陪伴。' },
-  g_sz_start_off: { title: '离线继续', body: '没有网络或密钥？直接进入手动队列，所有数据仅保存在本机。' },
-  g_sz_settings: { title: 'AI 与模型设置', body: '选择 Gemini、OpenAI 兼容接口、Claude 或自定义地址并测试连接。' },
-  g_sz_privacy: { title: '隐私与条款', body: '查看本地存储内容、外发数据说明、AGPL-3.0 协议与 GitHub 链接。' },
   g_dump_input: { title: '清空大脑输入框', body: '把脑中的事直接写下来，不需要逗号或特定格式。' },
   g_dump_mic: { title: '语音输入按钮', body: '点击即可使用离线 tinyasr 语言包听写。未下载时会直接打开下载卡片。（也随时可用系统键盘语音输入。）' },
   g_dump_next: { title: '继续设置精力', body: '进入当前真实精力评估，然后生成今日队列。' },

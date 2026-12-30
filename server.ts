@@ -22,7 +22,7 @@ export function normalizeHttpsInputUrl(rawUrl: string): string {
 }
 
 const MAX_PROXY_RESPONSE_BYTES = 4 * 1024 * 1024;
-const SERVER_PROXY_TIMEOUT_MS = 35_000;
+const SERVER_PROXY_TIMEOUT_MS = 65_000;
 
 function expandIpv6ToHextets(ip: string): number[] | null {
   const clean = ip.toLowerCase().split('%')[0];
@@ -370,7 +370,7 @@ async function invokeCustomGeminiProxy(params: {
     if (opts.useJsonMime || opts.useMaxTokens !== false) {
       payload.generationConfig = {
         ...(opts.useJsonMime ? { responseMimeType: 'application/json' } : {}),
-        ...(opts.useMaxTokens !== false ? { maxOutputTokens: 8192 } : {}),
+        ...(opts.useMaxTokens !== false ? { maxOutputTokens: 16384 } : {}),
       };
     }
 
@@ -546,7 +546,7 @@ export async function dispatchGeminiRequest(params: {
       config.responseMimeType = 'application/json';
     }
     if (useMaxTokens) {
-      config.maxOutputTokens = 8192;
+      config.maxOutputTokens = 16384;
     }
     if (supportsThinkingLevel(modelName)) {
       config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
@@ -562,7 +562,7 @@ export async function dispatchGeminiRequest(params: {
         const timeoutPromise = new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             reject(Object.assign(new Error('Upstream AI request timed out'), { status: 504, code: 'UPSTREAM_TIMEOUT' }));
-          }, 28_000);
+          }, 60_000);
         });
         try {
           return await Promise.race([callPromise, timeoutPromise]);

@@ -1,0 +1,25 @@
+name: Bug Report
+description: Report a UI, sync, timer, voice, or AI bug in VoidCat
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe what you did and what went wrong (never paste API keys or private tasks).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: debug_report
+    attributes:
+      label: Safe Debug Report
+      description: Open Settings > Memory & Data > "Copy safe debug report" and paste it here (contains no keys or task content).
+      render: text
+    validations:
+      required: false

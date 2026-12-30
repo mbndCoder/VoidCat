@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "Offline (Manuell). Beim Zurückwechseln wird die Verbindung kurz geprüft.",
   "settings.switchToOfflineBtn": "Zu Offline wechseln",
   "settings.switchToOnlineBtn": "Zu Online (KI) wechseln",
-  "dumbMode.duplicateToast": "Diese Aufgabe steht bereits in deiner Liste."
+  "dumbMode.duplicateToast": "Diese Aufgabe steht bereits in deiner Liste.",
+  "errors.modelNotFound": "Modell nicht gefunden oder vom Anbieter nicht unterstützt. Prüfe die Modell-ID in den Einstellungen.",
+  "errors.demoQuotaExceeded": "Das heutige kostenlose Demo-Kontingent ist aufgebraucht. Hinterlege deinen kostenlosen API-Schlüssel unter Einstellungen > KI.",
+  "screenZero.tryDemo": "Kostenlose Demo testen (Tageslimit)",
+  "settings.demoTitle": "Kostenlose Demo-KI (Tageskontingent)",
+  "settings.demoDesc": "Nutzt ein begrenztes gemeinsames Kontingent ohne eigenen Schlüssel. Heute noch {{remaining}}/{{limit}} frei.",
+  "settings.safariEvictionNote": "Safari kann Daten nach 7 Tagen Inaktivität löschen, sofern VoidCat nicht zum Home-Bildschirm hinzugefügt oder als JSON gesichert wird.",
+  "settings.demoOn": "Aktiv",
+  "settings.demoOff": "Aktivieren",
+  "errors.demoResetTime": "Wird gegen {{time}} zurückgesetzt.",
+  "settings.copyDebugReport": "Sicheren Diagnosebericht kopieren",
+  "settings.debugReportCopied": "Bericht kopiert (ohne Schlüssel oder Aufgaben).",
+  "bootDump.backupReminder": "Du hast {{stars}} lokale Sterne ohne aktuelles Backup. JSON-Sicherung speichern?",
+  "bootDump.backupExportNow": "Backup öffnen",
+  "bootDump.backupLater": "Später",
+  "bootDump.fillExample": "Beispiel ausprobieren",
+  "bootDump.exampleText": "Präsentation bis 17 Uhr fertigstellen, einkaufen, Sam wegen morgen schreiben, 10 Seiten lesen und Downloads aufräumen"
 }

@@ -14,11 +14,13 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-103%2F103%20passing-18181b?style=flat-square" alt="Tests: 103/103 Passing" />
+  <a href="https://github.com/mbndCoder/VoidCat/actions/workflows/ci.yml"><img src="https://github.com/mbndCoder/VoidCat/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
 <p>
-  <strong><a href="https://voidcat.mbnd.ir">🚀 Open Web App (voidcat.mbnd.ir)</a></strong>
+  <strong><a href="https://voidcat.mbnd.ir">Open Web App (voidcat.mbnd.ir)</a></strong>
+  &nbsp;·&nbsp;
+  <strong><a href="https://voidcat.mbnd-coder.workers.dev/">Global Mirror (workers.dev)</a></strong>
   &nbsp;·&nbsp;
   <strong><a href="README.fa.md">🇮🇷 نسخه فارسی (Persian README)</a></strong>
   &nbsp;·&nbsp;
@@ -51,7 +53,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
   <sub>
     <a href="#launch-film">Launch Film</a> ·
     <a href="#mechanisms">Mechanisms</a> ·
-    <a href="#science">Science (28 pillars)</a> ·
+    <a href="#science">Research Principles (29 refs)</a> ·
     <a href="#faq">FAQ</a> ·
     <a href="#architecture">Architecture</a> ·
     <a href="#quick-start">Quick Start</a> ·
@@ -191,9 +193,9 @@ VoidCat looks deceptively minimal on the surface because the complexity lives un
 
 <a id="science"></a>
 
-## Scientific Foundations (Peer-Reviewed, Non-Debunked)
+## Research-Inspired Design Principles
 
-VoidCat intentionally rejects pop-psychology myths (no "21-day habit rule," no literal "dopamine detox," no "manifestation/frequency" claims, no debunked "ego depletion" framing). Every core design choice maps to established peer-reviewed literature:
+VoidCat is **not** a clinically trialed medical device or therapy. Its UX choices are inspired by established behavioral-science literature (and intentionally avoid pop-psychology myths such as the "21-day habit rule," literal "dopamine detox," "manifestation/frequency" claims, or debunked "ego depletion" framing):
 
 1. **Cognitive Load Theory (Single-Card Blinder)**
    Sweller, J. (1988). *Cognitive Load During Problem Solving: Effects on Learning*. Cognitive Science, 12(2), 257–285. [doi:10.1207/s15516709cog1202_4](https://doi.org/10.1207/s15516709cog1202_4)
@@ -322,7 +324,7 @@ VoidCat intentionally rejects pop-psychology myths (no "21-day habit rule," no l
     Milkman, K. L., Minson, J. A., & Volpp, K. G. M. (2014). *Holding the Hunger Games hostage at the gym: An evaluation of temptation bundling*. Management Science, 60(2), 283–299. [doi:10.1287/mnsc.2013.1784](https://doi.org/10.1287/mnsc.2013.1784)
     Distant goals lose motivational pull to immediate friction, so Void pulls the finish line into the present with one concrete visible boundary (plus optional natural pairing with zero fake rewards), pairs time estimates with setup/switching friction (see #17), ties scheduled future steps to concrete times or physical triggers (see #7), and breaks low-battery (`<= 30%`) queue ties toward shorter starter steps.
 
-> **Honest engineering note on live AI behavior:** No LLM is 100% deterministic. In adversarial red-team runs on `gemini-flash-lite-latest`, Void consistently rejected self-loathing, permanent-surrender pacts ("eat and sleep forever"), victimhood manipulation, AI-dependence isolation, 3-hour Notion procrastination, and fake quick swipes, while honoring genuine pain and self-harm boundaries. Smaller models can still occasionally produce a minor typo or slightly mixed register, which is why hard rules (never auto-marking Done, blocking unsolicited deletions/deferrals on pain reports, filtering jokes out of memory) are enforced in deterministic TypeScript code in `src/core/logic.ts` rather than trusting prompt text alone.
+> **Honest note on AI model quality:** Void's real-world quality depends heavily on the AI model you connect. Stronger models handle messy brain dumps, subtle pushback, and multilingual tone well; smaller, weaker, or overloaded free-tier models can miss items, hallucinate, misclassify priority, or wobble on nuance. That is why hard safety rules (never auto-marking Done, blocking unsolicited deletions/deferrals on pain reports, filtering jokes out of memory, and supplementing missed brain-dump clauses) live in deterministic TypeScript code in `src/core/logic.ts` rather than trusting prompt text alone.
 
 ---
 
@@ -412,7 +414,7 @@ Different tools. A paper journal is ideal for long-form thinking, emotional proc
 <details>
 <summary><strong>How do I know VoidCat isn't saving my jokes or overwriting my manual constraints?</strong></summary>
 
-`manualMemoryLines` you add or edit directly in Settings are locked read-only against AI overwrites and deletions. Absurd jokes and roleplay ("I am a nutmeg trying to become wheat") are explicitly filtered out of memory, and automated regression tests verify joke protection, memory wipes, and deletion reconciliation.
+`manualMemoryLines` you add or edit directly in Settings are locked read-only against AI overwrites and deletions. Absurd jokes and surreal roleplay are explicitly filtered out of memory, and automated regression tests verify joke protection, memory wipes, and deletion reconciliation.
 </details>
 
 <details>
@@ -448,7 +450,7 @@ Yes. Automated tests verify deterministic layout, browser-safe DOM height cappin
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
 - **Voice input honesty:** In-app voice uses **offline-only `tinyasr` WASM** across Web, Linux, Windows, macOS, Android, and iOS (tapping the mic before downloading jumps straight to Settings > Voice Pack). Online voice is cleanly left to your device or mobile keyboard.
 - **Bundle efficiency:** Main app JS bundle is `~514 kB` (`~138 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
-- **Quality gate:** `tsc --noEmit` (0 errors), `103/103` automated unit and regression tests (`src/core/logic.test.ts`), and clean `vite build` with precached PWA entries. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
+- **Quality gate:** `npm run lint` (`tsc --noEmit`), `npm test` (`src/core/logic.test.ts`), and `npm run build` (Vite + PWA). Live status is shown in the CI badge above. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---
 
@@ -470,14 +472,22 @@ Open `http://localhost:3000`, pick your language and theme, then either add your
 ### Scripts
 
 ```bash
-npm run lint                                      # TypeScript typecheck (tsc --noEmit)
-./node_modules/.bin/tsx --test src/core/logic.test.ts   # 103 unit & regression tests
-npm run build                                     # Production Vite + PWA build
+npm run lint    # TypeScript typecheck (tsc --noEmit)
+npm test        # Unit & regression tests (src/core/logic.test.ts)
+npm run build   # Production Vite + PWA build
 ```
 
-### Optional Self-Hosted Server Key
+### Optional Self-Hosted Server or Cloudflare Daily-Quota Demo
 
-VoidCat ships with no API key (`.env.example` leaves `GEMINI_API_KEY=""`). If you self-host the Express server privately and want a default server-side Gemini key, copy `.env.example` to `.env.local` and set `GEMINI_API_KEY`. Never commit `.env.local`.
+VoidCat ships with no API key (`.env.example` leaves `GEMINI_API_KEY=""`).
+
+- **Express (`server.ts`):** copy `.env.example` to `.env.local` and set `GEMINI_API_KEY`. Never commit `.env.local`.
+- **Cloudflare Workers (`worker/index.ts`, `wrangler.jsonc`):** supports **any** provider for the optional daily-quota **Free Demo AI** endpoint (`/api/demo/status`, `/api/demo/dispatch`):
+  - **Built-in Cloudflare Workers AI (`env.AI`, zero API key):** bound automatically via `"ai": { "binding": "AI" }` (`10,000` free Neurons/day resetting `00:00 UTC`, default `@cf/qwen/qwen3-30b-a3b-fp8`).
+  - **Any OpenAI-compatible URL** (Groq, OpenRouter, DeepSeek, Cerebras, Mistral, etc.): set `DEMO_PROVIDER=openai_compatible`, `DEMO_BASE_URL`, `DEMO_MODEL`, and secret `DEMO_API_KEY`.
+  - **Gemini:** set secret `GEMINI_API_KEY` (or `DEMO_API_KEY`) and optional `DEMO_MODEL` / `DEMO_BASE_URL`.
+  - **Anthropic:** set `DEMO_PROVIDER=anthropic`, `DEMO_MODEL`, and secret `DEMO_API_KEY`.
+  - **Persistent daily caps:** bind a KV namespace named `DEMO_QUOTA_KV` (defaults: `DEMO_DAILY_GLOBAL_LIMIT=200`, `DEMO_DAILY_PER_USER_LIMIT=10`, keyed by salted SHA-256 hash of IP + UTC date). Without a KV binding, each Worker isolate falls back to in-memory counting.
 
 ---
 

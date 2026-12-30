@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const JA_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: '言語', body: 'ここでアプリの言語を切り替えられます。文字方向も自動で合わさります。' },
-  g_sz_theme: { title: 'テーマ', body: '端末に合わせる「自動」、またはダーク／ライトを手動選択できます。' },
-  g_sz_start_ai: { title: 'AIで始める', body: '基本モードです。APIキーを設定すると、Voidがタスク整理と率直なサポートを行います。' },
-  g_sz_start_off: { title: 'オフラインで続ける', body: 'ネットやAPIキーがなくても、そのまま手動キューへ入れます。すべて端末内に保存されます。' },
-  g_sz_settings: { title: 'AI・モデル設定', body: 'Gemini、OpenAI互換、Claude、カスタムURLを選んで接続テストできます。' },
-  g_sz_privacy: { title: 'プライバシーと規約', body: 'ローカル保存内容、送信データ、AGPL-3.0ライセンス、GitHubを確認できます。' },
   g_dump_input: { title: '頭の中を書き出す欄', body: 'カンマや形式を気にせず、思いついたことをそのまま書けます。' },
   g_dump_mic: { title: '音声入力ボタン', body: 'オフラインのtinyasrパックで音声入力できます。未ダウンロード時は直接ダウンロード画面が開きます。（キーボード音声入力もいつでも使えます。）' },
   g_dump_next: { title: 'エネルギー設定へ', body: 'キュー作成前に今のエネルギーレベルを設定します。' },

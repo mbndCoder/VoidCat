@@ -111,6 +111,7 @@ export function createDefaultSettings(): AppSettings {
     baseUrl: '',
     apiKey: '',
     customModelId: '',
+    useDemoMode: false,
     sttEngine: 'decoupled_tinyasr_silero_vad',
     localSttModelPack: null,
     localSttDownloaded: false,

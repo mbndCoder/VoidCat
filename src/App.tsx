@@ -36,9 +36,11 @@ const SurvivalSky = lazy(() =>
 const SettingsModal = lazy(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
-const QaTimeTravelDrawer = lazy(() =>
-  import('./components/QaTimeTravelDrawer').then((m) => ({ default: m.QaTimeTravelDrawer }))
-);
+const QaTimeTravelDrawer = import.meta.env.DEV
+  ? lazy(() =>
+      import('./components/QaTimeTravelDrawer').then((m) => ({ default: m.QaTimeTravelDrawer }))
+    )
+  : null;
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -88,6 +90,7 @@ export default function App() {
   const checkDueScheduledTasks = useVoidCatStore((s) => s.checkDueScheduledTasks);
 
   const isQaMode =
+    import.meta.env.DEV &&
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('qa') === '1';
 
@@ -277,7 +280,7 @@ export default function App() {
             {settingsMounted && <SettingsModal />}
             {privacyMounted && <PrivacyModal />}
             {tourActive && <InteractiveTutorial />}
-            {isQaMode && <QaTimeTravelDrawer />}
+            {isQaMode && QaTimeTravelDrawer && <QaTimeTravelDrawer />}
           </Suspense>
         </div>
       </AppErrorBoundary>

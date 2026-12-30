@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to VoidCat are recorded here.
+
+## Unreleased (post-`v1.0.9`)
+
+### Added
+- **Multi-provider Cloudflare Daily-Quota Demo Worker** (`worker/index.ts`, `worker/quota.ts`, `wrangler.jsonc`): supports built-in Cloudflare Workers AI (`env.AI`, 10,000 free Neurons/day), any OpenAI-compatible URL (Groq, OpenRouter, DeepSeek, Cerebras, etc.), Gemini, and Anthropic with hashed-IP daily quotas (`DEMO_QUOTA_KV`, optimized to 1 KV write per request).
+- **Demo quota reset timestamp**: shows exact local reset time when the daily demo limit is reached.
+- **Safe Debug Report button** (`Settings > Memory & Data`): copies a redacted diagnostic snapshot (zero API keys, zero task titles, zero memory lines).
+- **Calm monthly backup reminder** on `BootDumpView` when a user has 15+ stars and no backup in the last 30 days.
+- **First-visit sample brain dump chip** on `BootDumpView` (shown only when input and queue are empty).
+- **SEO & social share assets**: `public/og-image.jpg`, `public/og-image-fa.jpg`, `public/robots.txt`, `public/sitemap.xml`, canonical URL, Open Graph/Twitter cards, and `SoftwareApplication` JSON-LD.
+- **GitHub Issue Templates** for bug reports and AI model compatibility tracking.
+- **Safari 7-day eviction notice** inside `Settings > Memory & Data` for non-standalone Safari browsers.
+- `npm test` script in `package.json`.
+
+### Fixed
+- Error classification for `404` / unsupported models (including `gemini-3.8-flash`) now maps cleanly to `errors.modelNotFound` instead of `server_error` or `settings.modelRequired`.
+- Longer slow-network / thinking-model timeouts (`35s` ping, `75s` inference, `110s` wall, `maxOutputTokens: 16384`).
+- Eliminated double/triple flashing AI errors behind `SettingsModal` and raised global auto-clear timeout from `4.5s` to `10s`.
+- Settings Offline/Online toggle no longer locks during ping, cancels in-flight checks, and closes Settings automatically into the target screen.
+- `useDemoMode` is no longer bypassed when a default provider `baseUrl` remained in settings.
+- `tinyasr` offline voice pack no longer wipes `localSttDownloaded` on transient CacheStorage/IDB read errors, and re-checks cache before redirecting.
+- `CatPopup` no longer auto-closes after passive `app_actions` when no card mutation ran.
+- `next_task` blocks unsolicited task creation when chat only contains a short greeting.
+- Improved run-on ADHD brain-dump splitting for unpunctuated Persian and English prose.
+- Removed leftover hardcoded word (`مسواک`) from `EXPLICIT_TASK_OR_SUGGESTION_PATTERN` and removed leftover personal joke text from `masterPrompt.ts` and docs.
+- Upgraded `59` micro-text lines (`10px`/`11px`) across production components to readable `text-xs` (`12px`).
+- Gated `QaTimeTravelDrawer` behind `import.meta.env.DEV` so no QA bundle ships in production.
+- Trimmed duplicate prose across `masterPrompt.ts` to reduce token overhead and improve small-model instruction focus.
+- Removed unused `metadata.json`, `autoprefixer`, and `72` dead `g_sz_*` guide locale entries; moved build-only packages to `devDependencies`.
+- Replaced static README test-count badge with live GitHub Actions CI badge, added `voidcat.mbnd-coder.workers.dev` beside `voidcat.mbnd.ir`, and clarified model-quality limits.
+
+## `v1.0.9`
+- VPN Fake-IP compatibility, PBKDF2-v2 passcode hashing, offline autopsy log pruning, LIFO modal focus trap, cross-tab AI lock hardening, compact `boot_up_audit` prompt, starter-block duplicate rejection, and 15/15 cross-platform release artifacts.

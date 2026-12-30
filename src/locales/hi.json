@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "ऑफलाइन (मैन्युअल)। वापस ऑनलाइन जाते समय पहले कनेक्शन जांचा जाता है।",
   "settings.switchToOfflineBtn": "ऑफलाइन पर जाएं",
   "settings.switchToOnlineBtn": "ऑनलाइन (AI) पर लौटें",
-  "dumbMode.duplicateToast": "यह कार्य पहले से आपकी सूची में है।"
+  "dumbMode.duplicateToast": "यह कार्य पहले से आपकी सूची में है।",
+  "errors.modelNotFound": "मॉडल नहीं मिला या इस प्रदाता द्वारा समर्थित नहीं है। सेटिंग्स में मॉडल ID जांचें।",
+  "errors.demoQuotaExceeded": "आज का मुफ्त डेमो कोटा समाप्त हो गया है। जारी रखने के लिए सेटिंग्स > AI में अपनी मुफ्त API कुंजी जोड़ें।",
+  "screenZero.tryDemo": "मुफ्त डेमो आज़माएं (दैनिक सीमा)",
+  "settings.demoTitle": "मुफ्त डेमो AI (दैनिक कोटा)",
+  "settings.demoDesc": "निजी कुंजी न होने पर सीमित साझा कोटा उपयोग करता है। आज शेष: {{remaining}}/{{limit}}।",
+  "settings.safariEvictionNote": "यदि VoidCat को होम स्क्रीन पर न जोड़ा जाए या JSON बैकअप न लिया जाए, तो Safari 7 दिन निष्क्रिय रहने पर डेटा मिटा सकता है।",
+  "settings.demoOn": "सक्रिय",
+  "settings.demoOff": "चालू करें",
+  "errors.demoResetTime": "लगभग {{time}} पर रीसेट होगा।",
+  "settings.copyDebugReport": "सुरक्षित डिबग रिपोर्ट कॉपी करें",
+  "settings.debugReportCopied": "रिपोर्ट कॉपी हो गई (कोई कुंजी या कार्य नहीं)।",
+  "bootDump.backupReminder": "हाल के बैकअप के बिना {{stars}} स्थानीय तारे हैं। JSON बैकअप सहेजें?",
+  "bootDump.backupExportNow": "बैकअप खोलें",
+  "bootDump.backupLater": "बाद में",
+  "bootDump.fillExample": "उदाहरण आज़माएं",
+  "bootDump.exampleText": "शाम 5 बजे से पहले स्लाइड की रूपरेखा पूरी करें, किराना खरीदें, कल के लिए संदेश भेजें, 10 पन्ने पढ़ें और डाउनलोड फ़ोल्डर व्यवस्थित करें"
 }

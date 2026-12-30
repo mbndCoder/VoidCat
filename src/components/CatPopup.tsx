@@ -282,7 +282,7 @@ export const CatPopup: React.FC = () => {
               <h2 id="void-sheet-title" className="text-base font-semibold text-[var(--vc-text)] leading-tight">
                 {translate(lang, 'catPopup.title')}
               </h2>
-              <p className="text-[11px] text-[var(--vc-text-faint)] truncate mt-0.5">
+              <p className="text-xs text-[var(--vc-text-faint)] truncate mt-0.5">
                 {isAiBusy
                   ? translate(lang, 'bootBattery.processing')
                   : isOfflineDumbMode
@@ -473,7 +473,7 @@ export const CatPopup: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--vc-border)]">
-                <span className="text-[11px] text-[var(--vc-text-muted)]">
+                <span className="text-xs text-[var(--vc-text-muted)]">
                   {translate(lang, 'catPopup.deferCustomLabel')}
                 </span>
                 <NumericStepper
@@ -633,7 +633,7 @@ export const CatPopup: React.FC = () => {
             >
               {isOfflineDumbMode && (
                 <div className="space-y-2">
-                  <p className="text-[11px] font-medium text-[var(--vc-text-faint)]">
+                  <p className="text-xs font-medium text-[var(--vc-text-faint)]">
                     {translate(lang, 'catPopup.offlineToolsTitle')}
                   </p>
                   <div className="grid grid-cols-1 gap-2 text-start">
@@ -655,7 +655,7 @@ export const CatPopup: React.FC = () => {
                           <span className="block text-xs font-medium text-[var(--vc-text)]">
                             {translate(lang, 'catPopup.manualShred')}
                           </span>
-                          <span className="block text-[11px] text-[var(--vc-text-muted)] leading-5 mt-0.5">
+                          <span className="block text-xs text-[var(--vc-text-muted)] leading-5 mt-0.5">
                             {translate(lang, 'catPopup.offlineShredDesc')}
                           </span>
                         </span>
@@ -689,7 +689,7 @@ export const CatPopup: React.FC = () => {
                         <span className="block text-xs font-medium text-[var(--vc-text)]">
                           {translate(lang, 'catPopup.offlineCaptureTool')}
                         </span>
-                        <span className="block text-[11px] text-[var(--vc-text-muted)] leading-5 mt-0.5">
+                        <span className="block text-xs text-[var(--vc-text-muted)] leading-5 mt-0.5">
                           {translate(lang, 'catPopup.offlineCaptureDesc')}
                         </span>
                       </span>
@@ -728,7 +728,7 @@ export const CatPopup: React.FC = () => {
                               canDeferActive ? 'catPopup.criticalDefer' : 'catPopup.offlineNormalDeferTitle'
                             )}
                           </span>
-                          <span className="block text-[11px] text-[var(--vc-text-muted)] leading-5 mt-0.5">
+                          <span className="block text-xs text-[var(--vc-text-muted)] leading-5 mt-0.5">
                             {translate(
                               lang,
                               canDeferActive ? 'catPopup.offlineDeferDesc' : 'catPopup.offlineNormalDeferDesc'
@@ -756,7 +756,7 @@ export const CatPopup: React.FC = () => {
                           <span className="block text-xs font-medium text-[var(--vc-text)]">
                             {translate(lang, 'catPopup.offlineUrgeTool')}
                           </span>
-                          <span className="block text-[11px] text-[var(--vc-text-muted)] leading-5 mt-0.5">
+                          <span className="block text-xs text-[var(--vc-text-muted)] leading-5 mt-0.5">
                             {translate(lang, 'catPopup.offlineUrgeDesc')}
                           </span>
                         </span>
@@ -918,7 +918,7 @@ export const CatPopup: React.FC = () => {
                     className="w-full min-h-[40px] px-3 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text)]"
                   />
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] text-[var(--vc-text-muted)]">
+                    <span className="text-xs text-[var(--vc-text-muted)]">
                       {translate(lang, 'catPopup.deferCustomLabel')}
                     </span>
                     <NumericStepper

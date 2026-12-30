@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const TR_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: 'Dil', body: 'Uygulama dilini buradan değiştir. Metin yönü otomatik uyarlanır.' },
-  g_sz_theme: { title: 'Tema', body: 'Cihazına uyması için Otomatik bırak ya da Koyu/Açık seç.' },
-  g_sz_start_ai: { title: 'Yapay Zekâ ile Başla', body: 'Ana mod. API anahtarıyla Void işlerini düzenler ve dürüstçe eşlik eder.' },
-  g_sz_start_off: { title: 'Çevrimdışı Devam Et', body: 'İnternet veya anahtar yok mu? Doğrudan manuel sıraya geç. Her şey cihazda kalır.' },
-  g_sz_settings: { title: 'Yapay Zekâ ve Model Ayarları', body: 'Gemini, OpenAI uyumlu, Claude veya özel uç nokta seçip bağlantıyı test et.' },
-  g_sz_privacy: { title: 'Gizlilik ve Koşullar', body: 'Nelerin yerelde kaldığını, nelerin dışarı gittiğini, AGPL-3.0 ve GitHub bağlantısını gör.' },
   g_dump_input: { title: 'Zihin Boşaltma Kutusu', body: 'Aklındakileri düz metinle yaz; virgül veya özel biçim gerekmez.' },
   g_dump_mic: { title: 'Sesli Giriş', body: 'Çevrimdışı tinyasr paketiyle dikte etmek için dokun. Henüz indirilmediyse doğrudan indirme ekranı açılır. (Klavye diktesi her zaman hazır.)' },
   g_dump_next: { title: 'Enerjiye Geç', body: 'Sırayı oluşturmadan önce güncel enerjini işaretlemeye geçer.' },

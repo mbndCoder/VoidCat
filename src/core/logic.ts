@@ -1901,13 +1901,15 @@ function splitMessySegmentRecursively(segment: string): string[] {
     }
   }
 
-  // 3. Split long run-on clauses on explicit transition connectors
+  // 3. Split long run-on clauses on explicit transition connectors (keep decimals intact)
   const finalParts: string[] = [];
   for (const part of afterCommas) {
-    if (part.length > 48) {
+    if (part.length > 36) {
       const transitionParts = part
-        .split(/\s+(?:و\s+بعدش|بعدش|و\s+همچنین|همچنین|بعدشم|بعداً|بعدا|and\s+then|also\s+need\s+to|then\s+i\s+need\s+to|then)\s+/i)
-        .map((p) => stripListPrefix(p))
+        .split(
+          /\s+(?:و\s+بعدش(?:\s+باید)?|بعدش(?:\s+باید)?|ولی\s+قبلش(?:\s+باید)?|قبلش(?:\s+باید)?|بعد\s+باید|راستی(?:\s+یه\s+چیز\s+دیگه)?|اصلاً?\s+یادم\s+رفت|یادت\s+نره|یه\s+چیز\s+دیگه|یک\s+چیز\s+دیگه|و\s+همچنین|همچنین|بعدشم|بعداً|بعدا|and\s+before\s+that|after\s+that|by\s+the\s+way|oh\s+and|oh\s+wait|i\s+also\s+forgot|don't\s+forget\s+to|and\s+then|also\s+need\s+to|then\s+i\s+need\s+to|then)\s+/i
+        )
+        .map((p) => stripListPrefix(p).replace(/^(?:باید|که)\s+/, '').trim())
         .filter((p) => p.length >= 4);
       if (transitionParts.length >= 2) {
         finalParts.push(...transitionParts);
@@ -3003,6 +3005,10 @@ export function resolveAiErrorTranslationKey(kind?: string | null): string {
       return 'errors.missingApiKey';
     case 'invalid_api_key':
       return 'errors.invalidApiKey';
+    case 'model':
+      return 'errors.modelNotFound';
+    case 'demo_quota_exceeded':
+      return 'errors.demoQuotaExceeded';
     case 'quota_or_rate_limit':
     case 'auth_or_quota':
       return 'errors.quotaOrRateLimit';
@@ -4496,7 +4502,7 @@ const EXPLICIT_URGENCY_OR_CRITICAL_PATTERN =
   /(حیاتی|فوری|ضروری|خیلی\s*مهم|بسیار\s*مهم|مهمه|مهم\s*است|واجب|اجباری|ددلاین|امتحان|آزمون|کنکور|قسط|اجاره|قبض|چک|مالیات|بیمه|وام|تسویه|دارو|دکتر|پزشک|بیمارستان|آزمایشگاه|اورژانس|نسخه|پرواز|بلیت|بلیط|مصاحبه|قرارداد|دادگاه|پایان[\s\u200c]*نامه|دفاع|پاسپورت|ویزا|مشتری|سایت\s*خوابیده|باگ\s*تولید|قرار\s*مهم|جلسه\s*مهم|ارائه|تحویل|حتما|حتماً|باید\s*امروز|آخرین\s*مهلت|مهلت|critical|urgent|important|deadline|exam|must\s+(do|finish|submit|send)|asap|high\s*priority|emergency|bill|rent|medicine|doctor|appointment|due\s*today|tax(?:es)?|invoice|payment|contract|flight|ticket|interview|thesis|defense|court|visa|passport|fine|overdue|outage|production\s+bug|hospital|lab|insurance|loan|client\s+delivery|submission|عاجل|ضروري|مهم\s*جدا|موعد|امتحان|فاتورة|ضريبة|تأمين|قرض|رحلة|تذكرة|مقابلة|عقد|محكمة|جواز|تأشيرة|تسليم|acil|önemli|dringend|wichtig|urgente|importante|срочно|важно|紧急|重要|緊急|긴급)/i;
 
 const EXPLICIT_TASK_OR_SUGGESTION_PATTERN =
-  /(پیشنهاد|خودت\s*(بگو|انتخاب|بچین|بده|یه|یک)|چی\s*کار\s*کنم|چیکار\s*کنم|چه\s*کاری|یه\s*(کار|چیزی)\s*(بگو|بده|انتخاب)|بیکارم|حوصلم\s*سر\s*رفته|حوصله[\u200c\s]*ام\s*سر\s*رفته|کار\s*بعدی|تسک|کار\s*جدید|کارت\s*(بساز|بذار|بزار)|اضافه\s*کن|ب[ذز]ار(ش)?\s*(تو|توی|در|رو|روی|واسه|برای)?|بنویس|بساز|عوض(ش)?\s*کن|جایگزین|تغییر(ش)?\s*بده|برنامه\s*(بچین|بریز|امروز)|باید\s+\S+|(?:^|[\s،.!؟])می[\s\u200c]*خوام\s+(?!خسته)\S+|(?:^|[\s،.!؟])برم\s+\S+|بنداز(ش)?|یادم\s*(باشه|بنداز|بیار)|یادش\s*بنداز|یادآوری|یادآور|مسواک|suggest|recommend|pick\s+(one|something|a\s+task)?\s*(for\s+me)?|you\s+(choose|pick|decide|suggest)|give\s+me\s+(a\s+task|something)|what\s+should\s+i|next\s+task|add\s+(a\s+)?task|create\s+(a\s+)?task|replace|swap|change\s+(the\s+)?task|plan|remind\s+me|defer|postpone|schedule|i\s+(?:want|wanna|need|have|plan|am\s+going|gonna)\s+to\s+\S+|let(?:'s|\s+me)\s+\S+|put\s+.+\s+on\s+a\s+card|اقترح|أضف|أريد\s+أن|مهمة|öner|vorschlag|suggère|sugiere|предложи|建议|提案|추천)/i;
+  /(پیشنهاد|خودت\s*(بگو|انتخاب|بچین|بده|یه|یک)|چی\s*کار\s*کنم|چیکار\s*کنم|چه\s*کاری|یه\s*(کار|چیزی)\s*(بگو|بده|انتخاب)|بیکارم|حوصلم\s*سر\s*رفته|حوصله[\u200c\s]*ام\s*سر\s*رفته|کار\s*بعدی|تسک|کار\s*جدید|کارت\s*(بساز|بذار|بزار)|اضافه\s*کن|ب[ذز]ار(ش)?\s*(تو|توی|در|رو|روی|واسه|برای)?|بنویس|بساز|عوض(ش)?\s*کن|جایگزین|تغییر(ش)?\s*بده|برنامه\s*(بچین|بریز|امروز)|باید\s+\S+|(?:^|[\s،.!؟])می[\s\u200c]*خوام\s+(?!خسته)\S+|(?:^|[\s،.!؟])برم\s+\S+|بنداز(ش)?|یادم\s*(باشه|بنداز|بیار)|یادش\s*بنداز|یادآوری|یادآور|suggest|recommend|pick\s+(one|something|a\s+task)?\s*(for\s+me)?|you\s+(choose|pick|decide|suggest)|give\s+me\s+(a\s+task|something)|what\s+should\s+i|next\s+task|add\s+(a\s+)?task|create\s+(a\s+)?task|replace|swap|change\s+(the\s+)?task|plan|remind\s+me|defer|postpone|schedule|i\s+(?:want|wanna|need|have|plan|am\s+going|gonna)\s+to\s+\S+|let(?:'s|\s+me)\s+\S+|put\s+.+\s+on\s+a\s+card|اقترح|أضف|أريد\s+أن|مهمة|öner|vorschlag|suggère|sugiere|предложи|建议|提案|추천)/i;
 
 const NEGATED_URGENCY_PATTERN =
   /(حیاتی\s*نیست|فوری\s*نیست|مهم\s*نیست|واجب\s*نیست|ضروری\s*نیست|نه\s*حیاتی|از\s*حیاتی\s*در\s*(?:بیار|بیارید|آور|بیاور)|حیاتی\s*(?:نکن|نش(?:ه|ود)|ش?\s*رو\s*بردار|نباش(?:ه|د))|غیر[\s\u200c]*(?:حیاتی|فوری)|(?:بذار|بزار)(?:ش)?\s*رو(?:ی)?\s*عادی|عادی(?:ش)?\s*کن|not\s+(?:so\s+)?(?:critical|urgent|important)|no\s+longer\s+(?:critical|urgent|important)|isn['’]t\s+(?:critical|urgent|important)|don['’]t\s+mark\s+.*\s+critical|remove\s+(?:it\s+|this\s+)?from\s+critical|unmark\s+(?:as\s+)?critical|make\s+(?:it|this)\s+normal|downgrade\s+(?:to\s+normal|from\s+critical)|ليس\s+(?:عاجلا|ضروريا|مهما)|اجعل(?:ها|ه)\s*عادية)/i;
@@ -5038,6 +5044,7 @@ export function resolveErrorSettingsTarget(
   switch (errorKind) {
     case 'missing_api_key':
     case 'invalid_api_key':
+    case 'demo_quota_exceeded':
     case 'auth_or_quota':
     case 'missing_key':
     case 'auth':

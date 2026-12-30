@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "Offline (Manual Mode). Reconnecting runs a quick connection check before switching back to AI.",
   "settings.switchToOfflineBtn": "Switch to Offline",
   "settings.switchToOnlineBtn": "Switch to Online (AI)",
-  "dumbMode.duplicateToast": "This task is already in your list."
+  "dumbMode.duplicateToast": "This task is already in your list.",
+  "errors.modelNotFound": "Model not found or unsupported by this provider. Check the Model ID in Settings.",
+  "errors.demoQuotaExceeded": "Today’s free demo quota is used up. Add your own free API key in Settings > AI to continue.",
+  "screenZero.tryDemo": "Try Free Demo (Daily Limit)",
+  "settings.demoTitle": "Free Demo AI (Daily Quota)",
+  "settings.demoDesc": "Uses a limited shared demo key when you have no personal API key. {{remaining}}/{{limit}} left today.",
+  "settings.safariEvictionNote": "Safari may clear browser data after 7 days of inactivity unless VoidCat is added to your Home Screen or backed up to JSON.",
+  "settings.demoOn": "Active",
+  "settings.demoOff": "Enable",
+  "errors.demoResetTime": "Resets around {{time}}.",
+  "settings.copyDebugReport": "Copy safe debug report",
+  "settings.debugReportCopied": "Debug report copied (no keys or tasks included).",
+  "bootDump.backupReminder": "You have {{stars}} stars saved locally with no recent backup. Save a JSON backup?",
+  "bootDump.backupExportNow": "Open Backup",
+  "bootDump.backupLater": "Later",
+  "bootDump.fillExample": "Try an example",
+  "bootDump.exampleText": "Finish presentation outline before 5pm, buy groceries, message Alex about tomorrow, read 10 pages, and tidy the downloads folder"
 }

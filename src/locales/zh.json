@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "当前为离线手动模式。切回在线前会先快速检测连接。",
   "settings.switchToOfflineBtn": "切换到离线",
   "settings.switchToOnlineBtn": "切回在线 (AI)",
-  "dumbMode.duplicateToast": "该任务已在列表中。"
+  "dumbMode.duplicateToast": "该任务已在列表中。",
+  "errors.modelNotFound": "未找到该模型或当前服务商不支持。请在设置中检查模型 ID。",
+  "errors.demoQuotaExceeded": "今天的免费演示额度已用完。请在设置 > AI 中填入你自己的免费 API 密钥以继续。",
+  "screenZero.tryDemo": "免费试用演示（每日限额）",
+  "settings.demoTitle": "免费演示 AI（每日限额）",
+  "settings.demoDesc": "在没有个人密钥时使用受限共享额度。今日剩余：{{remaining}}/{{limit}}。",
+  "settings.safariEvictionNote": "若未将 VoidCat 添加到主屏幕或导出 JSON 备份，Safari 可能在 7 天未使用后清除本地数据。",
+  "settings.demoOn": "已启用",
+  "settings.demoOff": "启用",
+  "errors.demoResetTime": "大约在 {{time}} 重置。",
+  "settings.copyDebugReport": "复制安全诊断报告",
+  "settings.debugReportCopied": "已复制诊断报告（不含密钥和任务内容）。",
+  "bootDump.backupReminder": "本地已有 {{stars}} 颗星且近期未备份。要导出 JSON 备份吗？",
+  "bootDump.backupExportNow": "打开备份",
+  "bootDump.backupLater": "稍后",
+  "bootDump.fillExample": "试试示例",
+  "bootDump.exampleText": "下午5点前完成演示提纲，买菜，回复朋友关于明天的消息，阅读10页书，整理下载文件夹"
 }

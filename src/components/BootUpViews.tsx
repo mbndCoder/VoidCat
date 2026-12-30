@@ -9,6 +9,11 @@ import { ErrorActionBanner } from './ErrorActionBanner';
 import { voiceStt } from '../services/stt';
 import { NumericStepper } from './NumericStepper';
 import { shouldSuggestZeroBasedReview } from '../core/logic';
+import {
+  dismissBackupReminder,
+  readBackupReminderTimestamps,
+  shouldSuggestBackupReminder,
+} from '../core/backupReminder';
 import type { TaskPriority } from '../types/voidcat';
 
 export const BootDumpView: React.FC = () => {
@@ -30,6 +35,8 @@ export const BootDumpView: React.FC = () => {
   const dismissZeroBasedReview = useVoidCatStore((s) => s.dismissZeroBasedReview);
   const dropStaleBacklogAndParked = useVoidCatStore((s) => s.dropStaleBacklogAndParked);
   const setSkyOverlayOpen = useVoidCatStore((s) => s.setSkyOverlayOpen);
+  const openSettingsAt = useVoidCatStore((s) => s.openSettingsAt);
+  const constellation = useVoidCatStore((s) => s.constellationPoints);
   const currentSession = useVoidCatStore((s) => s.currentSession);
   const getActiveTask = useVoidCatStore((s) => s.getActiveTask);
 
@@ -47,6 +54,16 @@ export const BootDumpView: React.FC = () => {
     lastZeroBasedReviewAt: memory.lastZeroBasedReviewAt,
     nowMs,
   });
+  const [backupDismissedLocal, setBackupDismissedLocal] = useState(false);
+  const backupMeta = readBackupReminderTimestamps();
+  const showBackupReminder =
+    !backupDismissedLocal &&
+    shouldSuggestBackupReminder({
+      starsCount: constellation.length,
+      lastBackupExportAt: backupMeta.lastBackupExportAt,
+      lastBackupPromptDismissedAt: backupMeta.lastBackupPromptDismissedAt,
+      nowMs,
+    });
   const [listening, setListening] = useState(false);
   const [voiceLevel, setVoiceLevel] = useState(0);
   const [sttError, setSttError] = useState<string | null>(null);
@@ -99,7 +116,7 @@ export const BootDumpView: React.FC = () => {
             {isOfflineDumbMode && (
               <span
                 data-testid="boot-offline-badge"
-                className="px-2 py-1 rounded-lg border border-[var(--vc-amber)]/50 bg-[var(--vc-amber)]/10 text-[10px] font-medium text-[var(--vc-amber)] shrink-0"
+                className="px-2 py-1 rounded-lg border border-[var(--vc-amber)]/50 bg-[var(--vc-amber)]/10 text-xs font-medium text-[var(--vc-amber)] shrink-0"
               >
                 {translate(lang, 'dumbMode.intentionalTitle')}
               </span>
@@ -119,6 +136,38 @@ export const BootDumpView: React.FC = () => {
         {freezeWakeCheckBanner && (
           <div className="mb-4 rounded-xl border border-[var(--vc-amber)]/40 bg-[var(--vc-surface)] p-4 text-xs leading-6 text-[var(--vc-text)]">
             {translate(lang, 'bootDump.freezeWakeBanner')}
+          </div>
+        )}
+
+        {showBackupReminder && (
+          <div
+            data-testid="backup-reminder-banner"
+            className="mb-4 rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] p-4 space-y-3 text-xs"
+          >
+            <p className="text-[var(--vc-text)] leading-6">
+              {translate(lang, 'bootDump.backupReminder', { stars: constellation.length })}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-testid="backup-reminder-open-btn"
+                onClick={() => openSettingsAt('memory')}
+                className="vc-btn px-3 py-2 rounded-lg min-h-[40px] text-[var(--vc-amber)]"
+              >
+                {translate(lang, 'bootDump.backupExportNow')}
+              </button>
+              <button
+                type="button"
+                data-testid="backup-reminder-later-btn"
+                onClick={() => {
+                  dismissBackupReminder();
+                  setBackupDismissedLocal(true);
+                }}
+                className="vc-btn px-3 py-2 rounded-lg min-h-[40px]"
+              >
+                {translate(lang, 'bootDump.backupLater')}
+              </button>
+            </div>
           </div>
         )}
 
@@ -201,9 +250,21 @@ export const BootDumpView: React.FC = () => {
           className="w-full rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 text-sm sm:text-base leading-7 text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] resize-y"
         />
 
-        <p className="mt-2.5 text-xs text-[var(--vc-text-faint)] leading-5">
-          {translate(lang, 'bootDump.preAppHint')}
-        </p>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[var(--vc-text-faint)] leading-5">
+            {translate(lang, 'bootDump.preAppHint')}
+          </p>
+          {!bootDumpDraft.trim() && tasks.length === 0 && (
+            <button
+              type="button"
+              data-testid="boot-fill-example-btn"
+              onClick={() => setBootDumpDraft(translate(lang, 'bootDump.exampleText'))}
+              className="text-xs text-[var(--vc-amber)] hover:underline shrink-0 min-h-[32px] px-1"
+            >
+              {translate(lang, 'bootDump.fillExample')}
+            </button>
+          )}
+        </div>
 
         {sttError && (
           <ErrorActionBanner
@@ -293,7 +354,7 @@ export const BootBatteryView: React.FC = () => {
         {isOfflineDumbMode && (
           <span
             data-testid="battery-offline-badge"
-            className="mb-4 px-2.5 py-1 rounded-lg border border-[var(--vc-amber)]/50 bg-[var(--vc-amber)]/10 text-[11px] font-medium text-[var(--vc-amber)]"
+            className="mb-4 px-2.5 py-1 rounded-lg border border-[var(--vc-amber)]/50 bg-[var(--vc-amber)]/10 text-xs font-medium text-[var(--vc-amber)]"
           >
             {translate(lang, 'dumbMode.intentionalTitle')}
           </span>
@@ -530,7 +591,7 @@ export const DumbModeView: React.FC = () => {
             className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 space-y-2"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[var(--vc-text-muted)]">
+              <span className="text-xs font-medium text-[var(--vc-text-muted)]">
                 {translate(lang, 'bootDump.title')}
               </span>
               <button

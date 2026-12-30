@@ -105,7 +105,7 @@ export const NumericStepper: React.FC<NumericStepperProps> = ({
         {unit && (
           <span
             dir="auto"
-            className="text-[11px] text-[var(--vc-text-faint)] select-none min-w-0 truncate"
+            className="text-xs text-[var(--vc-text-faint)] select-none min-w-0 truncate"
           >
             {unit}
           </span>

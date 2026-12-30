@@ -105,6 +105,7 @@ export interface AppSettings {
   baseUrl: string;
   apiKey: string;
   customModelId: string;
+  useDemoMode?: boolean;
   sttEngine: STTEngine;
   localSttModelPack: string | null;
   localSttDownloaded: boolean;

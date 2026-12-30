@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const DE_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: 'Sprache', body: 'Wechsle hier die Sprache. Die Textrichtung passt sich automatisch an.' },
-  g_sz_theme: { title: 'Design', body: 'Lass Auto für dein System an oder wähle Dunkel bzw. Hell manuell.' },
-  g_sz_start_ai: { title: 'Mit KI starten', body: 'Der Hauptmodus. Mit API-Schlüssel ordnet Void deine Aufgaben und bleibt ehrlich.' },
-  g_sz_start_off: { title: 'Offline fortfahren', body: 'Kein Internet oder Schlüssel? Geh direkt in die manuelle Liste. Alles bleibt lokal.' },
-  g_sz_settings: { title: 'KI- & Modelleinstellungen', body: 'Wähle Gemini, OpenAI-kompatibel, Claude oder einen eigenen Endpunkt und teste die Verbindung.' },
-  g_sz_privacy: { title: 'Datenschutz & Bedingungen', body: 'Sieh genau, was lokal bleibt, was gesendet wird, AGPL-3.0 und GitHub.' },
   g_dump_input: { title: 'Gedankenspeicher', body: 'Schreib alles frei hinein, ohne Kommas oder festes Format.' },
   g_dump_mic: { title: 'Sprachtaste', body: 'Tippen für Offline-Diktat mit dem tinyasr-Paket. Falls noch nicht geladen, öffnet sich direkt der Download. (Tastatur-Diktat geht jederzeit.)' },
   g_dump_next: { title: 'Weiter zur Energie', body: 'Geht zur ehrlichen Energieeinschätzung vor dem Start der Warteschlange.' },

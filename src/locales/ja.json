@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "オフライン（手動）中です。オンラインに戻る前に接続を確認します。",
   "settings.switchToOfflineBtn": "オフラインへ切替",
   "settings.switchToOnlineBtn": "オンライン（AI）へ戻す",
-  "dumbMode.duplicateToast": "このタスクは既にリストにあります。"
+  "dumbMode.duplicateToast": "このタスクは既にリストにあります。",
+  "errors.modelNotFound": "モデルが見つからないか、このプロバイダーでは非対応です。設定でモデル ID を確認してください。",
+  "errors.demoQuotaExceeded": "本日の無料デモ枠を使い切りました。続けるには設定 > AI で無料の API キーを入力してください。",
+  "screenZero.tryDemo": "無料デモを試す（1日上限あり）",
+  "settings.demoTitle": "無料デモ AI（1日枠）",
+  "settings.demoDesc": "個人キーがない場合に共有の制限枠を使います。本日の残り: {{remaining}}/{{limit}}。",
+  "settings.safariEvictionNote": "ホーム画面に追加するか JSON バックアップを取らないと、Safari は 7 日間の未使用後にデータを消去する場合があります。",
+  "settings.demoOn": "有効",
+  "settings.demoOff": "有効にする",
+  "errors.demoResetTime": "{{time}} ごろにリセットされます。",
+  "settings.copyDebugReport": "安全な診断レポートをコピー",
+  "settings.debugReportCopied": "キーやタスクを含まない診断レポートをコピーしました。",
+  "bootDump.backupReminder": "最近のバックアップがない状態で {{stars}} 個の星があります。JSON を保存しますか？",
+  "bootDump.backupExportNow": "バックアップへ",
+  "bootDump.backupLater": "あとで",
+  "bootDump.fillExample": "例を試す",
+  "bootDump.exampleText": "17時までに資料の構成を終える、買い物、明日の件で連絡する、10ページ読む、ダウンロードフォルダを整理する"
 }

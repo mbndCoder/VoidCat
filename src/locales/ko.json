@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "오프라인(수동) 상태입니다. 온라인 전환 시 먼저 연결을 확인합니다.",
   "settings.switchToOfflineBtn": "오프라인으로 전환",
   "settings.switchToOnlineBtn": "온라인(AI)으로 복귀",
-  "dumbMode.duplicateToast": "이 작업은 이미 목록에 있습니다."
+  "dumbMode.duplicateToast": "이 작업은 이미 목록에 있습니다.",
+  "errors.modelNotFound": "모델을 찾을 수 없거나 이 제공자에서 지원되지 않습니다. 설정에서 모델 ID를 확인하세요.",
+  "errors.demoQuotaExceeded": "오늘의 무료 데모 한도를 모두 사용했습니다. 계속하려면 설정 > AI에서 무료 API 키를 입력하세요.",
+  "screenZero.tryDemo": "무료 데모 체험(일일 한도)",
+  "settings.demoTitle": "무료 데모 AI(일일 한도)",
+  "settings.demoDesc": "개인 키가 없을 때 제한된 공유 한도를 사용합니다. 오늘 남음: {{remaining}}/{{limit}}.",
+  "settings.safariEvictionNote": "홈 화면에 추가하거나 JSON 백업을 하지 않으면 Safari가 7일 미사용 후 데이터를 지울 수 있습니다.",
+  "settings.demoOn": "사용 중",
+  "settings.demoOff": "사용",
+  "errors.demoResetTime": "{{time}} 무렵 초기화됩니다.",
+  "settings.copyDebugReport": "안전한 진단 리포트 복사",
+  "settings.debugReportCopied": "키와 작업 내용이 없는 리포트를 복사했습니다.",
+  "bootDump.backupReminder": "최근 백업 없이 로컬에 별 {{stars}}개가 있습니다. JSON 백업을 저장할까요?",
+  "bootDump.backupExportNow": "백업 열기",
+  "bootDump.backupLater": "나중에",
+  "bootDump.fillExample": "예시 채우기",
+  "bootDump.exampleText": "오후 5시 전 발표 개요 끝내기, 장 보기, 내일 약속 연락하기, 10쪽 읽기, 다운로드 폴더 정리"
 }

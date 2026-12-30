@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "روی حالت آفلاین (دستی) هستی. هنگام بازگشت به آنلاین، ابتدا اتصال بررسی می‌شود تا در صورت خطا گیر نکنی.",
   "settings.switchToOfflineBtn": "رفتن به آفلاین",
   "settings.switchToOnlineBtn": "بازگشت به آنلاین (AI)",
-  "dumbMode.duplicateToast": "این کار قبلاً در لیست تو ثبت شده است."
+  "dumbMode.duplicateToast": "این کار قبلاً در لیست تو ثبت شده است.",
+  "errors.modelNotFound": "این مدل پیدا نشد یا توسط این سرویس‌دهنده پشتیبانی نمی‌شود. نام مدل را در تنظیمات بررسی کن.",
+  "errors.demoQuotaExceeded": "سهمیه دمو رایگان امروز تمام شده است. برای ادامه، کلید API رایگان خودت را در تنظیمات > هوش مصنوعی وارد کن.",
+  "screenZero.tryDemo": "امتحان دمو رایگان (سهمیه روزانه)",
+  "settings.demoTitle": "هوش مصنوعی دمو رایگان (سهمیه روزانه)",
+  "settings.demoDesc": "وقتی کلید شخصی نداری از سهمیه محدود مشترک استفاده می‌کند. باقی‌مانده امروز: {{remaining}} از {{limit}}.",
+  "settings.safariEvictionNote": "مرورگر Safari ممکن است پس از ۷ روز بی‌استفادگی داده‌های سایت را پاک کند؛ برای جلوگیری، VoidCat را به صفحه اصلی اضافه کن یا بکاپ JSON بگیر.",
+  "settings.demoOn": "فعال",
+  "settings.demoOff": "فعال‌سازی",
+  "errors.demoResetTime": "زمان ریست تقریبی: {{time}}.",
+  "settings.copyDebugReport": "کپی گزارش دیباگ امن",
+  "settings.debugReportCopied": "گزارش فنی بدون کلید و بدون متن کارها کپی شد.",
+  "bootDump.backupReminder": "{{stars}} ستاره روی این دستگاه داری و مدت زیادی است بکاپ نگرفته‌ای. یک بکاپ JSON ذخیره کنی؟",
+  "bootDump.backupExportNow": "باز کردن بکاپ",
+  "bootDump.backupLater": "بعداً",
+  "bootDump.fillExample": "امتحان با یک مثال",
+  "bootDump.exampleText": "تکمیل اسلایدها تا ساعت ۵ عصر، خرید نان و میوه، پیام دادن به دوستم درباره قرار فردا، مطالعه ۱۰ صفحه کتاب و مرتب کردن پوشه دانلودها"
 }

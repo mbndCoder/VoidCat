@@ -113,7 +113,9 @@ import { translate } from '../locales';
 import {
   type AIErrorKind,
   cancelActiveAiRequests,
+  formatDemoResetLocalTime,
   getAiCancelEpoch,
+  getLastDemoQuotaResetIso,
   invokeVoidCatAI,
   pingAIProvider,
   setQaSimulatedFailure,
@@ -681,7 +683,7 @@ function broadcastChange(type: string) {
 let undoToastTimeout: ReturnType<typeof setTimeout> | null = null;
 let aiErrorToastTimeout: ReturnType<typeof setTimeout> | null = null;
 
-function scheduleAiErrorAutoClear(clearFn: () => void, ms = 4500) {
+function scheduleAiErrorAutoClear(clearFn: () => void, ms = 10_000) {
   if (aiErrorToastTimeout) clearTimeout(aiErrorToastTimeout);
   aiErrorToastTimeout = setTimeout(() => {
     aiErrorToastTimeout = null;
@@ -690,7 +692,14 @@ function scheduleAiErrorAutoClear(clearFn: () => void, ms = 4500) {
 }
 
 function getLocalizedErrorMessage(lang: string, kind?: AIErrorKind | null): string {
-  return translate(lang, resolveAiErrorTranslationKey(kind));
+  const base = translate(lang, resolveAiErrorTranslationKey(kind));
+  if (kind === 'demo_quota_exceeded') {
+    const localTime = formatDemoResetLocalTime(getLastDemoQuotaResetIso(), lang);
+    if (localTime) {
+      return `${base} ${translate(lang, 'errors.demoResetTime', { time: localTime })}`;
+    }
+  }
+  return base;
 }
 
 interface PreTourSnapshot {
@@ -1681,12 +1690,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
           }
           const errKind: AIErrorKind = res.errorKind ?? 'network_timeout';
           const localizedErr = getLocalizedErrorMessage(state.settings.uiLanguage, errKind);
-          scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+          if (!opts?.viaSettings) {
+            scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+          }
           set({
             isAiBusy: false,
             isOfflineDumbMode: true,
             lastAiErrorKind: errKind,
-            lastAiErrorMessage: localizedErr,
+            lastAiErrorMessage: opts?.viaSettings ? null : localizedErr,
             catEyeState: 'offline',
           });
           return false;
@@ -1698,12 +1709,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
             state.settings.uiLanguage,
             'network_timeout'
           );
-          scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+          if (!opts?.viaSettings) {
+            scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+          }
           set({
             isAiBusy: false,
             isOfflineDumbMode: true,
             lastAiErrorKind: 'network_timeout',
-            lastAiErrorMessage: localizedErr,
+            lastAiErrorMessage: opts?.viaSettings ? null : localizedErr,
             catEyeState: 'offline',
           });
           return false;
@@ -6107,12 +6120,13 @@ export const useVoidCatStore = create<VoidCatStore>()(
           Boolean(get().pendingEscapeCheck) ||
           Boolean(get().pendingDeferralOffer) ||
           Boolean(get().pendingStyleProposal);
+        // Close CatPopup immediately only after an executed card/session mutation or navigation.
+        // Never slam CatPopup shut for passive app_actions (e.g., battery/sound changes) when no card changed.
         const didExecuteDirectChange =
           appliedDirectMutation ||
           executedDirectDeferral ||
           executedLiveRestEdit ||
-          navigatedToOtherView ||
-          executedAppAction;
+          navigatedToOtherView;
 
         // Close CatPopup immediately after any executed direct change (even if secondary hint chips exist)
         // so the user sees the new/updated card or station right away. Keep open only for pure chat,
@@ -8105,8 +8119,15 @@ export const useVoidCatStore = create<VoidCatStore>()(
           let sessionId = existingSessionId;
           let nextSession: DailySession | null = state.currentSession;
 
+          const hasSubstantiveUserChat = realChatMessages.some((m) => {
+            if (m.role !== 'user') return false;
+            const cleaned = m.text.trim().replace(/[.!?؟،,;:\s]+$/g, '').toLowerCase();
+            if (!cleaned) return false;
+            const pureGreeting = /^(hi|hello|hey|yo|سلام|درود|خوبی|چطوری|مرحبا|hola|salut|bonjour|hallo|merhaba|привет|你好|嗨|こんにちは|안녕|olá|oi|नमस्ते)(\s+(void|وُید|وید|cat|there|دوست|من))?$/i;
+            return !pureGreeting.test(cleaned);
+          });
           const canCreateTasks =
-            (evalCtx.hasActionableContext || hasRealUserChat) && !parsed.needs_user_input;
+            (evalCtx.hasActionableContext || hasSubstantiveUserChat) && !parsed.needs_user_input;
 
           if (canCreateTasks && parsed.primary_task?.title) {
             const cleanTitle = stripInternalMemoryTags(stripEmojis(parsed.primary_task.title));
@@ -10055,6 +10076,13 @@ configureVoiceStt(() => {
     settings: s,
     onMissingPack: () => {
       useVoidCatStore.getState().openSettingsAt('timer', 'stt');
+    },
+    onRecoveredPack: (modelPack) => {
+      void useVoidCatStore.getState().updateSettings({
+        localSttModelPack: modelPack,
+        localSttDownloaded: true,
+        sttEngine: 'decoupled_tinyasr_silero_vad',
+      });
     },
   };
 });

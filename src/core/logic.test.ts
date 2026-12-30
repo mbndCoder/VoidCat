@@ -4088,8 +4088,8 @@ test('calcPausedTimerIdleMinutes suppresses false 11m away notices after breaks 
 
   // High-ping AI adapter timeouts & SurvivalSky 120k smooth scroll mapping
   const aiSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
-  assert.ok(aiSrc.includes('FAST_PING_TIMEOUT_MS = 25_000'));
-  assert.ok(aiSrc.includes('INFERENCE_TIMEOUT_MS = 45_000'));
+  assert.ok(aiSrc.includes('FAST_PING_TIMEOUT_MS = 35_000'));
+  assert.ok(aiSrc.includes('INFERENCE_TIMEOUT_MS = 75_000'));
   const skySrc = fs.readFileSync(path.resolve('src/components/SurvivalSky.tsx'), 'utf8');
   assert.ok(skySrc.includes('computeSkyScrollMapping(totalHeight, viewportSize.h, 120_000)'));
 });
@@ -5457,7 +5457,7 @@ test('masterPrompt enforces anti-sycophancy honest mirror (DBT validation+change
   const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
   assert.ok(promptSrc.includes('ANTI-SYCOPHANCY & HONEST MIRROR'));
   assert.ok(promptSrc.includes('Validate the real pain or feeling'));
-  assert.ok(promptSrc.includes('living just to eat and sleep is harmless'));
+  assert.ok(promptSrc.includes('reject self-insult without flattering permanent surrender'));
   assert.ok(promptSrc.includes('Kindness never flatters avoidance'));
   assert.ok(promptSrc.includes('zero mid-word foreign letter leaks'));
   assert.ok(!/don't owe yourself fake energy/i.test(promptSrc));
@@ -5542,7 +5542,7 @@ test('mobile hardening: void-leak sanitizer, telemetry rename, day rollover, hea
 
   // 4. Master prompt guards against pushing rest on headache and removes today_voided_titles leak source
   const promptSrc = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
-  assert.ok(promptSrc.includes('I have a headache'));
+  assert.ok(promptSrc.includes('Headache / low energy without asking to stop'));
   assert.equal(promptSrc.includes('today_voided_titles'), false);
 
   // 5. Card entrance CSS must NOT use forwards fill-mode (otherwise it overrides inline drag transform)
@@ -5714,7 +5714,7 @@ test('rc3 instant notification channel, modal animations, single universal APK C
   const { GUIDE_COPY_IDS, getGuideCopy, loadGuideLocale } = await import('../data/guideCopy');
   assert.ok(GUIDE_COPY_IDS.includes('g_set_uiscale'));
   assert.ok(GUIDE_COPY_IDS.includes('g_set_lock'));
-  assert.ok(GUIDE_COPY_IDS.length >= 62);
+  assert.ok(GUIDE_COPY_IDS.length >= 56);
 
   for (const lang of ['fa', 'en', 'ar', 'es', 'fr', 'de', 'tr', 'ru', 'zh', 'ja', 'ko', 'pt', 'hi']) {
     await loadGuideLocale(lang);
@@ -5722,7 +5722,7 @@ test('rc3 instant notification channel, modal animations, single universal APK C
       const item = getGuideCopy(lang, id);
       assert.ok(item.title.trim().length > 0, `${lang} missing title for ${id}`);
       assert.ok(item.body.trim().length > 0, `${lang} missing body for ${id}`);
-      if (lang !== 'en' && id !== 'g_sz_privacy') {
+      if (lang !== 'en') {
         const enItem = getGuideCopy('en', id);
         assert.notEqual(item.body, enItem.body, `${lang} body for ${id} fell back to English`);
       }
@@ -6679,10 +6679,10 @@ test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplic
 
   const adapterSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
   assert.ok(adapterSrc.includes("'cancelled'"), 'AIErrorKind must distinguish user cancellation');
-  assert.ok(adapterSrc.includes('maxOutputTokens: 8192'), 'Gemini direct REST must set maxOutputTokens: 8192');
+  assert.ok(adapterSrc.includes('maxOutputTokens: 16384'), 'Gemini direct REST must set maxOutputTokens: 16384');
   assert.ok(adapterSrc.includes('max_tokens: 4096'), 'OpenAI-compatible must set max_tokens: 4096');
   const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
-  assert.ok(serverSrc.includes('maxOutputTokens: 8192'), 'server.ts Gemini paths must set maxOutputTokens: 8192');
+  assert.ok(serverSrc.includes('maxOutputTokens = 16384') || serverSrc.includes('maxOutputTokens: 16384'), 'server.ts Gemini paths must set maxOutputTokens: 16384');
 
   // 5. Store concurrency & dedup invariants
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
@@ -6850,7 +6850,7 @@ test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplic
   assert.ok(storeSrc.includes('preservedSttModelPack') || storeSrc.includes('preservedSttPack'), 'performFactoryReset must preserve downloaded offline voice pack metadata');
   assert.ok(storeSrc.includes('cancelActiveAiOperation: () => {'), 'Store must provide cancelActiveAiOperation releasing cross-tab lock and empty autopsy stations');
   assert.ok(hudSrc.includes('cancelActiveAiOperation()'), 'FixedHud Cancel must invoke cancelActiveAiOperation');
-  assert.ok(storeSrc.includes('(evalCtx.hasActionableContext || hasRealUserChat) && !parsed.needs_user_input'), 'next_task must honor explicit real chat requests even when backlog is empty');
+  assert.ok(storeSrc.includes('(evalCtx.hasActionableContext || hasSubstantiveUserChat) && !parsed.needs_user_input'), 'next_task must honor explicit substantive chat requests while blocking empty greetings');
   assert.ok(bootViewsSrc.includes('data-testid="dumb-draft-edit-btn"'), 'DumbModeView drafts must provide dedicated pencil edit button');
   assert.ok(bootViewsSrc.includes('data-testid="dumb-draft-edit-textarea"'), 'DumbModeView draft edit must use multi-line textarea');
   assert.ok(bootViewsSrc.includes('data-testid="dumb-mode-cancel-btn"'), 'DumbModeView reconnect must offer Cancel while connecting');
@@ -7314,6 +7314,158 @@ test('Round 3 audit regressions (VPN access, PBKDF2 upgrade, offline prune, comp
     false
   );
   assert.ok(fs.readFileSync(path.resolve('src/hooks/usePWAInstall.ts'), 'utf8').includes('try {'));
+});
+
+test('audit round: model errors, demo quota worker, run-on splitter, tinyasr hadReadError, Settings toggle close, CatPopup guard, 13-locale parity, and dead-code cleanup', async () => {
+  const { classifyAiHttpError, FAST_PING_TIMEOUT_MS, INFERENCE_TIMEOUT_MS } = await import('../services/aiAdapter');
+  const { resolveAiErrorTranslationKey, resolveErrorSettingsTarget, parseBrainDumpToDrafts } = await import('./logic');
+  const { evaluateDemoQuota, parsePositiveLimit, getUtcDateKey, hashClientIpForQuota } = await import('../../worker/quota');
+  const { GUIDE_COPY_IDS } = await import('../data/guideCopy');
+
+  // 1. Model & demo quota error classification + generous slow-network timeouts
+  assert.equal(classifyAiHttpError(404, 'models/gemini-3.8-flash is not found'), 'model');
+  assert.equal(classifyAiHttpError(400, 'model is not supported for generateContent'), 'model');
+  assert.equal(classifyAiHttpError(429, 'DEMO_QUOTA_EXCEEDED'), 'demo_quota_exceeded');
+  assert.equal(resolveAiErrorTranslationKey('model'), 'errors.modelNotFound');
+  assert.equal(resolveAiErrorTranslationKey('demo_quota_exceeded'), 'errors.demoQuotaExceeded');
+  assert.equal(resolveErrorSettingsTarget('demo_quota_exceeded').focusTarget, 'apiKey');
+  assert.ok(FAST_PING_TIMEOUT_MS >= 30_000);
+  assert.ok(INFERENCE_TIMEOUT_MS >= 60_000);
+
+  // 2. Run-on Persian & English ADHD brain dump splits without commas
+  const faDrafts = parseBrainDumpToDrafts(
+    'باید پروژه سایتم رو ادامه بدم ولی قبلش باید فونت‌هاشو درست کنم راستی باید به دوستم پیام بدم اصلاً یادم رفت لپ‌تاپ رو آپدیت کنم',
+    's-runon'
+  );
+  assert.ok(faDrafts.length >= 4, `Expected >=4 Persian drafts, got ${faDrafts.length}: ${faDrafts.map((d) => d.title).join(' | ')}`);
+  const enDrafts = parseBrainDumpToDrafts(
+    'Update website fonts and before that buy coffee oh and call dentist after that clean desk',
+    's-runon-en'
+  );
+  assert.ok(enDrafts.length >= 4, `Expected >=4 English drafts, got ${enDrafts.length}: ${enDrafts.map((d) => d.title).join(' | ')}`);
+
+  // 3. Cloudflare demo daily quota pure logic + IP hashing privacy
+  assert.equal(parsePositiveLimit('25', 10), 25);
+  assert.equal(parsePositiveLimit('-5', 10), 10);
+  assert.equal(parsePositiveLimit(undefined, 200), 200);
+  const sampleMs = Date.parse('2026-12-30T15:30:00Z');
+  assert.equal(getUtcDateKey(sampleMs), '2026-12-30');
+  const allowed = evaluateDemoQuota({ globalCount: 10, userCount: 2, globalLimit: 200, userLimit: 10, nowMs: sampleMs });
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.globalRemaining, 190);
+  assert.equal(allowed.userRemaining, 8);
+  assert.equal(allowed.resetsAtUtc, '2026-12-31T00:00:00.000Z');
+  const userBlocked = evaluateDemoQuota({ globalCount: 50, userCount: 10, globalLimit: 200, userLimit: 10, nowMs: sampleMs });
+  assert.equal(userBlocked.allowed, false);
+  assert.equal(userBlocked.scope, 'user');
+  const globalBlocked = evaluateDemoQuota({ globalCount: 200, userCount: 1, globalLimit: 200, userLimit: 10, nowMs: sampleMs });
+  assert.equal(globalBlocked.allowed, false);
+  assert.equal(globalBlocked.scope, 'global');
+  const hashed = await hashClientIpForQuota('203.0.113.42', 'salt', '2026-12-30');
+  assert.equal(hashed.includes('203.0.113.42'), false);
+  assert.equal(hashed.length, 32);
+
+  // 4. Dead-code cleanup & structural invariants
+  assert.equal(fs.existsSync(path.resolve('metadata.json')), false);
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  assert.ok(pkg.scripts?.test);
+  assert.equal(pkg.scripts?.clean, 'rm -rf dist');
+  assert.equal('autoprefixer' in (pkg.devDependencies ?? {}), false);
+  assert.equal('vite' in (pkg.dependencies ?? {}), false);
+  assert.equal(GUIDE_COPY_IDS.some((id) => id.startsWith('g_sz_')), false);
+
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.ok(appSrc.includes('import.meta.env.DEV'));
+  const tinySrc = fs.readFileSync(path.resolve('src/components/TinyAsrSettingsCard.tsx'), 'utf8');
+  assert.ok(tinySrc.includes('if (st.hadReadError)'));
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(settingsSrc.includes('settings-safari-eviction-note'));
+  assert.ok(settingsSrc.includes('settings-demo-toggle-btn'));
+  assert.ok(settingsSrc.includes('errors.modelNotFound'));
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.equal(storeSrc.includes('navigatedToOtherView ||\n          executedAppAction;'), false);
+
+  // 5. Full 13-locale JSON key parity
+  const enLocale = JSON.parse(fs.readFileSync(path.resolve('src/locales/en.json'), 'utf8'));
+  const enKeys = Object.keys(enLocale).sort();
+  for (const code of ['fa', 'ar', 'es', 'fr', 'de', 'tr', 'ru', 'zh', 'ja', 'ko', 'pt', 'hi']) {
+    const loc = JSON.parse(fs.readFileSync(path.resolve(`src/locales/${code}.json`), 'utf8'));
+    const missing = enKeys.filter((k) => !(k in loc));
+    assert.deepEqual(missing, [], `${code}.json missing keys: ${missing.join(', ')}`);
+  }
+
+  // 6. Demo mode leftover URL handling, prompt/regex purity, multi-provider worker, and SEO assets
+  const { shouldUseDemoMode } = await import('../services/aiAdapter');
+  assert.equal(shouldUseDemoMode({ useDemoMode: true, apiKey: '', baseUrl: '', aiAdapter: 'custom_http' } as any), true);
+  assert.equal(shouldUseDemoMode({ useDemoMode: true, apiKey: '', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', aiAdapter: 'gemini_rest' } as any), true);
+  assert.equal(shouldUseDemoMode({ useDemoMode: true, apiKey: 'AIzaUserKey', baseUrl: '', aiAdapter: 'gemini_rest' } as any), false);
+  assert.equal(shouldUseDemoMode({ useDemoMode: true, apiKey: '', baseUrl: 'https://my-private-proxy.example.com/v1', aiAdapter: 'openai_compatible' } as any), false);
+
+  const promptRaw = fs.readFileSync(path.resolve('src/core/masterPrompt.ts'), 'utf8');
+  assert.equal(promptRaw.toLowerCase().includes('nutmeg'), false);
+  const logicRaw = fs.readFileSync(path.resolve('src/core/logic.ts'), 'utf8');
+  const taskPatLine = logicRaw.slice(
+    logicRaw.indexOf('const EXPLICIT_TASK_OR_SUGGESTION_PATTERN'),
+    logicRaw.indexOf('const NEGATED_URGENCY_PATTERN')
+  );
+  assert.equal(taskPatLine.includes('مسواک'), false);
+
+  const workerRaw = fs.readFileSync(path.resolve('worker/index.ts'), 'utf8');
+  assert.ok(workerRaw.includes('cloudflare_ai'));
+  assert.ok(workerRaw.includes('openai_compatible'));
+  assert.ok(workerRaw.includes('anthropic'));
+  assert.ok(workerRaw.includes('gemini'));
+  const wranglerRaw = fs.readFileSync(path.resolve('wrangler.jsonc'), 'utf8');
+  assert.ok(wranglerRaw.includes('"binding": "AI"'));
+
+  const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(indexHtml.includes('og:image'));
+  assert.ok(indexHtml.includes('twitter:image'));
+  assert.ok(indexHtml.includes('rel="canonical"'));
+  assert.ok(indexHtml.includes('application/ld+json'));
+  assert.ok(fs.existsSync(path.resolve('public/og-image.jpg')));
+  assert.ok(fs.existsSync(path.resolve('public/og-image-fa.jpg')));
+  assert.ok(fs.existsSync(path.resolve('public/robots.txt')));
+  assert.ok(fs.existsSync(path.resolve('public/sitemap.xml')));
+  assert.ok(fs.existsSync(path.resolve('CHANGELOG.md')));
+  assert.ok(fs.existsSync(path.resolve('.github/ISSUE_TEMPLATE/bug_report.yml')));
+  assert.ok(fs.existsSync(path.resolve('.github/ISSUE_TEMPLATE/model_compatibility.yml')));
+
+  // 7. Backup reminder, redacted debug report, and demo reset time formatting
+  const { shouldSuggestBackupReminder } = await import('./backupReminder');
+  const { buildSafeDebugReport } = await import('../utils/debugReport');
+  const { formatDemoResetLocalTime } = await import('../services/aiAdapter');
+  const now = Date.parse('2026-12-31T12:00:00Z');
+  assert.equal(shouldSuggestBackupReminder({ starsCount: 14, lastBackupExportAt: 0, lastBackupPromptDismissedAt: 0, nowMs: now }), false);
+  assert.equal(shouldSuggestBackupReminder({ starsCount: 15, lastBackupExportAt: 0, lastBackupPromptDismissedAt: 0, nowMs: now }), true);
+  assert.equal(shouldSuggestBackupReminder({ starsCount: 30, lastBackupExportAt: now - 5 * 86_400_000, lastBackupPromptDismissedAt: 0, nowMs: now }), false);
+  assert.equal(shouldSuggestBackupReminder({ starsCount: 30, lastBackupExportAt: now - 35 * 86_400_000, lastBackupPromptDismissedAt: now - 3 * 86_400_000, nowMs: now }), false);
+  assert.equal(shouldSuggestBackupReminder({ starsCount: 30, lastBackupExportAt: now - 35 * 86_400_000, lastBackupPromptDismissedAt: now - 20 * 86_400_000, nowMs: now }), true);
+
+  const report = buildSafeDebugReport({
+    settings: {
+      uiLanguage: 'fa',
+      theme: 'void',
+      aiAdapter: 'gemini_rest',
+      apiKey: 'AIzaSUPER_SECRET_NEVER_PRINT',
+      baseUrl: 'https://secret-private-url.example.com',
+      customModelId: 'gemini-flash-lite-latest',
+      useDemoMode: false,
+      localSttDownloaded: true,
+      localSttModelPack: 'fa_v1.tzf',
+      storagePersisted: true,
+    } as any,
+    isOfflineDumbMode: false,
+    lastAiErrorKind: 'model',
+    tasksCount: 4,
+    starsCount: 20,
+    tinyAsrSupported: true,
+  });
+  assert.equal(report.includes('AIzaSUPER_SECRET_NEVER_PRINT'), false);
+  assert.equal(report.includes('secret-private-url.example.com'), false);
+  assert.ok(report.includes('has_api_key: true'));
+  assert.ok(report.includes('last_ai_error_kind: model'));
+  assert.ok(Boolean(formatDemoResetLocalTime('2026-12-31T00:00:00.000Z', 'en')));
 });
 
 

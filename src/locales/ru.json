@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "Офлайн (вручную). При возврате в онлайн сначала проверяется соединение.",
   "settings.switchToOfflineBtn": "Перейти в офлайн",
   "settings.switchToOnlineBtn": "Вернуться в онлайн (ИИ)",
-  "dumbMode.duplicateToast": "Эта задача уже есть в списке."
+  "dumbMode.duplicateToast": "Эта задача уже есть в списке.",
+  "errors.modelNotFound": "Модель не найдена или не поддерживается этим провайдером. Проверьте ID модели в Настройках.",
+  "errors.demoQuotaExceeded": "Дневная квота бесплатного демо исчерпана. Добавьте свой бесплатный API-ключ в Настройках > ИИ, чтобы продолжить.",
+  "screenZero.tryDemo": "Попробовать бесплатное демо (лимит в день)",
+  "settings.demoTitle": "Бесплатное демо ИИ (дневная квота)",
+  "settings.demoDesc": "Использует общий лимит, если нет личного ключа. Осталось сегодня: {{remaining}}/{{limit}}.",
+  "settings.safariEvictionNote": "Safari может очистить данные через 7 дней неактивности, если VoidCat не добавлен на экран «Домой» или нет резервной копии JSON.",
+  "settings.demoOn": "Вкл.",
+  "settings.demoOff": "Включить",
+  "errors.demoResetTime": "Сброс примерно в {{time}}.",
+  "settings.copyDebugReport": "Скопировать безопасный отчёт",
+  "settings.debugReportCopied": "Отчёт скопирован (без ключей и задач).",
+  "bootDump.backupReminder": "У вас {{stars}} локальных звёзд без свежей копии. Сохранить резервную копию JSON?",
+  "bootDump.backupExportNow": "Открыть копию",
+  "bootDump.backupLater": "Позже",
+  "bootDump.fillExample": "Попробовать пример",
+  "bootDump.exampleText": "Закончить план презентации до 17:00, купить продукты, написать другу про завтра, прочитать 10 страниц и разобрать загрузки"
 }

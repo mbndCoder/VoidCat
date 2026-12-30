@@ -1,0 +1,39 @@
+name: AI Model Compatibility Report
+description: Share which AI providers/models work well (or struggle) with VoidCat
+labels: ["ai-model"]
+body:
+  - type: input
+    id: provider_model
+    attributes:
+      label: Provider & Model ID
+      placeholder: e.g. Cloudflare Workers AI / @cf/qwen/qwen3-30b-a3b-fp8, Gemini / gemini-flash-lite-latest, Groq / ...
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language Tested
+      options:
+        - English
+        - Persian (Farsi)
+        - Arabic
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: rating
+    attributes:
+      label: Overall Reliability
+      options:
+        - Great (accurate JSON, zero dropped tasks, solid pushback)
+        - Usable (minor misses or slight tone wobble)
+        - Weak (drops tasks, invalid JSON, or ignores instructions)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Specific Observations
+      description: Note latency, JSON errors, priority accuracy, or language drift (never share API keys).
+    validations:
+      required: true

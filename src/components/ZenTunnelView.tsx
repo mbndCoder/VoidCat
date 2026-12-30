@@ -855,7 +855,7 @@ export const ZenTunnelView: React.FC = () => {
               type="button"
               data-testid="timer-overrun-continue-btn"
               onClick={() => setOverrunSnoozeExtraMin((v) => v + 10)}
-              className="rounded-lg border border-[var(--vc-amber)]/45 px-2.5 py-1 text-[11px] hover:bg-[var(--vc-amber)]/10 transition-colors"
+              className="rounded-lg border border-[var(--vc-amber)]/45 px-2.5 py-1 text-xs hover:bg-[var(--vc-amber)]/10 transition-colors"
             >
               {translate(lang, 'tunnel.overrunContinue')}
             </button>
@@ -863,7 +863,7 @@ export const ZenTunnelView: React.FC = () => {
               type="button"
               data-testid="timer-overrun-stop-btn"
               onClick={() => void stopAndLogWorkTimer()}
-              className="rounded-lg border border-[var(--vc-border)] px-2.5 py-1 text-[11px] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-colors"
+              className="rounded-lg border border-[var(--vc-border)] px-2.5 py-1 text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-colors"
             >
               {translate(lang, 'tunnel.overrunStop')}
             </button>
@@ -1582,7 +1582,7 @@ export const ZenTunnelView: React.FC = () => {
                           : 'timerCheck.distraction'
                       )}
                     </span>
-                    <span className="text-[10px] text-[var(--vc-text-faint)] leading-3.5 font-normal">
+                    <span className="text-xs text-[var(--vc-text-faint)] leading-3.5 font-normal">
                       {translate(
                         lang,
                         cls === 'pure_work'
@@ -1598,7 +1598,7 @@ export const ZenTunnelView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="vc-timer-report-textarea" className="block text-[11px] text-[var(--vc-text-muted)] leading-5">
+              <label htmlFor="vc-timer-report-textarea" className="block text-xs text-[var(--vc-text-muted)] leading-5">
                 {translate(lang, 'timerCheck.reportHelper')}
               </label>
               <div className="flex items-end gap-2">

@@ -6,6 +6,7 @@ export type AIErrorKind =
   | 'missing_api_key'
   | 'invalid_api_key'
   | 'model'
+  | 'demo_quota_exceeded'
   | 'quota_or_rate_limit'
   | 'server_error'
   | 'network_timeout'
@@ -24,6 +25,9 @@ export interface AIInvokeResult<T> {
 
 export function classifyAiHttpError(status: number | undefined, rawMessage: string): AIErrorKind {
   const msg = (rawMessage || '').toLowerCase();
+  if (msg.includes('demo_quota_exceeded') || msg.includes('demo daily quota')) {
+    return 'demo_quota_exceeded';
+  }
   if (
     msg.includes('no_server_key') ||
     msg.includes('api key required') ||
@@ -32,6 +36,18 @@ export function classifyAiHttpError(status: number | undefined, rawMessage: stri
     msg.includes('no ai key')
   ) {
     return 'missing_api_key';
+  }
+  if (
+    status === 404 ||
+    msg.includes('model not found') ||
+    msg.includes('model is not found') ||
+    msg.includes('unknown model') ||
+    msg.includes('invalid model') ||
+    msg.includes('model does not exist') ||
+    msg.includes('is not supported for generatecontent') ||
+    msg.includes('model is not available')
+  ) {
+    return 'model';
   }
   if (
     status === 429 ||
@@ -70,8 +86,8 @@ export function classifyAiHttpError(status: number | undefined, rawMessage: stri
   return status ? 'server_error' : 'network_timeout';
 }
 
-export const FAST_PING_TIMEOUT_MS = 25_000;
-export const INFERENCE_TIMEOUT_MS = 45_000;
+export const FAST_PING_TIMEOUT_MS = 35_000;
+export const INFERENCE_TIMEOUT_MS = 75_000;
 
 interface AIRequestOptions {
   timeoutMs?: number;
@@ -393,7 +409,7 @@ export async function invokeGeminiClientDirectRest(
     if (opts.useJsonMime || opts.useMaxTokens) {
       payload.generationConfig = {
         ...(opts.useJsonMime ? { responseMimeType: 'application/json' } : {}),
-        ...(opts.useMaxTokens ? { maxOutputTokens: 8192 } : {}),
+        ...(opts.useMaxTokens ? { maxOutputTokens: 16384 } : {}),
       };
     }
 
@@ -707,6 +723,106 @@ async function invokeOpenAICompatible(
   return { status: res.status, text: content };
 }
 
+export interface DemoStatusPayload {
+  enabled: boolean;
+  kvBound: boolean;
+  provider?: 'cloudflare_ai' | 'gemini' | 'openai_compatible' | 'anthropic';
+  model: string;
+  globalLimit: number;
+  globalRemaining: number;
+  userLimit: number;
+  userRemaining: number;
+  resetsAtUtc: string;
+}
+
+export function shouldUseDemoMode(settings: AppSettings): boolean {
+  if (!settings.useDemoMode || isNativeOrEmbeddedClient()) return false;
+  if ((settings.apiKey || '').trim()) return false;
+  const cleanBase = (settings.baseUrl || '').trim().toLowerCase();
+  if (!cleanBase || cleanBase === '/api/ai/dispatch') return true;
+  return (
+    /^https:\/\/generativelanguage\.googleapis\.com(?:\/|$)/.test(cleanBase) ||
+    /^https:\/\/api\.openai\.com(?:\/|$)/.test(cleanBase) ||
+    /^https:\/\/api\.anthropic\.com(?:\/|$)/.test(cleanBase)
+  );
+}
+
+let lastDemoQuotaResetIso: string | null = null;
+
+export function getLastDemoQuotaResetIso(): string | null {
+  return lastDemoQuotaResetIso;
+}
+
+export function formatDemoResetLocalTime(iso: string | null | undefined, lang: string): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    return new Intl.DateTimeFormat(lang || 'en', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(ms));
+  } catch {
+    return iso.slice(11, 16) + ' UTC';
+  }
+}
+
+export async function fetchDemoStatus(signal?: AbortSignal): Promise<DemoStatusPayload | null> {
+  if (isNativeOrEmbeddedClient()) return null;
+  try {
+    const res = await fetchWithTimeout('/api/demo/status', { method: 'GET' }, 8_000, signal);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ct.includes('application/json')) return null;
+    const data = (await res.json().catch(() => null)) as DemoStatusPayload | null;
+    if (!data || typeof data.enabled !== 'boolean') return null;
+    if (data.resetsAtUtc) lastDemoQuotaResetIso = data.resetsAtUtc;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function dispatchDemoRequest(
+  params: { systemInstruction: string; userPrompt: string },
+  options?: AIRequestOptions
+): Promise<{ status: number; text: string }> {
+  const res = await fetchWithTimeout(
+    '/api/demo/dispatch',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: params.systemInstruction,
+        userPrompt: params.userPrompt,
+      }),
+    },
+    options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+    options?.signal
+  );
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
+    throw Object.assign(new Error('API key required'), { status: 401 });
+  }
+  const body = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (typeof body?.resetsAtUtc === 'string' && body.resetsAtUtc) {
+    lastDemoQuotaResetIso = body.resetsAtUtc;
+  } else if (typeof body?.demo?.resetsAtUtc === 'string' && body.demo.resetsAtUtc) {
+    lastDemoQuotaResetIso = body.demo.resetsAtUtc;
+  }
+  if (!res.ok) {
+    const isQuota = body?.error === 'DEMO_QUOTA_EXCEEDED' || res.status === 429;
+    const msg = isQuota
+      ? 'DEMO_QUOTA_EXCEEDED'
+      : String(body?.message || body?.error || `HTTP ${res.status}`);
+    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), msg);
+    throw Object.assign(new Error(msg), {
+      status: res.status,
+      ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+    });
+  }
+  return { status: res.status, text: String(body?.text ?? '') };
+}
+
 async function rawProviderCall(
   settings: AppSettings,
   systemInstruction: string,
@@ -716,6 +832,10 @@ async function rawProviderCall(
   const baseUrl = normalizeCustomBaseUrl(settings.baseUrl || '');
   const model = (settings.customModelId || '').trim();
   const apiKey = (settings.apiKey || '').trim();
+
+  if (shouldUseDemoMode(settings)) {
+    return dispatchDemoRequest({ systemInstruction, userPrompt }, options);
+  }
 
   if (settings.aiAdapter === 'custom_http') {
     if (!baseUrl) {
@@ -936,7 +1056,7 @@ export async function invokeVoidCatAI<T>(params: {
   const MAX_NETWORK_RETRIES = params.options?.maxNetworkRetries ?? 2;
   const MAX_RATE_LIMIT_RETRIES = params.options?.maxNetworkRetries === 0 ? 0 : 1;
   const requestStartedAt = Date.now();
-  const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? 65_000;
+  const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? 110_000;
   const myCancelEpoch = aiCancelEpoch;
 
   while (true) {
@@ -1060,6 +1180,35 @@ export async function pingAIProvider(
   const cleanModel = (settings.customModelId || '').trim();
   const hasCustomBase = Boolean(cleanBase && cleanBase !== '/api/ai/dispatch');
   const hasCustomKey = Boolean((settings.apiKey || '').trim());
+
+  const usesDemoMode = shouldUseDemoMode(settings) && !qaSimulatedFailure;
+
+  if (usesDemoMode) {
+    const status = await fetchDemoStatus(options?.signal);
+    const latencyMs = Date.now() - startedAt;
+    if (!status || !status.enabled) {
+      return {
+        ok: false,
+        detail: 'API key required',
+        errorKind: 'missing_api_key',
+        latencyMs,
+      };
+    }
+    if (status.globalRemaining <= 0 || status.userRemaining <= 0) {
+      return {
+        ok: false,
+        detail: 'DEMO_QUOTA_EXCEEDED',
+        errorKind: 'demo_quota_exceeded',
+        latencyMs,
+      };
+    }
+    const providerLabel = status.provider === 'cloudflare_ai' ? 'Cloudflare AI' : (status.provider || 'Demo');
+    return {
+      ok: true,
+      detail: `${providerLabel} · ${status.userRemaining}/${status.userLimit} · ${latencyMs}ms`,
+      latencyMs,
+    };
+  }
 
   const usesBuiltInServerKey =
     !hasCustomKey &&

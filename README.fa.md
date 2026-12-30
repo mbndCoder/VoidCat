@@ -16,11 +16,13 @@
   <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
-  <img src="https://img.shields.io/badge/tests-103%2F103%20passing-18181b?style=flat-square" alt="Tests: 103/103 Passing" />
+  <a href="https://github.com/mbndCoder/VoidCat/actions/workflows/ci.yml"><img src="https://github.com/mbndCoder/VoidCat/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
 <p>
-  <strong><a href="https://voidcat.mbnd.ir">🚀 اجرای آنلاین وب‌اپ (voidcat.mbnd.ir)</a></strong>
+  <strong><a href="https://voidcat.mbnd.ir">اجرای آنلاین وب‌اپ (voidcat.mbnd.ir)</a></strong>
+  &nbsp;·&nbsp;
+  <strong><a href="https://voidcat.mbnd-coder.workers.dev/">آینه بین‌المللی (workers.dev)</a></strong>
   &nbsp;·&nbsp;
   <strong><a href="README.md">🇬🇧 English Version</a></strong>
   &nbsp;·&nbsp;
@@ -53,7 +55,7 @@
   <sub>
     <a href="#launch-film">ویدیوی لانچ</a> ·
     <a href="#mechanisms">سازوکارها</a> ·
-    <a href="#science">علم (۲۸ محور)</a> ·
+    <a href="#science">اصول طراحی الهام‌گرفته از پژوهش</a> ·
     <a href="#faq">سوالات متداول</a> ·
     <a href="#architecture">معماری</a> ·
     <a href="#quick-start">اجرای محلی</a> ·
@@ -193,9 +195,9 @@ VoidCat مثل یک **گچ موقت** طراحی شده است، نه یک قف�
 
 <a id="science"></a>
 
-## مبانی علمی (معتبر، داوری‌شده و به‌روز)
+## اصول طراحی الهام‌گرفته از پژوهش
 
-VoidCat آگاهانه از افسانه‌های زرد روان‌شناسی فاصله می‌گیرد (نه «قانون ۲۱ روز»، نه «دیتوکس دوپامین» به معنای تحت‌اللفظی، نه «قانون جذب/فرکانس»، نه ادعای منسوخ «تخلیه اراده»). هر تصمیم طراحی روی پژوهش واقعی بنا شده است:
+VoidCat یک ابزار درمانی یا محصول دارای کارآزمایی بالینی نیست؛ طراحی آن صرفاً از پژوهش‌های معتبر علوم رفتاری الهام گرفته شده است (بدون افسانه‌های زرد مثل «قانون ۲۱ روز»، «دیتوکس دوپامین» تحت‌اللفظی، «قانون جذب/فرکانس» یا ادعای منسوخ «تخلیه اراده»):
 
 1. **نظریه بار شناختی (تونل تک‌کارتی)**
    Sweller, J. (1988). *Cognitive Load During Problem Solving: Effects on Learning*. Cognitive Science, 12(2), 257–285. [doi:10.1207/s15516709cog1202_4](https://doi.org/10.1207/s15516709cog1202_4)
@@ -398,7 +400,7 @@ Google AI Studio (`https://aistudio.google.com/apikey`) و API جمنای از �
 <details>
 <summary><strong>از کجا مطمئن باشم VoidCat شوخی‌هایم را ذخیره یا خطوط دستی حافظه را پاک نمی‌کند؟</strong></summary>
 
-خطوطی که خودتان در تنظیمات وارد یا ویرایش می‌کنید (<code>manualMemoryLines</code>) برای هوش مصنوعی قفل و فقط‌خواندنی هستند و نه بازنویسی می‌شوند و نه حذف. شوخی‌ها و بازی‌های کلامی (مثل «من جوز هندی هستم می‌خواهم گندم بشوم») صریحاً از حافظه فیلتر می‌شوند و تست‌های خودکار رگرسیون محافظت از حافظه، پاکسازی کامل و تطبیق حذف را بررسی می‌کنند.
+خطوطی که خودتان در تنظیمات وارد یا ویرایش می‌کنید (<code>manualMemoryLines</code>) برای هوش مصنوعی قفل و فقط‌خواندنی هستند و نه بازنویسی می‌شوند و نه حذف. شوخی‌ها و بازی‌های کلامی غیرواقعی صریحاً از حافظه فیلتر می‌شوند و تست‌های خودکار رگرسیون محافظت از حافظه، پاکسازی کامل و تطبیق حذف را بررسی می‌کنند.
 </details>
 
 <details>
@@ -432,7 +434,9 @@ MIT اجازه می‌دهد هر شرکتی کد را کپی کند، تغیی�
 - **امنیت پروکسی (`server.ts`):** مسدودسازی کامل `SSRF` روی IPهای خصوصی، metadata و دامنه‌های wildcard همراه با پشتیبانی امن از Fake-IP VPN، هدرهای `X-Frame-Options: DENY` و `CSP`، پاسخ غیر-HTML/SVG، و سانسور خودکار کلیدها در پیام خطا.
 - **سازگاری صادقانهٔ صدا:** ویس داخل اپ فقط از بستهٔ آفلاین `tinyasr` (WASM) روی وب، لینوکس، ویندوز، مک، اندروید و iOS استفاده می‌کند (زدن میکروفون قبل از دانلود مستقیم شما را به صفحهٔ دانلود می‌برد). برای ویس آنلاین از دیکتهٔ کیبورد خود دستگاه استفاده کنید.
 - **باندل سبک و کاملاً آفلاین:** چانک اصلی `~514 kB` (`~138 kB` gzip)، بارگذاری تنبل (lazy) برای تنظیمات، حریم خصوصی، آموزش و آسمان من، و فونت‌های self-hosted (`Vazirmatn`، `Plus Jakarta Sans`، `JetBrains Mono`).
-- **دروازهٔ کیفیت فعلی:** `tsc --noEmit` (۰ خطا)، `103/103` تست واحد و رگرسیون، بیلد `vite build` سالم با ورودی‌های precache در PWA. *(مستندات ریشهٔ مخزن برای خلوتی فقط انگلیسی و فارسی هستند، اما خود رابط و تور راهنمای اسپات‌لایت داخل اپ هر ۱۳ زبان را کامل پوشش می‌دهند.)*
+> **یادآوری رک دربارهٔ کیفیت مدل هوش مصنوعی:** دقت و هوشمندی وُید به‌شدت به مدلی که وصل می‌کنید بستگی دارد. مدل‌های قوی‌تر لیست‌های شلوغ و مکالمهٔ چندزبانه را تمیزتر هندل می‌کنند، اما مدل‌های ضعیف‌تر یا رایگان ممکن است کارهایی را جا بیندازند، اولویت را اشتباه بزنند یا پاسخ‌های ناقص بدهند. به همین دلیل قوانین حیاتی (ممنوعیت `Done` کردن خودکار، جلوگیری از حذف خودسرانه در گزارش درد، فیلتر شوخی از حافظه و تکمیل بندهای جامانده در تخلیه ذهن) در کد قطعی `src/core/logic.ts` قفل شده‌اند و فقط به پرامپت متکی نیستند.
+
+- **دروازهٔ کیفیت:** `npm run lint` (`tsc --noEmit`)، `npm test` (`src/core/logic.test.ts`) و `npm run build` (بیلد Vite + PWA). وضعیت زنده در نشان CI بالای همین صفحه نمایش داده می‌شود. *(مستندات ریشهٔ مخزن برای خلوتی فقط انگلیسی و فارسی هستند، اما خود رابط و تور راهنمای اسپات‌لایت داخل اپ هر ۱۳ زبان را کامل پوشش می‌دهند.)*
 
 ---
 
@@ -452,12 +456,22 @@ npm run dev
 سپس `http://localhost:3000` را باز کنید، زبان و تم را برگزینید و کلید API خودتان را در **تنظیمات > هوش مصنوعی** وارد کنید (ببینید: [کلید API رایگان را از کجا بگیریم؟](GUIDE.fa.md#free-api-key)، [mnfst/awesome-free-llm-apis](https://github.com/mnfst/awesome-free-llm-apis) یا [open-free-llm-api/awesome-freellm-apis](https://github.com/open-free-llm-api/awesome-freellm-apis)) یا مستقیم وارد **حالت آفلاین** شوید.
 
 ```bash
-npm run lint                                              # بررسی تایپ TypeScript
-./node_modules/.bin/tsx --test src/core/logic.test.ts     # اجرای ۱۰۱ تست واحد و رگرسیون
-npm run build                                             # بیلد تولیدی Vite + PWA
+npm run lint    # بررسی تایپ TypeScript
+npm test        # اجرای تست‌های واحد و رگرسیون (src/core/logic.test.ts)
+npm run build   # بیلد تولیدی Vite + PWA
 ```
 
-اگر سرور Express را شخصی میزبانی می‌کنید و می‌خواهید یک کلید Gemini سمت سرور بگذارید، `.env.example` را به `.env.local` کپی و `GEMINI_API_KEY` را تنظیم کنید (هرگز `.env.local` را کامیت نکنید).
+### کلید سرور اختیاری یا دمو رایگان روزانه روی کلادفلر
+
+VoidCat بدون هیچ کلید API منتشر می‌شود (`.env.example` مقدار `GEMINI_API_KEY=""` دارد):
+
+- **Express (`server.ts`):** `.env.example` را به `.env.local` کپی و `GEMINI_API_KEY` را تنظیم کنید (هرگز `.env.local` را کامیت نکنید).
+- **Cloudflare Workers (`worker/index.ts` و `wrangler.jsonc`):** برای **دمو رایگان محدود روزانه** (`/api/demo/status` و `/api/demo/dispatch`) از **هر سرویس‌دهنده‌ای** پشتیبانی می‌کند:
+  - **سهمیه رایگان خود کلادفلر (`env.AI` بدون نیاز به کلید):** با `"ai": { "binding": "AI" }` وصل است (`۱۰,۰۰۰` نرون رایگان در روز، ریست ساعت `00:00 UTC`، مدل پیش‌فرض `@cf/qwen/qwen3-30b-a3b-fp8`).
+  - **هر لینک OpenAI-compatible** (Groq، OpenRouter، DeepSeek، Cerebras و غیره): `DEMO_PROVIDER=openai_compatible`، `DEMO_BASE_URL`، `DEMO_MODEL` و سکرت `DEMO_API_KEY`.
+  - **Gemini:** سکرت `GEMINI_API_KEY` (یا `DEMO_API_KEY`) به همراه `DEMO_MODEL` / `DEMO_BASE_URL` اختیاری.
+  - **Anthropic:** مقدار `DEMO_PROVIDER=anthropic`، `DEMO_MODEL` و سکرت `DEMO_API_KEY`.
+  - **سقف روزانه ماندگار:** یک KV Namespace با نام binding دقیق `DEMO_QUOTA_KV` بسازید و وصل کنید (پیش‌فرض: `200` درخواست کل و `10` درخواست برای هر کاربر بر اساس هش SHA-256 نمک‌خورده از IP + تاریخ UTC). بدون KV، شمارش فقط موقتاً در حافظه هر isolate انجام می‌شود.
 
 ---
 

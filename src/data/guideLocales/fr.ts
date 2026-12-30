@@ -1,12 +1,6 @@
 import type { GuideCopyItem } from '../guideCopy';
 
 const FR_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: { title: 'Langue', body: 'Changez la langue ici. Le sens de lecture s’adapte automatiquement.' },
-  g_sz_theme: { title: 'Thème', body: 'Restez sur Auto pour suivre l’appareil, ou choisissez Sombre ou Clair.' },
-  g_sz_start_ai: { title: 'Démarrer avec l’IA', body: 'Le mode principal. Avec une clé API, Void organise vos tâches et reste honnête avec vous.' },
-  g_sz_start_off: { title: 'Continuer hors ligne', body: 'Sans internet ni clé ? Passez directement à la file manuelle. Tout reste sur l’appareil.' },
-  g_sz_settings: { title: 'Réglages IA et modèle', body: 'Choisissez Gemini, compatible OpenAI, Claude ou un serveur personnalisé, puis testez la connexion.' },
-  g_sz_privacy: { title: 'Confidentialité et conditions', body: 'Voyez ce qui reste local, ce qui sort de l’appareil, la licence AGPL-3.0 et GitHub.' },
   g_dump_input: { title: 'Zone de décharge mentale', body: 'Écrivez librement ce que vous avez en tête, sans virgules ni format spécial.' },
   g_dump_mic: { title: 'Bouton vocal', body: 'Appuyez pour dicter hors ligne avec le pack tinyasr. S’il n’est pas encore installé, le téléchargement s’ouvre directement. (La dictée du clavier reste disponible.)' },
   g_dump_next: { title: 'Aller à l’énergie', body: 'Passe à l’évaluation honnête de votre énergie avant de bâtir la file.' },

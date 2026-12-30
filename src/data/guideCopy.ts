@@ -5,30 +5,6 @@ export interface GuideCopyItem {
 
 const FA_COPY: Record<string, GuideCopyItem> = {
   // === AI GUIDE (31 single-control steps, Void's calm, candid, consistent voice) ===
-  g_sz_lang: {
-    title: 'انتخاب زبان',
-    body: 'از همین‌جا زبان اپ رو عوض کن. هر زبانی که انتخاب کنی، کل رابط و جهت متن باهاش هماهنگ میشه.',
-  },
-  g_sz_theme: {
-    title: 'تم صفحه',
-    body: 'می‌تونی روی «خودکار» بمونی تا با دستگاهت هماهنگ باشه، یا دستی تیره و روشن رو انتخاب کنی.',
-  },
-  g_sz_start_ai: {
-    title: 'شروع با هوش مصنوعی',
-    body: 'این مسیر اصلی اپه. اگر کلید API داشته باشی یا روی سرور فعال باشه، وُید کارهات رو مرتب می‌کنه و باهات جلو میاد.',
-  },
-  g_sz_start_off: {
-    title: 'ادامه آفلاین',
-    body: 'وقتی اینترنت یا کلید API نداری، از اینجا مستقیم میری توی صف دستی. همه چیز فقط روی همین دستگاه می‌مونه.',
-  },
-  g_sz_settings: {
-    title: 'تنظیمات مدل و کلید',
-    body: 'قبل از شروع می‌تونی از اینجا نوع سرویس (Gemini، OpenAI، Claude یا سفارشی)، مدل و کلید API رو وارد و تست کنی.',
-  },
-  g_sz_privacy: {
-    title: 'حریم خصوصی و قوانین',
-    body: 'اینجا دقیق نوشته چه چیزی روی دستگاه می‌مونه، چه چیزی بیرون میره، مجوز متن‌باز چیه و لینک گیت‌هاب کجاست.',
-  },
   g_dump_input: {
     title: 'کادر تخلیه ذهن',
     body: 'هر کاری تو سرته رو همون‌طور که هست بنویس: نه نیازی به ویرگول هست، نه قالب خاص. وُید خودش کارهای واقعی رو جدا می‌کنه.',
@@ -262,30 +238,6 @@ const FA_COPY: Record<string, GuideCopyItem> = {
 };
 
 const EN_COPY: Record<string, GuideCopyItem> = {
-  g_sz_lang: {
-    title: 'Language',
-    body: 'Switch the app language here. Layout direction updates automatically to match.',
-  },
-  g_sz_theme: {
-    title: 'Theme',
-    body: 'Leave it on Auto to follow your device, or pick Dark or Light manually.',
-  },
-  g_sz_start_ai: {
-    title: 'Start with AI',
-    body: 'The main mode. With an API key (or configured server), Void sorts your tasks and stays in sync with you.',
-  },
-  g_sz_start_off: {
-    title: 'Continue Offline',
-    body: 'No internet or API key? Go straight into the manual queue. Everything stays on this device.',
-  },
-  g_sz_settings: {
-    title: 'AI & Model Settings',
-    body: 'Choose Gemini, OpenAI-compatible, Claude, or custom endpoints, enter your key, and test the connection.',
-  },
-  g_sz_privacy: {
-    title: 'Privacy & Terms',
-    body: 'See exactly what stays local, what leaves your device, the AGPL-3.0 license, and the GitHub link.',
-  },
   g_dump_input: {
     title: 'Brain Dump Box',
     body: 'Write whatever is on your head in plain text. No commas or special format needed.',

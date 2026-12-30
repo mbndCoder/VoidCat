@@ -14,6 +14,7 @@ import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { TypewriterText } from './TypewriterText';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { fetchDemoStatus, type DemoStatusPayload } from '../services/aiAdapter';
 import type { ThemeMode } from '../types/voidcat';
 
 export const ScreenZero: React.FC = () => {
@@ -26,7 +27,16 @@ export const ScreenZero: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIosHint, setShowIosHint] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [demoStatus, setDemoStatus] = useState<DemoStatusPayload | null>(null);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchDemoStatus(controller.signal).then((st) => {
+      if (!controller.signal.aborted && st) setDemoStatus(st);
+    });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (!langMenuOpen) return;
@@ -181,6 +191,26 @@ export const ScreenZero: React.FC = () => {
           >
             {translate(lang, 'screenZero.startAI')}
           </button>
+
+          {demoStatus?.enabled && demoStatus.userRemaining > 0 && demoStatus.globalRemaining > 0 && (
+            <button
+              type="button"
+              data-testid="screenzero-try-demo"
+              onClick={async () => {
+                await updateSettings({
+                  useDemoMode: true,
+                  aiAdapter: 'custom_http',
+                  baseUrl: '',
+                  apiKey: '',
+                  customModelId: '',
+                });
+                await completeScreenZero('ai');
+              }}
+              className="vc-btn w-full min-h-[46px] px-5 py-2.5 rounded-xl text-xs sm:text-sm text-[var(--vc-amber)] border-[var(--vc-amber)]/45 hover:bg-[var(--vc-amber)]/10"
+            >
+              {translate(lang, 'screenZero.tryDemo')}
+            </button>
+          )}
 
           <button
             type="button"

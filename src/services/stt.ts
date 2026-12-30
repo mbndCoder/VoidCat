@@ -1,6 +1,6 @@
 import { translate } from '../locales';
 import type { AppSettings, STTEngine } from '../types/voidcat';
-import { tinyAsrProvider, tinyAsrRuntime } from './tinyAsr';
+import { getTinyAsrCacheStatus, tinyAsrProvider, tinyAsrRuntime } from './tinyAsr';
 
 export interface SttSessionOptions {
   lang: string;
@@ -27,6 +27,8 @@ export interface VoiceSttConfig {
   settings?: AppSettings;
   /** Called when the user taps the mic before downloading an offline tinyasr pack. */
   onMissingPack?: () => void;
+  /** Called when an installed pack is discovered in cache after settings flag drifted. */
+  onRecoveredPack?: (modelPack: string) => void;
 }
 
 let voiceConfigGetter: () => VoiceSttConfig = () => ({
@@ -56,12 +58,36 @@ export const voiceStt: SttProvider = {
       return;
     }
     if (!hasPack) {
-      opts.onStateChange(false);
-      if (cfg.onMissingPack) {
-        cfg.onMissingPack();
-      } else {
-        opts.onError(translate(opts.lang, 'stt.packMissing'));
-      }
+      // Double-check live cache before redirecting to Settings so a stale flag never says "not downloaded"
+      void getTinyAsrCacheStatus()
+        .then((st) => {
+          const recovered =
+            st.runtimeReady && st.installedModels.length > 0
+              ? (cfg.modelPack && st.installedModels.includes(cfg.modelPack)
+                  ? cfg.modelPack
+                  : st.installedModels[0])
+              : null;
+          if (recovered) {
+            cfg.onRecoveredPack?.(recovered);
+            tinyAsrRuntime.setConfiguredModelFile(recovered);
+            tinyAsrProvider.start(opts);
+            return;
+          }
+          opts.onStateChange(false);
+          if (cfg.onMissingPack) {
+            cfg.onMissingPack();
+          } else {
+            opts.onError(translate(opts.lang, 'stt.packMissing'));
+          }
+        })
+        .catch(() => {
+          opts.onStateChange(false);
+          if (cfg.onMissingPack) {
+            cfg.onMissingPack();
+          } else {
+            opts.onError(translate(opts.lang, 'stt.packMissing'));
+          }
+        });
       return;
     }
     tinyAsrRuntime.setConfiguredModelFile(cfg.modelPack);

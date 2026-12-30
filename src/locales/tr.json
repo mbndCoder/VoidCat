@@ -622,5 +622,21 @@
   "settings.offlineModeDescOffline": "Çevrimdışı (Manuel). Çevrimiçine dönerken önce bağlantı kontrol edilir.",
   "settings.switchToOfflineBtn": "Çevrimdışına geç",
   "settings.switchToOnlineBtn": "Çevrimiçine dön (AI)",
-  "dumbMode.duplicateToast": "Bu görev zaten listenizde."
+  "dumbMode.duplicateToast": "Bu görev zaten listenizde.",
+  "errors.modelNotFound": "Model bulunamadı veya bu sağlayıcı tarafından desteklenmiyor. Ayarlar’dan model kimliğini kontrol et.",
+  "errors.demoQuotaExceeded": "Bugünkü ücretsiz demo kotası doldu. Devam etmek için Ayarlar > Yapay Zeka bölümüne kendi ücretsiz API anahtarını ekle.",
+  "screenZero.tryDemo": "Ücretsiz demoyu dene (günlük sınır)",
+  "settings.demoTitle": "Ücretsiz Demo Yapay Zeka (günlük kota)",
+  "settings.demoDesc": "Kişisel anahtar yoksa sınırlı ortak kota kullanır. Bugün kalan: {{remaining}}/{{limit}}.",
+  "settings.safariEvictionNote": "Safari, VoidCat ana ekrana eklenmez veya JSON yedeği alınmazsa 7 gün sonra site verilerini silebilir.",
+  "settings.demoOn": "Açık",
+  "settings.demoOff": "Aç",
+  "errors.demoResetTime": "Yaklaşık {{time}} saatinde yenilenir.",
+  "settings.copyDebugReport": "Güvenli hata raporu kopyala",
+  "settings.debugReportCopied": "Rapor kopyalandı (anahtar veya görev içermez).",
+  "bootDump.backupReminder": "Güncel yedek olmadan {{stars}} yerel yıldızın var. JSON yedeği alınsın mı?",
+  "bootDump.backupExportNow": "Yedeği aç",
+  "bootDump.backupLater": "Sonra",
+  "bootDump.fillExample": "Örnek dene",
+  "bootDump.exampleText": "Sunum taslağını 17.00 öncesi bitir, market alışverişi yap, yarın için arkadaşa yaz, 10 sayfa oku ve indirilenleri düzenle"
 }
