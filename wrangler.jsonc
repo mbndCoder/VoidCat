@@ -13,5 +13,9 @@
   },
   "ai": {
     "binding": "AI"
+  },
+  "vars": {
+    "DEMO_DAILY_GLOBAL_LIMIT": "150",
+    "DEMO_DAILY_PER_USER_LIMIT": "8"
   }
 }

@@ -638,5 +638,6 @@
   "bootDump.backupExportNow": "Abrir backup",
   "bootDump.backupLater": "Depois",
   "bootDump.fillExample": "Testar exemplo",
-  "bootDump.exampleText": "Concluir roteiro até 17h, fazer compras, responder amigo sobre amanhã, ler 10 páginas e organizar downloads"
+  "bootDump.exampleText": "Concluir roteiro até 17h, fazer compras, responder amigo sobre amanhã, ler 10 páginas e organizar downloads",
+  "settings.demoQualityNote": "A demo usa um modelo gratuito leve e pode perder detalhes. Uma chave API pessoal mais forte gera resultados melhores."
 }

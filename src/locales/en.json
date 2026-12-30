@@ -638,5 +638,6 @@
   "bootDump.backupExportNow": "Open Backup",
   "bootDump.backupLater": "Later",
   "bootDump.fillExample": "Try an example",
-  "bootDump.exampleText": "Finish presentation outline before 5pm, buy groceries, message Alex about tomorrow, read 10 pages, and tidy the downloads folder"
+  "bootDump.exampleText": "Finish presentation outline before 5pm, buy groceries, message Alex about tomorrow, read 10 pages, and tidy the downloads folder",
+  "settings.demoQualityNote": "Demo runs on a lightweight free model and may miss details. A stronger personal API key gives better results."
 }

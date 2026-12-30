@@ -638,5 +638,6 @@
   "bootDump.backupExportNow": "Yedeği aç",
   "bootDump.backupLater": "Sonra",
   "bootDump.fillExample": "Örnek dene",
-  "bootDump.exampleText": "Sunum taslağını 17.00 öncesi bitir, market alışverişi yap, yarın için arkadaşa yaz, 10 sayfa oku ve indirilenleri düzenle"
+  "bootDump.exampleText": "Sunum taslağını 17.00 öncesi bitir, market alışverişi yap, yarın için arkadaşa yaz, 10 sayfa oku ve indirilenleri düzenle",
+  "settings.demoQualityNote": "Demo hafif ve ücretsiz bir modelle çalışır, bazı ayrıntıları kaçırabilir. Daha güçlü bir kişisel API anahtarı daha iyi sonuç verir."
 }

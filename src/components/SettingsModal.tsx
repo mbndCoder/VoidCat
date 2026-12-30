@@ -1072,8 +1072,14 @@ export const SettingsModal: React.FC = () => {
                     <p className="text-xs text-[var(--vc-text-muted)] leading-5">
                       {translate(lang, 'settings.demoDesc', {
                         remaining: demoStatus?.userRemaining ?? 0,
-                        limit: demoStatus?.userLimit ?? 10,
+                        limit: demoStatus?.userLimit ?? 8,
                       })}
+                    </p>
+                    <p
+                      data-testid="settings-demo-quality-note"
+                      className="text-xs text-[var(--vc-text-faint)] leading-5"
+                    >
+                      {translate(lang, 'settings.demoQualityNote')}
                     </p>
                   </div>
                   <button

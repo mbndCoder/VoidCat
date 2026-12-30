@@ -638,5 +638,6 @@
   "bootDump.backupExportNow": "打开备份",
   "bootDump.backupLater": "稍后",
   "bootDump.fillExample": "试试示例",
-  "bootDump.exampleText": "下午5点前完成演示提纲，买菜，回复朋友关于明天的消息，阅读10页书，整理下载文件夹"
+  "bootDump.exampleText": "下午5点前完成演示提纲，买菜，回复朋友关于明天的消息，阅读10页书，整理下载文件夹",
+  "settings.demoQualityNote": "演示使用轻量免费模型，可能会漏掉细节。填入更强的个人 API 密钥可获得更准确的结果。"
 }

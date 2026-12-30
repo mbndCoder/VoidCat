@@ -202,23 +202,31 @@ export const ScreenZero: React.FC = () => {
 
           {(isNative ||
             (demoStatus?.enabled && demoStatus.userRemaining > 0 && demoStatus.globalRemaining > 0)) && (
-            <button
-              type="button"
-              data-testid="screenzero-try-demo"
-              onClick={async () => {
-                await updateSettings({
-                  useDemoMode: true,
-                  aiAdapter: 'custom_http',
-                  baseUrl: '',
-                  apiKey: '',
-                  customModelId: '',
-                });
-                await completeScreenZero('ai');
-              }}
-              className="vc-btn w-full min-h-[46px] px-5 py-2.5 rounded-xl text-xs sm:text-sm text-[var(--vc-amber)] border-[var(--vc-amber)]/45 hover:bg-[var(--vc-amber)]/10"
-            >
-              {translate(lang, 'screenZero.tryDemo')}
-            </button>
+            <div className="space-y-1">
+              <button
+                type="button"
+                data-testid="screenzero-try-demo"
+                onClick={async () => {
+                  await updateSettings({
+                    useDemoMode: true,
+                    aiAdapter: 'custom_http',
+                    baseUrl: '',
+                    apiKey: '',
+                    customModelId: '',
+                  });
+                  await completeScreenZero('ai');
+                }}
+                className="vc-btn w-full min-h-[46px] px-5 py-2.5 rounded-xl text-xs sm:text-sm text-[var(--vc-amber)] border-[var(--vc-amber)]/45 hover:bg-[var(--vc-amber)]/10"
+              >
+                {translate(lang, 'screenZero.tryDemo')}
+              </button>
+              <p
+                data-testid="screenzero-demo-quality-note"
+                className="text-xs text-[var(--vc-text-faint)] leading-5 px-2"
+              >
+                {translate(lang, 'settings.demoQualityNote')}
+              </p>
+            </div>
           )}
 
           <button
