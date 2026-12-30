@@ -26,11 +26,7 @@ interface LiveTourStep {
 }
 
 const AI_TOUR_STEPS: LiveTourStep[] = [
-  { id: 'g_sz_lang', selector: '[data-testid="screenzero-language-select"]', view: { currentStation: 'screen_zero', settingsOpen: false, catPopupOpen: false, isOfflineDumbMode: false } },
-  { id: 'g_sz_theme', selector: '[data-testid="screenzero-theme-toggle"]', view: { currentStation: 'screen_zero', settingsOpen: false, catPopupOpen: false } },
-  { id: 'g_sz_start_ai', selector: '[data-testid="screenzero-start-ai"]', view: { currentStation: 'screen_zero', settingsOpen: false, catPopupOpen: false } },
-  { id: 'g_sz_start_off', selector: '[data-testid="screenzero-start-offline"]', view: { currentStation: 'screen_zero', settingsOpen: false, catPopupOpen: false } },
-  { id: 'g_dump_input', selector: '[data-testid="boot-dump-textarea"]', view: { currentStation: 'boot_dump', settingsOpen: false, catPopupOpen: false } },
+  { id: 'g_dump_input', selector: '[data-testid="boot-dump-textarea"]', view: { currentStation: 'boot_dump', settingsOpen: false, catPopupOpen: false, isOfflineDumbMode: false } },
   { id: 'g_dump_mic', selector: '[data-testid="boot-mic-btn"]', view: { currentStation: 'boot_dump', settingsOpen: false, catPopupOpen: false } },
   { id: 'g_sky', selector: '[data-testid="boot-sky-btn"]', view: { currentStation: 'boot_dump', settingsOpen: false, catPopupOpen: false } },
   { id: 'g_dump_next', selector: '[data-testid="boot-dump-proceed-btn"]', view: { currentStation: 'boot_dump', settingsOpen: false, catPopupOpen: false } },
@@ -60,6 +56,7 @@ const AI_TOUR_STEPS: LiveTourStep[] = [
   { id: 'g_set_baseurl', selector: '[data-testid="settings-baseurl-input"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'ai', catPopupOpen: false } },
   { id: 'g_set_model', selector: '[data-testid="settings-model-input"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'ai', catPopupOpen: false } },
   { id: 'g_set_ping', selector: '[data-testid="settings-ping-btn"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'ai', catPopupOpen: false } },
+  { id: 'g_set_offline', selector: '[data-testid="settings-offline-toggle-btn"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'ai', catPopupOpen: false } },
   { id: 'g_set_pomo', selector: '[data-testid="timer-mode-pomodoro"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'timer', catPopupOpen: false } },
   { id: 'g_set_stealth', selector: '[data-testid="settings-stealth-toggle"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'timer', catPopupOpen: false } },
   { id: 'g_set_notif', selector: '[data-testid="settings-standby-toggle"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'timer', catPopupOpen: false } },
@@ -143,12 +140,7 @@ export const InteractiveTutorial: React.FC = () => {
     }
   }, [tourActive, tutorialMode]);
 
-  const steps =
-    activeMode === 'ai'
-      ? tutorialReturnStation !== null
-        ? AI_TOUR_STEPS.filter((s) => s.view.currentStation !== 'screen_zero')
-        : AI_TOUR_STEPS
-      : OFF_TOUR_STEPS;
+  const steps = activeMode === 'ai' ? AI_TOUR_STEPS : OFF_TOUR_STEPS;
   const total = steps.length;
   const clampedIdx = Math.max(0, Math.min(total - 1, stepIdx));
   const step = steps[clampedIdx];

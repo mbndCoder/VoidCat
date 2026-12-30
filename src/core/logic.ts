@@ -131,8 +131,16 @@ export function calcElapsedMinutes(startedAt: number | null, nowMs: number = Dat
   return Math.floor(calcElapsedMs(startedAt, nowMs) / 60000);
 }
 
-export function isZombieTimer(startedAt: number | null, nowMs: number = Date.now()): boolean {
-  return calcElapsedMinutes(startedAt, nowMs) > ZOMBIE_TIMER_MINUTES;
+export function isZombieTimer(
+  startedAt: number | null,
+  nowMs: number = Date.now(),
+  pausedAt: number | null = null,
+  accumulatedPausedMs: number = 0
+): boolean {
+  return (
+    calcPausedAwareElapsedMinutes(startedAt, pausedAt, accumulatedPausedMs, nowMs) >
+    ZOMBIE_TIMER_MINUTES
+  );
 }
 
 export function formatTimerMMSS(elapsedMs: number): string {
@@ -361,6 +369,9 @@ export function resolveWakeDestination(params: {
       return { destination: 'queue_clear', preservesBoard: true };
     }
     const absenceMs = calcElapsedMs(params.hibernatedAt, nowMs);
+    if (absenceMs >= 24 * 60 * 60 * 1000) {
+      return { destination: 'boot_dump', preservesBoard: false };
+    }
     if (absenceMs >= TWO_HOURS_MS) {
       return { destination: 're_entry_recalibration', preservesBoard: true };
     }
@@ -1027,8 +1038,27 @@ export function resolveDeferralTimestampMs(params: {
     if (localMatch) {
       const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(rawIso);
       if (hasExplicitOffset) {
-        const parsed = Date.parse(rawIso);
-        if (Number.isFinite(parsed) && parsed > nowMs) return parsed;
+        const year = Number(localMatch[1]);
+        const month = Number(localMatch[2]);
+        const day = Number(localMatch[3]);
+        const hour = localMatch[4] !== undefined ? Number(localMatch[4]) : 0;
+        const minute = localMatch[5] !== undefined ? Number(localMatch[5]) : 0;
+        const second = localMatch[6] !== undefined ? Number(localMatch[6]) : 0;
+        const checkDate = new Date(Date.UTC(year, month - 1, day));
+        const validCal =
+          checkDate.getUTCFullYear() === year &&
+          checkDate.getUTCMonth() === month - 1 &&
+          checkDate.getUTCDate() === day &&
+          hour >= 0 &&
+          hour <= 23 &&
+          minute >= 0 &&
+          minute <= 59 &&
+          second >= 0 &&
+          second <= 59;
+        if (validCal) {
+          const parsed = Date.parse(rawIso);
+          if (Number.isFinite(parsed) && parsed > nowMs) return parsed;
+        }
       } else {
         const year = Number(localMatch[1]);
         const month = Number(localMatch[2]);
@@ -1036,9 +1066,15 @@ export function resolveDeferralTimestampMs(params: {
         const hour = localMatch[4] !== undefined ? Number(localMatch[4]) : 9;
         const minute = localMatch[5] !== undefined ? Number(localMatch[5]) : 0;
         const second = localMatch[6] !== undefined ? Number(localMatch[6]) : 0;
-        const localDate = new Date(year, month - 1, day, hour, minute, second, 0);
-        const ts = localDate.getTime();
-        if (Number.isFinite(ts) && ts > nowMs) return ts;
+        if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59) {
+          const localDate = new Date(year, month - 1, day, hour, minute, second, 0);
+          const validRoundTrip =
+            localDate.getFullYear() === year &&
+            localDate.getMonth() === month - 1 &&
+            localDate.getDate() === day;
+          const ts = localDate.getTime();
+          if (validRoundTrip && Number.isFinite(ts) && ts > nowMs) return ts;
+        }
       }
     } else {
       const parsed = Date.parse(rawIso);
@@ -1265,7 +1301,20 @@ export function validateAndApplyTaskMutations(
   // so reversed AI outputs like [add_and_activate("apple"), void_active] never delete the new card.
   immediateMutations.sort((a, b) => MUTATION_PHASE[a.op] - MUTATION_PHASE[b.op]);
 
-  for (const m of immediateMutations) {
+  // If the model emitted both void_active and replace_active targeting the same active card, drop the redundant void_active
+  // so replace_active doesn't accidentally delete the newly promoted queued #2 card too.
+  const hasReplaceActive = immediateMutations.some((m) => m.op === 'replace_active');
+  const effectiveMutations = hasReplaceActive
+    ? immediateMutations.filter(
+        (m) =>
+          !(
+            m.op === 'void_active' &&
+            (!m.targetTaskId || (activeTask && m.targetTaskId === activeTask.id))
+          )
+      )
+    : immediateMutations;
+
+  for (const m of effectiveMutations) {
     switch (m.op) {
       case 'edit_active': {
         if (!activeTask) break;
@@ -1281,6 +1330,13 @@ export function validateAndApplyTaskMutations(
         }
         if (m.priority === 'CRITICAL' || m.priority === 'NORMAL') {
           activeTask.priority = m.priority;
+          if (!m.category) {
+            if (m.priority === 'CRITICAL') {
+              activeTask.category = 'urgent_survival';
+            } else if (activeTask.category === 'urgent_survival') {
+              activeTask.category = 'growth_skill';
+            }
+          }
         }
         appliedCount++;
         break;
@@ -1297,15 +1353,16 @@ export function validateAndApplyTaskMutations(
             removedTaskIds.push(activeTask.id);
           }
         }
+        const replacedTaskId = createId();
         activeTask = {
-          id: createId(),
+          id: replacedTaskId,
           sessionId: input.sessionId,
           parentTaskId: null,
           chunkOrder: null,
           title: m.title,
           normalizedKey: normalizeTaskKey(m.title),
           priority: m.priority ?? 'NORMAL',
-          category: m.category ?? 'growth_skill',
+          category: m.category ?? ((m.priority ?? 'NORMAL') === 'CRITICAL' ? 'urgent_survival' : 'growth_skill'),
           status: 'active',
           estimatedMinutes: m.estimatedMinutes ?? 15,
           actualDeepWorkMinutes: 0,
@@ -1319,6 +1376,7 @@ export function validateAndApplyTaskMutations(
           deferralUntil: null,
           createdAt: nowMs + appliedCount,
         };
+        snapshot.previousTreeChildrenIds.push(replacedTaskId);
         appliedCount++;
         break;
       }
@@ -1387,6 +1445,7 @@ export function validateAndApplyTaskMutations(
         } else {
           hiddenQueue.push(created);
         }
+        snapshot.previousTreeChildrenIds.push(created.id);
         appliedCount++;
         break;
       }
@@ -1438,8 +1497,9 @@ export function validateAndApplyTaskMutations(
           hiddenQueue.unshift({ ...activeTask, status: 'hidden_queue' });
         }
         const resolvedPrio = m.priority ?? 'NORMAL';
+        const addedActiveId = createId();
         activeTask = {
-          id: createId(),
+          id: addedActiveId,
           sessionId: input.sessionId,
           parentTaskId: null,
           chunkOrder: null,
@@ -1460,6 +1520,7 @@ export function validateAndApplyTaskMutations(
           deferralUntil: null,
           createdAt: nowMs + appliedCount,
         };
+        snapshot.previousTreeChildrenIds.push(addedActiveId);
         appliedCount++;
         break;
       }
@@ -2098,8 +2159,10 @@ export function buildSafeBackupPayload(
   const settingsCopy: Partial<AppSettings> = { ...data.settings };
   if (!options.includeSecrets) {
     delete settingsCopy.apiKey;
+    delete settingsCopy.baseUrl;
     delete settingsCopy.passcodeHash;
     delete settingsCopy.webAuthnCredentialId;
+    delete settingsCopy.nativeBiometricEnabled;
   }
   return {
     version: 1,
@@ -2113,8 +2176,24 @@ export function buildSafeBackupPayload(
 export function validateBackupPayload(raw: unknown): raw is VoidCatBackupPayload {
   if (!raw || typeof raw !== 'object') return false;
   const obj = raw as Record<string, unknown>;
+  const optionalArrays = [
+    'tasks',
+    'timerSessions',
+    'strikeCounters',
+    'negotiateTrackers',
+    'dailySessions',
+    'dailyAutopsyLogs',
+    'ghostSyncEvents',
+  ];
+  const validOptionalArrays = optionalArrays.every(
+    (k) => obj[k] === undefined || Array.isArray(obj[k])
+  );
+  const validMemory =
+    obj.compactedMemory === undefined ||
+    obj.compactedMemory === null ||
+    (typeof obj.compactedMemory === 'object' && !Array.isArray(obj.compactedMemory));
   return (
-    typeof obj.version === 'number' &&
+    obj.version === 1 &&
     typeof obj.exportedAt === 'number' &&
     Boolean(obj.settings) &&
     typeof obj.settings === 'object' &&
@@ -2122,7 +2201,9 @@ export function validateBackupPayload(raw: unknown): raw is VoidCatBackupPayload
     Array.isArray(obj.coreGoals) &&
     Array.isArray(obj.activeProjects) &&
     Array.isArray(obj.archiveBacklog) &&
-    Array.isArray(obj.constellationPoints)
+    Array.isArray(obj.constellationPoints) &&
+    validOptionalArrays &&
+    validMemory
   );
 }
 
@@ -2506,13 +2587,8 @@ export function reconcileMemoryAfterManualEdit(
       }
       const cTok = getMemoryContentTokens(candidate);
       const rTok = getMemoryContentTokens(removedLines[i]);
-      if (cTok.length > 0 && rTok.length > 0 && tokenOverlapRatio(cTok, rTok) >= 0.5) {
+      if (cTok.length > 0 && rTok.length > 0 && tokenOverlapRatio(cTok, rTok) >= 0.78) {
         return true;
-      }
-    }
-    if (removedUniqueTokens.size > 0) {
-      for (const tok of getMemoryContentTokens(candidate)) {
-        if (removedUniqueTokens.has(tok)) return true;
       }
     }
     return false;
@@ -2681,9 +2757,11 @@ export function rollingMergeCompactedMemory(
   // Living Core Memory: never discard existing coreMemoryText during compaction; append new compacted line if non-duplicate
   const mergedCoreText =
     typeof incomingMerged?.core_memory_text === 'string' && incomingMerged.core_memory_text.trim()
-      ? applyCoreMemoryUpdateText(existing.coreMemoryText, {
-          append: [incomingMerged.core_memory_text.trim()],
-        })
+      ? applyCoreMemoryUpdateText(
+          existing.coreMemoryText,
+          { append: [incomingMerged.core_memory_text.trim()] },
+          existing.manualMemoryLines
+        )
       : (existing.coreMemoryText ?? '');
 
   const nextWeeklySummary =
@@ -3799,7 +3877,15 @@ function localDateTimeToMs(isoDate: string, time24h: string | null): number | nu
       minute = Math.min(59, Math.max(0, parseInt(tm[2], 10)));
     }
   }
-  const ts = new Date(year, month, day, hour, minute, 0, 0).getTime();
+  const dt = new Date(year, month, day, hour, minute, 0, 0);
+  if (
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== month ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  const ts = dt.getTime();
   return Number.isFinite(ts) ? ts : null;
 }
 
@@ -4992,23 +5078,45 @@ function tokenizeForSimilarity(title: string): string[] {
  * Returns true if candidateTitle matches or nearly duplicates any excluded task title
  * (exact normalized key match, direct containment on meaningful phrases, or >= 80% token overlap).
  */
+const STARTER_WRAPPER_RE =
+  /(?:آماده\s*سازی\s*(?:یک\s*)?بازه(?:\s*\d+\s*دقیقه\s*ای)?\s*برای\s*|شروع\s*اولیه(?:\s*برای)?\s*|شروع\s*(?:کار\s*)?|به\s*مدت\s*\d+\s*(?:دقیقه|ساعت)|\d+\s*دقیقه\s*ای|\b\d+\s*(?:min|mins|minute|minutes)\s*(?:starter|block|session)?\b|\bstarter\s*block\s*(?:for|of)?\b|\bfor\s*\d+\s*(?:min|mins|minute|minutes)\b)/gi;
+
+function stripStarterWrapper(norm: string): string {
+  return normalizeTaskKey(
+    norm
+      .replace(STARTER_WRAPPER_RE, ' ')
+      .replace(/مرتب\s*سازی/g, 'مرتب کردن')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
 export function isDuplicateOrExcludedTaskTitle(
   candidateTitle: string | null | undefined,
   excludedTitles: string[]
 ): boolean {
   const norm = normalizeTaskKey(candidateTitle ?? '');
   if (!norm) return true;
+  const candCore = stripStarterWrapper(norm) || norm;
+  const candHasStarter = candCore !== norm && /\d+\s*(?:دقیقه|ساعت|min|minute)|شروع\s*اولیه|بازه|starter\s*block/i.test(norm);
   const candTokens = tokenizeForSimilarity(norm);
   const candSet = new Set(candTokens);
+  const candCoreTokens = tokenizeForSimilarity(candCore);
+  const candCoreSet = new Set(candCoreTokens);
   const candDigits = (norm.match(/\d+/g) ?? []).join(',');
 
   for (const ex of excludedTitles) {
     const exNorm = normalizeTaskKey(ex);
     if (!exNorm) continue;
     if (norm === exNorm) return true;
+    const exCore = stripStarterWrapper(exNorm) || exNorm;
+    const exHasStarter = exCore !== exNorm && /\d+\s*(?:دقیقه|ساعت|min|minute)|شروع\s*اولیه|بازه|starter\s*block/i.test(exNorm);
     const exDigits = (exNorm.match(/\d+/g) ?? []).join(',');
+    // Ignore duration digits ONLY when comparing a starter-block wrapper against its bare task
+    const compareDigits = !(candHasStarter || exHasStarter);
     // Distinct numeric IDs/chapters (e.g. "فصل 1" vs "فصل 2", "پروژه 1" vs "پروژه 10") are distinct tasks
-    if (candDigits && exDigits && candDigits !== exDigits) continue;
+    if (compareDigits && candDigits && exDigits && candDigits !== exDigits) continue;
+    if ((candHasStarter || exHasStarter) && candCore === exCore) return true;
     const shorterLen = Math.min(norm.length, exNorm.length);
     const longerLen = Math.max(norm.length, exNorm.length);
     if (
@@ -5027,6 +5135,18 @@ export function isDuplicateOrExcludedTaskTitle(
         }
         const ratio = overlap / Math.max(candTokens.length, exTokens.length);
         if (ratio >= 0.8) return true;
+      }
+    }
+    // Reject starter-block rephrasings whose core action tokens match an existing task
+    if ((candHasStarter || exHasStarter) && candCoreTokens.length >= 2) {
+      const exCoreTokens = tokenizeForSimilarity(exCore);
+      if (exCoreTokens.length >= 2) {
+        let overlap = 0;
+        for (const t of exCoreTokens) {
+          if (candCoreSet.has(t)) overlap += 1;
+        }
+        const minLen = Math.min(candCoreTokens.length, exCoreTokens.length);
+        if (minLen >= 2 && overlap / minLen >= 0.85) return true;
       }
     }
   }

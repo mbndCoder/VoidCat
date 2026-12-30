@@ -61,7 +61,7 @@ export const ScreenZero: React.FC = () => {
     <main className="vc-station-scroll overflow-x-clip">
       <div className="my-auto w-full max-w-lg flex flex-col items-center text-center">
         {/* Language + Theme Selector Bar */}
-        <div className="mb-5 w-full flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--vc-text-muted)]">
+        <div className="mb-5 [@media(max-height:700px)]:mb-3 w-full flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--vc-text-muted)]">
           <div ref={langMenuRef} className="relative">
             <button
               type="button"
@@ -158,21 +158,21 @@ export const ScreenZero: React.FC = () => {
           </div>
         </div>
 
-        <VoidCatAvatar state="ready" size={136} className="mb-3.5" />
+        <VoidCatAvatar state="ready" size={136} className="mb-3.5 [@media(max-height:700px)]:mb-2 [@media(max-height:700px)]:!w-[104px] [@media(max-height:700px)]:!h-[104px]" />
 
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--vc-text)] mb-3.5">
+        <h1 className="text-2xl [@media(max-height:700px)]:text-xl font-semibold tracking-tight text-[var(--vc-text)] mb-3.5 [@media(max-height:700px)]:mb-2">
           VoidCat
         </h1>
 
-        <div className="w-full text-start border border-[var(--vc-border)] bg-[var(--vc-surface)] rounded-2xl p-4 mb-5 min-h-[76px]">
+        <div className="w-full text-start border border-[var(--vc-border)] bg-[var(--vc-surface)] rounded-2xl p-4 [@media(max-height:700px)]:p-3 mb-5 [@media(max-height:700px)]:mb-3 min-h-[76px] [@media(max-height:700px)]:min-h-[64px]">
           <TypewriterText
             text={translate(lang, 'screenZero.intro')}
             onceKey={`screenzero:intro:${lang}`}
-            className="text-sm sm:text-[15px] leading-7 text-[var(--vc-text)] whitespace-pre-line"
+            className="text-sm sm:text-[15px] leading-7 [@media(max-height:700px)]:leading-6 text-[var(--vc-text)] whitespace-pre-line"
           />
         </div>
 
-        <div className="w-full flex flex-col gap-3">
+        <div className="w-full flex flex-col gap-3 [@media(max-height:700px)]:gap-2">
           <button
             type="button"
             data-testid="screenzero-start-ai"

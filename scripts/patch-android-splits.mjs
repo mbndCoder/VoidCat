@@ -35,7 +35,8 @@ for (const perm of requiredPermissions) {
   }
 }
 
-// Allow local Ollama / LM Studio HTTP endpoints (e.g. http://192.168.x.x:11434)
+// Allow local Ollama / LM Studio HTTP endpoints (e.g. http://192.168.x.x:11434) and VPN relays.
+// Android network_security_config.xml does not support CIDR ranges for arbitrary LAN subnets.
 if (!manifest.includes('android:usesCleartextTraffic')) {
   manifest = manifest.replace(
     '<application',
@@ -305,6 +306,9 @@ public class VoidCatTimerService extends Service {
       'import androidx.core.view.WindowCompat;',
       'import androidx.core.view.WindowInsetsCompat;',
       'import androidx.core.view.WindowInsetsControllerCompat;',
+      'import java.io.File;',
+      'import java.io.FileInputStream;',
+      'import java.io.FileOutputStream;',
       'import java.io.OutputStream;',
       'import java.nio.charset.StandardCharsets;',
     ].filter((imp) => !java.includes(imp));
@@ -321,6 +325,7 @@ public class VoidCatTimerService extends Service {
         /public class MainActivity extends BridgeActivity\s*\{/,
         `public class MainActivity extends BridgeActivity {
     private static final int REQ_SAVE_JSON = 9142;
+    private static final String PENDING_BACKUP_FILE = "voidcat_pending_backup.json";
     private String pendingSaveJsonContent = null;
 `
       );
@@ -379,7 +384,16 @@ public class VoidCatTimerService extends Service {
                 public void saveJson(final String fileName, final String content) {
                     runOnUiThread(() -> {
                         try {
-                            pendingSaveJsonContent = content != null ? content : "";
+                            String safeContent = content != null ? content : "";
+                            pendingSaveJsonContent = safeContent;
+                            try {
+                                File cacheFile = new File(getCacheDir(), PENDING_BACKUP_FILE);
+                                FileOutputStream fos = new FileOutputStream(cacheFile);
+                                fos.write(safeContent.getBytes(StandardCharsets.UTF_8));
+                                fos.flush();
+                                fos.close();
+                            } catch (Exception ignored) {
+                            }
                             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                             intent.addCategory(Intent.CATEGORY_OPENABLE);
                             intent.setType("application/json");
@@ -442,8 +456,28 @@ ${bridgesRegisterSnippet}
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_SAVE_JSON) return;
-        final String payload = pendingSaveJsonContent;
+        String payload = pendingSaveJsonContent;
         pendingSaveJsonContent = null;
+        File cacheFile = new File(getCacheDir(), PENDING_BACKUP_FILE);
+        if (payload == null && cacheFile.exists()) {
+            try {
+                FileInputStream fis = new FileInputStream(cacheFile);
+                byte[] buf = new byte[(int) Math.min(cacheFile.length(), 16 * 1024 * 1024)];
+                int readTotal = 0;
+                while (readTotal < buf.length) {
+                    int n = fis.read(buf, readTotal, buf.length - readTotal);
+                    if (n <= 0) break;
+                    readTotal += n;
+                }
+                fis.close();
+                payload = new String(buf, 0, readTotal, StandardCharsets.UTF_8);
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            if (cacheFile.exists()) cacheFile.delete();
+        } catch (Exception ignored) {
+        }
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null || payload == null) {
             notifySaveJsonResult("cancelled");
             return;

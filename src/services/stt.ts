@@ -57,8 +57,11 @@ export const voiceStt: SttProvider = {
     }
     if (!hasPack) {
       opts.onStateChange(false);
-      opts.onError(translate(opts.lang, 'stt.packMissing'));
-      cfg.onMissingPack?.();
+      if (cfg.onMissingPack) {
+        cfg.onMissingPack();
+      } else {
+        opts.onError(translate(opts.lang, 'stt.packMissing'));
+      }
       return;
     }
     tinyAsrRuntime.setConfiguredModelFile(cfg.modelPack);

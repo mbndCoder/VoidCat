@@ -24,6 +24,37 @@ export function normalizeHttpsInputUrl(rawUrl: string): string {
 const MAX_PROXY_RESPONSE_BYTES = 4 * 1024 * 1024;
 const SERVER_PROXY_TIMEOUT_MS = 35_000;
 
+function expandIpv6ToHextets(ip: string): number[] | null {
+  const clean = ip.toLowerCase().split('%')[0];
+  const halves = clean.split('::');
+  if (halves.length > 2) return null;
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1 || net.isIP(tok) !== 4) return null;
+        const p = tok.split('.').map(Number);
+        out.push(((p[0] << 8) | p[1]) >>> 0, ((p[2] << 8) | p[3]) >>> 0);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        out.push(Number.parseInt(tok, 16));
+      }
+    }
+    return out;
+  };
+  const left = parseSide(halves[0]);
+  if (!left) return null;
+  if (halves.length === 1) return left.length === 8 ? left : null;
+  const right = parseSide(halves[1]);
+  if (!right) return null;
+  const missing = 8 - left.length - right.length;
+  if (missing < 0) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
 export function isPrivateOrReservedIp(
   rawIp: string,
   opts?: { allowTunnelFakeIp?: boolean }
@@ -36,35 +67,39 @@ export function isPrivateOrReservedIp(
     if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
       return true;
     }
-    const [a, b] = parts;
+    const [a, b, c] = parts;
     if (a === 0 || a === 10 || a === 127) return true;
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
-    // Allow 198.18.0.0/15 only on DNS-resolved public hostnames so TUN/fake-IP VPNs keep working
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
     if (a === 198 && (b === 18 || b === 19) && !opts?.allowTunnelFakeIp) return true;
     if (a >= 224) return true;
     return false;
   }
   if (family === 6) {
-    if (ip === '::' || ip === '::1' || ip === '0:0:0:0:0:0:0:1') return true;
-    if (
-      ip.startsWith('fe80:') ||
-      ip.startsWith('fe9') ||
-      ip.startsWith('fea') ||
-      ip.startsWith('feb') ||
-      ip.startsWith('fc') ||
-      ip.startsWith('fd') ||
-      ip.startsWith('ff') ||
-      ip.startsWith('::ffff:') ||
-      ip.startsWith('64:ff9b:') ||
-      ip.startsWith('2002:') ||
-      ip.startsWith('100::')
-    ) {
-      return true;
+    const h = expandIpv6ToHextets(ip);
+    if (!h) return true;
+    // ::/128, ::1/128, deprecated IPv4-compatible ::/96, IPv4-mapped ::ffff:0:0/96
+    const first5Zero = h[0] === 0 && h[1] === 0 && h[2] === 0 && h[3] === 0 && h[4] === 0;
+    if (first5Zero && h[5] === 0) return true;
+    if (first5Zero && h[5] === 0xffff) {
+      const embedded = `${(h[6] >>> 8) & 0xff}.${h[6] & 0xff}.${(h[7] >>> 8) & 0xff}.${h[7] & 0xff}`;
+      return isPrivateOrReservedIp(embedded, opts);
     }
+    // fe80::/10 link-local, fec0::/10 site-local, fc00::/7 ULA, ff00::/8 multicast
+    if ((h[0] & 0xffc0) === 0xfe80) return true;
+    if ((h[0] & 0xffc0) === 0xfec0) return true;
+    if ((h[0] & 0xfe00) === 0xfc00) return true;
+    if ((h[0] & 0xff00) === 0xff00) return true;
+    // 64:ff9b::/96 & 64:ff9b:1::/48 NAT64, 2002::/16 6to4, 2001:db8::/32 doc, 100::/64 discard
+    if (h[0] === 0x0064 && h[1] === 0xff9b && ((h[2] === 0 && h[3] === 0 && h[4] === 0 && h[5] === 0) || h[2] === 1)) return true;
+    if (h[0] === 0x2002) return true;
+    if (h[0] === 0x2001 && h[1] === 0x0db8) return true;
+    if (h[0] === 0x0100 && h[1] === 0 && h[2] === 0 && h[3] === 0) return true;
     return false;
   }
   return true;
@@ -80,7 +115,8 @@ export function isAllowedPublicHttpsUrl(rawUrl: string): boolean {
     // Block non-dotted decimal/hex/octal single-integer IPv4 bypasses (e.g. 2130706433, 0x7f000001)
     if (/^(?:\d+|0x[0-9a-f]+)$/i.test(host)) return false;
     if (net.isIP(host)) {
-      return !isPrivateOrReservedIp(host);
+      const allowFakeIp = process.env.BLOCK_TUNNEL_FAKE_IP !== '1';
+      return !isPrivateOrReservedIp(host, { allowTunnelFakeIp: allowFakeIp });
     }
     if (
       host === 'localhost' ||
@@ -108,8 +144,9 @@ export async function assertPublicHttpsDestination(rawUrl: string): Promise<void
   }
   const parsed = new URL(normalizeHttpsInputUrl(rawUrl));
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const allowFakeIp = process.env.BLOCK_TUNNEL_FAKE_IP !== '1';
   if (net.isIP(host)) {
-    if (isPrivateOrReservedIp(host)) {
+    if (isPrivateOrReservedIp(host, { allowTunnelFakeIp: allowFakeIp })) {
       throw Object.assign(new Error('Invalid or disallowed upstream HTTPS URL.'), { status: 400 });
     }
     return;
@@ -118,10 +155,12 @@ export async function assertPublicHttpsDestination(rawUrl: string): Promise<void
   try {
     records = await dns.lookup(host, { all: true, verbatim: true });
   } catch {
-    // Allow DNS failures to surface naturally as 502 downstream rather than false SSRF blocks
-    return;
+    throw Object.assign(new Error('Could not resolve upstream hostname safely.'), { status: 502 });
   }
-  if (records.some((r) => isPrivateOrReservedIp(r.address, { allowTunnelFakeIp: true }))) {
+  if (!records.length) {
+    throw Object.assign(new Error('Upstream hostname did not resolve to any address.'), { status: 502 });
+  }
+  if (records.some((r) => isPrivateOrReservedIp(r.address, { allowTunnelFakeIp: allowFakeIp }))) {
     throw Object.assign(new Error('Disallowed private or reserved upstream address.'), { status: 400 });
   }
 }
@@ -463,9 +502,10 @@ export async function dispatchGeminiRequest(params: {
     if (!isAllowedPublicHttpsUrl(cleanBase)) {
       throw Object.assign(new Error('Invalid or disallowed upstream HTTPS URL.'), { status: 400 });
     }
+    // NEVER forward the server's GEMINI_API_KEY to a caller-supplied customBaseUrl
     return invokeCustomGeminiProxy({
       baseUrl: cleanBase,
-      apiKey: effectiveKey,
+      apiKey: overrideKey,
       model: params.model || 'gemini-flash-latest',
       systemInstruction: params.systemInstruction,
       userPrompt: params.userPrompt,
@@ -665,6 +705,11 @@ export function createApp() {
       for (const [k, v] of aiRateBuckets) {
         if (v.resetAt <= now) aiRateBuckets.delete(k);
       }
+      while (aiRateBuckets.size > 2000) {
+        const oldestKey = aiRateBuckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        aiRateBuckets.delete(oldestKey);
+      }
     }
     const entry = aiRateBuckets.get(ip);
     if (!entry || entry.resetAt <= now) {
@@ -746,12 +791,13 @@ export function createApp() {
           'x-title',
         ];
         for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+          const lowerK = k.toLowerCase();
           if (
-            safeKeys.includes(k.toLowerCase()) &&
+            safeKeys.includes(lowerK) &&
             typeof v === 'string' &&
             !/[\r\n]/.test(v)
           ) {
-            allowedHeaders[k] = v;
+            allowedHeaders[lowerK] = v;
           }
         }
       }
@@ -767,8 +813,13 @@ export function createApp() {
           signal: controller.signal,
         });
         if (upstream.status >= 300 && upstream.status < 400) {
+          void upstream.body?.cancel().catch(() => undefined);
           res.status(400).json({ error: 'Upstream redirect rejected for security.' });
           return;
+        }
+        const retryAfter = upstream.headers.get('retry-after');
+        if (retryAfter && !/[\r\n]/.test(retryAfter)) {
+          res.setHeader('Retry-After', retryAfter);
         }
         const text = await readResponseTextWithCap(upstream);
         const rawCt = (upstream.headers.get('content-type') || '').toLowerCase();

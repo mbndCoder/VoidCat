@@ -254,7 +254,7 @@
   "sky.empty": "最初の1日を終えると最初の星が灯ります。",
   "sky.tapHint": "星をタップするとメモの閲覧・編集ができます。",
   "sky.panHint": "上下にスクロールして探索：星をタップしてメモを確認。",
-  "sky.dayLabel": "Day {{day}}",
+  "sky.dayLabel": "{{day}}日目",
   "sky.editNote": "メモを編集",
   "sky.editPlaceholder": "この日の短いメモ...",
   "sky.enterHibernation": "休止",

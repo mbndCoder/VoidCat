@@ -69,6 +69,16 @@ function scheduleTone(
   filter.connect(gain);
   gain.connect(ctx.destination);
 
+  osc.onended = () => {
+    try {
+      osc.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    } catch {
+      // ignore disconnect errors
+    }
+  };
+
   osc.start(now);
   osc.stop(now + opts.durationSec + 0.03);
 }
@@ -250,10 +260,13 @@ export function playVoidSoundCue(enabled: boolean | undefined, cue: VoidSoundCue
   if (!ctx) return;
 
   try {
-    if (ctx.state === 'suspended') {
+    const state = ctx.state as string;
+    if (state === 'suspended' || state === 'interrupted') {
+      const requestedAt = Date.now();
       void ctx
         .resume()
         .then(() => {
+          if (Date.now() - requestedAt > 1500) return;
           dispatchCue(ctx, cue);
         })
         .catch(() => {

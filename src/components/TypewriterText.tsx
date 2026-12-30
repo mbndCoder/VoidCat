@@ -49,6 +49,7 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
 
   const [shown, setShown] = useState(() => (alreadyTyped ? text : text.slice(0, 1)));
   const [done, setDone] = useState(() => alreadyTyped || text.length <= 1);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     const key = onceKey ?? text;
@@ -59,7 +60,10 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
       return;
     }
 
-    if (hasTypewriterCompleted(key) || text.length <= 1) {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    if (hasTypewriterCompleted(key) || text.length <= 1 || reducedMotion) {
       markTypewriterCompleted(key);
       setShown(text);
       setDone(true);
@@ -82,15 +86,18 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
         setDone(true);
         markTypewriterCompleted(key);
         clearInterval(id);
+        intervalRef.current = null;
         onTypingChangeRef.current?.(false);
         onCompleteRef.current?.();
       } else {
         setShown(text.slice(0, idx));
       }
     }, speedMs);
+    intervalRef.current = id;
 
     return () => {
       clearInterval(id);
+      if (intervalRef.current === id) intervalRef.current = null;
       onTypingChangeRef.current?.(false);
       // If the user already saw this text start typing and closed/switched panels,
       // mark it complete so reopening never replays the typing animation from scratch.
@@ -107,6 +114,10 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
       className={className}
       onClick={() => {
         if (!done) {
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+            intervalRef.current = null;
+          }
           markTypewriterCompleted(onceKey ?? text);
           setShown(text);
           setDone(true);

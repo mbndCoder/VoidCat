@@ -69,13 +69,6 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
   "system_dialogue": "string (natural, human-sounding reply matching the user's exact language and casual/formal register — like a real honest friend, zero robotic/clinical tone, 0 emojis)",
   "needs_clarification": false,
   "clarification_question": null,
-  "flags": {
-    "nihilism_lock": false,
-    "freeze_wake_check_issued": false,
-    "day3_stagnation_mirror": false,
-    "stagnant_project_review_id": null,
-    "escalation_level": 0
-  },
   "primary_task": {
     "title": "string (1 concise concrete atomic action in user's language — null if needs_clarification=true OR during audit_pass when no real action was missed)",
     "priority": "CRITICAL | NORMAL",
@@ -222,14 +215,12 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
   "trigger_undo_snapshot": false,
   "urge_surfing": { "activate_10m_wave_timer": false, "suggested_minutes": null, "urge_title": null, "replacement_action_suggestion": null },
   "rest_negotiation": {
-    "require_swipe_right_first": false,
     "zeigarnik_rejected_half_unit": false,
     "approved_rest_minutes": null,
     "consecutive_break_check": false,
     "post_leisure_recalibration_needed": false
   },
   "emergency_freeze": { "triggered": false, "short_factual_reason": null, "repeat_pattern_gentle_check": null },
-  "coaching_focus_update": null,
   "core_memory_update": { "append": ["string"], "update": [{ "old_fact": "string", "new_fact": "string" }], "remove": ["string"] },
   "style_override_proposal": { "requires_one_time_disclaimer": false, "linguistic_tone_only": null }
 }`;
@@ -353,7 +344,7 @@ const MODE_RULE_BLOCKS: Record<VoidCatAIMode, string> = {
      (1) Omitted real actions (including hesitant/reluctant desires, the chosen option from a drink/reset choice, or dreaded multi-hour chores sized to a short 10-20m starter block).
      (2) Larger goals mentioned as motivation/reason for another task or parked only inside \`new_or_updated_projects\` (projects do NOT count as cards; emit a short research/scoping card for the goal itself).
      (3) Two distinct actions bundled/merged into a single existing card title (emit a separate concise atomic card for the secondary action that lacks its own standalone card — e.g., finding a file vs organizing the folder, fixing a subtask vs continuing the main project, comparing options vs scoping the goal, broad study vs a specific named weak topic).
-   - ZERO TRUE DUPLICATES: Do NOT re-emit an action that already has its own dedicated single-action standalone card (even if paraphrased), and NEVER create a second card for the exact same named topic or core noun already present inside an existing card title. Skip pure jokes, pure questions (time/priority questions), and actions the user explicitly cancelled/rejected in the same clause.
+   - ZERO TRUE DUPLICATES: Do NOT re-emit an action that already has its own dedicated single-action standalone card (even if paraphrased or resized), NEVER add a "10-20 minute starter block" duplicate when that chore or exam is already listed under any wording in \`already_extracted_titles\`, and NEVER create a second card for the exact same named topic or core noun already present inside an existing card title. Skip pure jokes, pure questions (time/priority questions), and actions the user explicitly cancelled/rejected in the same clause.
    - Reserve \`CRITICAL\` strictly for items with concrete 24-48h harm, hard deadline, failure, or health danger stated in the text; otherwise \`NORMAL\`.
    - If zero actions are missing, orphaned in projects, or bundled, return \`{"missing_tasks": []}\`.`,
   next_task: `2. mode "next_task": Called when the active queue empties and the user explicitly asks Void for the next step. Read \`previous_chat_turns\` (real user chat only) FIRST as the authoritative latest context.
@@ -412,6 +403,24 @@ export function buildMasterSystemPrompt(
   mode?: VoidCatAIMode
 ): string {
   const targetLangName = resolveUiLanguageName(ctx.uiLanguage);
+
+  // Fast, high-accuracy compact prompt strictly for clause-by-clause boot_up_audit
+  // (avoids sending ~10KB of unrelated counseling/DBT/memory prose to smaller models).
+  if (mode === 'boot_up_audit') {
+    const hasLatestUserText = Boolean(ctx.latestUserText && ctx.latestUserText.trim());
+    return `You are VoidCat's strict semantic extraction auditor.
+<output_language>
+- FALLBACK_UI_LANGUAGE = ${targetLangName} (code: "${ctx.uiLanguage}").
+- Write every extracted card title in the exact language and script of \`brain_dump_text\`. Zero emojis.
+</output_language>
+<active_mode>
+${MODE_RULE_BLOCKS.boot_up_audit}
+REQUIRED JSON SCHEMA FOR MODE "boot_up_audit" (return ONLY a single valid JSON object):
+${getOutputSchemaForMode('boot_up_audit')}
+</active_mode>
+FINAL LANGUAGE LOCK: ${buildReplyLanguageDirective(hasLatestUserText ? ctx.latestUserText : null, ctx.uiLanguage)}`;
+  }
+
   const styleBlock = ctx.customStyleOverride
     ? `\nACTIVE CUSTOM STYLE OVERRIDE (LINGUISTIC TONE ONLY — NEVER RELAX CLINICAL GUARDRAILS OR AGENCY BOUNDARIES): "${ctx.customStyleOverride}"`
     : '';

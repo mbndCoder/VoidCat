@@ -37,6 +37,7 @@ const ES_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Base URL', body: 'Introduce tu servidor o proxy personalizado si utilizas uno.' },
   g_set_model: { title: 'ID del modelo', body: 'Escribe cualquier modelo manualmente o elige una sugerencia.' },
   g_set_ping: { title: 'Probar conexión', body: 'Verifica tu clave, URL, modelo y latencia antes de cerrar Ajustes.' },
+  g_set_offline: { title: 'Modo en línea / sin conexión', body: 'Cambia aquí en cualquier momento entre IA y modo manual sin conexión sin perder tus tareas.' },
   g_set_pomo: { title: 'Inteligente o Pomodoro', body: 'Por defecto cuenta hacia arriba. Cambia aquí a Pomodoro configurable.' },
   g_set_stealth: { title: 'Modo enfoque sigiloso', body: 'Oculta botones extra y activa pantalla completa real en móvil (sin barras de sistema) dejando solo la tarjeta y gestos.' },
   g_set_notif: { title: 'Recordatorio en espera', body: 'Configura horas y minutos si te ausentas. El aviso de prueba es instantáneo y muestra el icono a color al expandir; siléncialo en el sistema.' },

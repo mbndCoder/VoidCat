@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Fingerprint, Lock, Sparkles } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
-import { hashPasscode } from '../services/platformBridge';
+import { hashPasscode, verifyPasscode } from '../services/platformBridge';
 import {
   isNativeMobilePlatform,
   verifyNativeBiometric,
@@ -16,6 +16,7 @@ import { ErrorActionBanner } from './ErrorActionBanner';
 export const PrivacyLockView: React.FC = () => {
   const settings = useVoidCatStore((s) => s.settings);
   const unlockPrivacyLock = useVoidCatStore((s) => s.unlockPrivacyLock);
+  const updateSettings = useVoidCatStore((s) => s.updateSettings);
   const lang = settings.uiLanguage;
 
   const [input, setInput] = useState('');
@@ -32,8 +33,12 @@ export const PrivacyLockView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const hashed = await hashPasscode(input);
-    if (hashed === settings.passcodeHash) {
+    const res = await verifyPasscode(input, settings.passcodeHash);
+    if (res.ok) {
+      if (res.needsUpgrade) {
+        const upgraded = await hashPasscode(input);
+        await updateSettings({ passcodeHash: upgraded });
+      }
       setErrorMsg(null);
       await unlockPrivacyLock();
     } else {

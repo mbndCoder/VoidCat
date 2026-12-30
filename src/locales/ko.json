@@ -254,7 +254,7 @@
   "sky.empty": "첫 하루를 마감하면 첫 번째 별이 켜집니다.",
   "sky.tapHint": "별을 탭해 메모를 보거나 수정하세요.",
   "sky.panHint": "위아래로 스크롤해 탐색하세요: 별을 탭해 기록을 확인합니다.",
-  "sky.dayLabel": "Day {{day}}",
+  "sky.dayLabel": "{{day}}일차",
   "sky.editNote": "메모 수정",
   "sky.editPlaceholder": "이 날의 짧은 메모...",
   "sky.enterHibernation": "수면",

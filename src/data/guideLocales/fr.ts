@@ -37,6 +37,7 @@ const FR_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'URL de base', body: 'Entrez une adresse ou un proxy personnalisé si nécessaire.' },
   g_set_model: { title: 'ID du modèle', body: 'Saisissez un modèle librement ou choisissez une suggestion.' },
   g_set_ping: { title: 'Tester la connexion', body: 'Vérifie clé, URL, modèle et latence avant de fermer.' },
+  g_set_offline: { title: 'Mode en ligne / hors ligne', body: 'Basculez ici à tout moment entre l’IA et le mode hors ligne manuel sans perdre vos tâches.' },
   g_set_pomo: { title: 'Intelligent ou Pomodoro', body: 'Par défaut le chrono monte. Passez ici au décompte Pomodoro personnalisable.' },
   g_set_stealth: { title: 'Mode focus discret', body: 'Masque les boutons secondaires et passe en vrai plein écran sur mobile (barres système cachées) pour ne laisser que la carte.' },
   g_set_notif: { title: 'Rappel de veille', body: 'Choisissez heures et minutes d’absence. Le test est immédiat avec icône couleur dans la notification déployée ; coupable dans le système.' },

@@ -130,6 +130,7 @@ import {
 } from '../services/platformBridge';
 import { playVoidSoundCue } from '../services/soundEffects';
 import { configureVoiceStt } from '../services/stt';
+import { getTinyAsrCacheStatus } from '../services/tinyAsr';
 import type {
   AITaskMutation,
   ActionSnapshot,
@@ -170,6 +171,8 @@ import type {
 const BROADCAST_CHANNEL_NAME = 'voidcat_state_sync';
 const TAB_ID = createId();
 let activeAiCallGen = 0;
+let isCompletingNightlyWipe = false;
+let lastParkedCriticalBeforeAutopsy: TaskItem[] = [];
 
 function launchLiveForegroundTimerForState(
   state: VoidCatStore,
@@ -482,6 +485,7 @@ export interface VoidCatStore {
   touchInteraction: () => void;
   reconnectAI: (opts?: { viaSettings?: boolean }) => Promise<boolean>;
   switchToOfflineMode: () => void;
+  cancelActiveAiOperation: () => void;
   clearLastAiError: () => void;
   setSettingsOpen: (open: boolean) => void;
   openSettingsAt: (tab: SettingsTab, focusTarget?: SettingsFocusTarget) => void;
@@ -1354,6 +1358,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
             effectiveRunningRest.restAgreedMinutes
           );
           nextStation = isOvertime ? 'rest_overtime' : 'rest_active';
+        } else if (effectiveOpenSession && (state.currentStation === 'socratic_autopsy' || state.currentStation === 'catch_up_autopsy') && state.autopsyState) {
+          nextStation = state.currentStation;
         } else if (effectiveOpenSession) {
           const activeOrQueued = effectiveTasks.filter(
             (t) =>
@@ -1472,6 +1478,28 @@ export const useVoidCatStore = create<VoidCatStore>()(
         // Register minimal notification Service Worker for reliable Android/PWA local notifications
         void registerNotificationServiceWorker();
 
+        // Sync already-downloaded offline voice pack metadata (e.g. if settings were reset while pack remains cached)
+        void getTinyAsrCacheStatus()
+          .then(async (st) => {
+            if (!st.supported || !st.runtimeReady || st.installedModels.length === 0) return;
+            const cur = get().settings;
+            const curValid = Boolean(
+              cur.localSttModelPack && st.installedModels.includes(cur.localSttModelPack)
+            );
+            const targetPack = curValid ? cur.localSttModelPack! : st.installedModels[0];
+            if (cur.localSttModelPack !== targetPack || !cur.localSttDownloaded) {
+              const patched: AppSettings = {
+                ...cur,
+                sttEngine: 'decoupled_tinyasr_silero_vad',
+                localSttModelPack: targetPack,
+                localSttDownloaded: true,
+              };
+              await db.settings.put(patched);
+              set({ settings: patched });
+            }
+          })
+          .catch(() => undefined);
+
         if (settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) {
           resumePersistedStandbyPing();
         }
@@ -1501,18 +1529,39 @@ export const useVoidCatStore = create<VoidCatStore>()(
       },
 
       resetRuntimeBeforeImport: () => {
+        activeAiCallGen += 1;
+        cancelActiveAiRequests();
         releaseCrossTabAiLock(TAB_ID);
+        platformBridge.cancelTimedNotification?.('voidcat-pomodoro-end');
+        platformBridge.cancelTimedNotification?.('voidcat-break-end');
+        void stopForegroundTimer();
+        lastParkedCriticalBeforeAutopsy = [];
         set({
           activeSessionId: null,
           tutorialReturnStation: null,
+          bootDumpReturnStation: null,
+          shutdownReturnStation: null,
+          shutdownIsEmptyWake: false,
+          isAiBusy: false,
           urgeStartedAt: null,
+          urgeTimerRunning: false,
           urgeDurationMs: URGE_WAVE_MS,
+          urgeTitle: null,
           urgeReplacement: null,
+          urgeDialogue: null,
           undoStack: [],
           bootDumpDraft: '',
           batteryDraft: 50,
           pomodoroCompletedCycles: 0,
+          pomodoroExtraMinutes: 0,
           pomodoroCycleBaselineMs: 0,
+          effectiveDayCutoffHour: 4,
+          lastAutoRolloverNotice: null,
+          stagnantProjectReview: null,
+          midDayDumpCount: 0,
+          consecutiveTasksSinceBreak: 0,
+          recentNextTaskSuggestions: [],
+          skippedLongBreakAt: null,
           chatMessages: [],
           silentSystemEvents: [],
           pendingTimerCheck: null,
@@ -1546,15 +1595,45 @@ export const useVoidCatStore = create<VoidCatStore>()(
           clearTimeout(aiErrorToastTimeout);
           aiErrorToastTimeout = null;
         }
+        const curStation = get().currentStation;
+        const nextStation: AppStation =
+          curStation === 'boot_dump' || curStation === 'boot_battery'
+            ? 'dumb_mode'
+            : curStation;
         set({
           isAiBusy: false,
           isOfflineDumbMode: true,
+          currentStation: nextStation,
           catEyeState: 'offline',
           lastAiErrorKind: null,
           lastAiErrorMessage: null,
           lastActiveInteractionAt: Date.now(),
         });
         broadcastChange('offline_mode_switch');
+      },
+
+      cancelActiveAiOperation: () => {
+        activeAiCallGen += 1;
+        cancelActiveAiRequests();
+        releaseCrossTabAiLock(TAB_ID);
+        const st = get();
+        let nextStation: AppStation = st.currentStation;
+        if (
+          (st.currentStation === 'socratic_autopsy' ||
+            st.currentStation === 'catch_up_autopsy') &&
+          !st.autopsyState
+        ) {
+          nextStation = st.getActiveTask()
+            ? 'zen_tunnel'
+            : st.currentSession
+              ? 'queue_clear'
+              : 'return_gate';
+        }
+        set({
+          isAiBusy: false,
+          currentStation: nextStation,
+          catEyeState: st.isOfflineDumbMode ? 'offline' : 'ready',
+        });
       },
 
       reconnectAI: async (opts) => {
@@ -1774,15 +1853,18 @@ export const useVoidCatStore = create<VoidCatStore>()(
         }
         if (activeRestTimerId) {
           const rt = timerSessions.find((t) => t.id === activeRestTimerId);
-          const { isOvertime } = calcRestRemainingAndOvertime(
-            rt?.restStartedAt ?? null,
-            rt?.restAgreedMinutes ?? null
-          );
-          set({
-            currentStation: isOvertime ? 'rest_overtime' : 'rest_active',
-            lastActiveInteractionAt: now,
-          });
-          return;
+          if (rt && rt.restStartedAt && !rt.restEndedAt && currentSession && !currentSession.wasClosedCleanly) {
+            const { isOvertime } = calcRestRemainingAndOvertime(
+              rt.restStartedAt,
+              rt.restAgreedMinutes ?? null
+            );
+            set({
+              currentStation: isOvertime ? 'rest_overtime' : 'rest_active',
+              lastActiveInteractionAt: now,
+            });
+            return;
+          }
+          set({ activeRestTimerId: null });
         }
         if (currentSession && !currentSession.wasClosedCleanly) {
           const sessionTasks = tasks.filter((t) => t.sessionId === currentSession.id);
@@ -2203,9 +2285,15 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const { parked } = computeParkableCriticalTasks(sessionTasks);
 
         if (parked.length > 0) {
+          const parkedIdSet = new Set(parked.map((p) => p.id));
+          lastParkedCriticalBeforeAutopsy = sessionTasks
+            .filter((t) => parkedIdSet.has(t.id))
+            .map((t) => ({ ...t }));
           await db.tasks.bulkPut(parked);
           const parkedMap = new Map(parked.map((p) => [p.id, p]));
           set({ tasks: state.tasks.map((t) => parkedMap.get(t.id) ?? t) });
+        } else {
+          lastParkedCriticalBeforeAutopsy = [];
         }
 
         const telemetry = getActiveDailyTelemetry(session, sessionTasks, state.timerSessions);
@@ -2231,6 +2319,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
+        const prevStationBeforeCatchUp = state.currentStation;
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking', currentStation: 'catch_up_autopsy' });
@@ -2252,6 +2341,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             }),
           });
           if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            if (!get().autopsyState && get().currentStation === 'catch_up_autopsy') {
+              set({ currentStation: prevStationBeforeCatchUp });
+            }
             return;
           }
 
@@ -2443,9 +2535,15 @@ export const useVoidCatStore = create<VoidCatStore>()(
       setBatteryDraft: (value) =>
         set({ batteryDraft: value, lastActiveInteractionAt: Date.now() }),
       proceedFromBrainDump: () =>
-        set({ currentStation: 'boot_battery', lastActiveInteractionAt: Date.now() }),
+        set((s) => ({
+          currentStation: s.isOfflineDumbMode ? 'dumb_mode' : 'boot_battery',
+          lastActiveInteractionAt: Date.now(),
+        })),
       goBackToBrainDump: () =>
-        set({ currentStation: 'boot_dump', lastActiveInteractionAt: Date.now() }),
+        set((s) => ({
+          currentStation: s.isOfflineDumbMode ? 'dumb_mode' : 'boot_dump',
+          lastActiveInteractionAt: Date.now(),
+        })),
 
       goBackFromDumbMode: () => {
         const state = get();
@@ -2534,7 +2632,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
         await db.dailySessions.put(session);
 
-        if (isZeroDay) {
+        if (isZeroDay && !state.currentSession?.wasZeroDay) {
           const nextMem: CompactedStateMemory = {
             ...state.memory,
             zeroDayStreak: state.memory.zeroDayStreak + 1,
@@ -2570,10 +2668,11 @@ export const useVoidCatStore = create<VoidCatStore>()(
         }
 
         if (state.isOfflineDumbMode) {
-          const drafts = parseBrainDumpToDrafts(dumpText, session.id);
-          if (drafts.length === 0 && isZeroDay) {
+          // Offline mode is a clean manual card builder; never auto-shred long raw dumps into truncated rows
+          const nextDrafts = [...get().dumbModeDrafts];
+          if (nextDrafts.length === 0 && isZeroDay) {
             const zeroTitle = translate(lang, 'store.zeroDayTaskTitle');
-            drafts.push({
+            nextDrafts.push({
               id: createId(),
               sessionId: session.id,
               parentTaskId: null,
@@ -2596,12 +2695,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
               createdAt: now,
             });
           }
-          const keepManualDrafts =
-            get().dumbModeDrafts.length > 0 && dumpText === get().dumbModeSourceDump;
           set({
             currentSession: session,
             activeSessionId: session.id,
-            dumbModeDrafts: keepManualDrafts ? get().dumbModeDrafts : drafts,
+            dumbModeDrafts: nextDrafts,
             dumbModeSourceDump: dumpText,
             currentStation: 'dumb_mode',
             lastActiveInteractionAt: now,
@@ -2609,7 +2706,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
-        if (!tryAcquireCrossTabAiLock(TAB_ID)) return;
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) {
+          scheduleAiErrorAutoClear(() => set({ lastAiErrorMessage: null }));
+          set({
+            lastAiErrorKind: 'network_timeout',
+            lastAiErrorMessage: translate(lang, 'hud.aiConnecting'),
+          });
+          return;
+        }
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
         set({
@@ -2880,7 +2984,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                     extracted_count: enrichedTasks.length,
                     projects_are_not_cards: true,
                     audit_note:
-                      'Check brain_dump_text clause by clause against already_extracted_titles for THREE failure modes: (1) genuinely omitted real actions (including hesitant/reluctant mentions, the chosen option from a drink/reset choice, or dreaded multi-hour chores sized to a short 10-20m starter block), (2) larger goals mentioned as the reason/motivation for another task or parked only inside projects (emit a short research/starter card for that goal itself), and (3) two distinct actions bundled into one existing card title (emit a separate concise atomic card for the secondary action that lacks its own standalone card). Skip ONLY true duplicates of an already-standalone single-action card, pure jokes, pure questions (like asking the time or which task matters most), and actions the user explicitly cancels/rejects in the same clause. If zero actions are missing, orphaned in projects, or bundled, return {"missing_tasks": []}.',
+                      'Check brain_dump_text clause by clause against already_extracted_titles for THREE failure modes: (1) genuinely omitted real actions (including hesitant/reluctant mentions or the chosen option from a drink/reset choice), (2) larger goals mentioned as the reason/motivation for another task or parked only inside projects (emit a short research/starter card for that goal itself), and (3) two distinct actions bundled into one existing card title (emit a separate concise atomic card for the secondary action that lacks its own standalone card). Skip true duplicates of any already-standalone single-action card, NEVER emit a "10-20 minute starter block" duplicate for a chore or exam already listed under any wording in already_extracted_titles, skip pure jokes, pure questions (like asking the time or which task matters most), and actions the user explicitly cancels/rejects in the same clause. If zero actions are missing, orphaned in projects, or bundled, return {"missing_tasks": []}.',
                     reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
                     battery_percent: battery,
                   }),
@@ -3237,6 +3341,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           openPool = [...drafts, ...uniqueCritical];
         } else if (drafts.length > 0) {
           const draftKeys = new Set(drafts.map((d) => d.normalizedKey));
+          retiredOpenTasks = existingOpenTasks
+            .filter((t) => draftKeys.has(t.normalizedKey))
+            .map((t) => ({ ...t, status: 'voided' as const, shownOnScreenAt: null }));
           const demotedExisting = existingOpenTasks
             .filter((t) => !draftKeys.has(t.normalizedKey))
             .map((t) => (t.status === 'active' ? { ...t, status: 'hidden_queue' as const } : t));
@@ -3616,7 +3723,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             now
           )
         );
-        const zombie = !running.pausedAt && isZombieTimer(running.workStartedAt, now);
+        const zombie =
+          !running.pausedAt &&
+          isZombieTimer(running.workStartedAt, now, running.pausedAt, running.accumulatedPausedMs);
 
         const snapshot: ActionSnapshot = {
           id: createId(),
@@ -3843,9 +3952,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
           { kind: 'timer_stop_report', summary: silentEventSummary, timestamp: nowMsg },
         ].slice(-30);
 
+        const finalTimers = get().timerSessions.map((t) =>
+          t.id === updatedTimer.id ? updatedTimer : t
+        );
         if (classification === 'pure_distraction' || suggestedBreak <= 0) {
           set({
-            timerSessions: updatedTimers,
+            timerSessions: finalTimers,
             pomodoroCompletedCycles: nextPomodoroCycles,
             pendingTimerCheck: null,
             pendingRestOffer: null,
@@ -4871,6 +4983,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
           set({ catPopupOpen: true, catPopupInitialTool: 'shred' });
           return 'manual_needed';
         }
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) {
+          set({ catPopupOpen: true, catPopupInitialTool: 'shred' });
+          return 'manual_needed';
+        }
 
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
@@ -4967,8 +5083,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             previousDeferralUntil: activeTask.deferralUntil,
           };
 
+          const freshStateAfterShred = get();
           const nextTasks = [
-            ...state.tasks.map((t) => (t.id === updatedParent.id ? updatedParent : t)),
+            ...freshStateAfterShred.tasks.map((t) => (t.id === updatedParent.id ? updatedParent : t)),
             ...children,
           ];
           await db.tasks.bulkPut([updatedParent, ...children]);
@@ -5011,7 +5128,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             chatMessages: shredChat,
             redlineBlockedBanner: false,
             redlineBlockedTaskId: null,
-            undoStack: pushUndoSnapshot(state.undoStack, snapshot),
+            undoStack: pushUndoSnapshot(get().undoStack, snapshot),
             undoToastVisible: true,
             undoToastMessage: activeTask.title,
             lastActiveInteractionAt: now,
@@ -5019,6 +5136,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           broadcastChange('swipe_shred');
           return 'shredded';
         } finally {
+          releaseCrossTabAiLock(TAB_ID);
           if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
@@ -5069,6 +5187,13 @@ export const useVoidCatStore = create<VoidCatStore>()(
               80
             ),
             lastActiveInteractionAt: now,
+          });
+          return;
+        }
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) {
+          set({
+            lastAiErrorKind: 'quota_or_rate_limit',
+            lastAiErrorMessage: translate(lang, 'errors.quotaOrRateLimit'),
           });
           return;
         }
@@ -5839,6 +5964,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         // Never touches passcodeHash, apiKey, or factory reset.
         let executedAppAction = false;
         let navigatedToOtherView = false;
+        let requestedOfflineMode: boolean | null = null;
         const rawAppActions = Array.isArray(d.app_actions) ? d.app_actions : [];
         const supportedLangs = new Set(['en', 'fa', 'ar', 'de', 'es', 'fr', 'hi', 'ja', 'ko', 'pt', 'ru', 'tr', 'zh']);
         for (const aa of rawAppActions) {
@@ -5892,7 +6018,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                     ? { longBreakMinutes: Math.round(aa.long_break_minutes) }
                     : {}),
                   ...(typeof aa.blocks_before_long_break === 'number' && aa.blocks_before_long_break >= 1 && aa.blocks_before_long_break <= 12
-                    ? { blocksBeforeLongBreak: Math.round(aa.blocks_before_long_break) }
+                    ? { cyclesBeforeLongBreak: Math.round(aa.blocks_before_long_break) }
                     : {}),
                 },
               });
@@ -5902,7 +6028,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 await get().updateSettings({ dayCutoffHour: null });
                 executedAppAction = true;
               } else if (typeof aa.value === 'number' && Number.isFinite(aa.value)) {
-                await get().updateSettings({ dayCutoffHour: Math.max(0, Math.min(23, Math.round(aa.value))) });
+                const clampedCutoff = Math.max(0, Math.min(23, Math.round(aa.value)));
+                await get().updateSettings({ dayCutoffHour: clampedCutoff });
+                set({ effectiveDayCutoffHour: clampedCutoff });
                 executedAppAction = true;
               }
             } else if (aa.kind === 'set_sound_enabled' && typeof aa.value === 'boolean') {
@@ -5912,7 +6040,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
               await get().updateSettings({ stealthModeEnabled: aa.value });
               executedAppAction = true;
             } else if (aa.kind === 'set_offline_mode' && typeof aa.value === 'boolean') {
-              set({ isOfflineDumbMode: aa.value });
+              requestedOfflineMode = aa.value;
+              set({ isOfflineDumbMode: aa.value, catEyeState: aa.value ? 'offline' : 'ready' });
               executedAppAction = true;
             } else if (aa.kind === 'set_standby_ping' && typeof aa.value === 'boolean') {
               await get().updateSettings({
@@ -5933,24 +6062,39 @@ export const useVoidCatStore = create<VoidCatStore>()(
               } else if (aa.value === 'pause') {
                 await get().pauseWorkTimer();
                 executedAppAction = true;
-              } else if (aa.value === 'stop' && get().activeTimerId) {
-                await get().toggleWorkTimer();
+              } else if ((aa.value === 'stop' || aa.value === 'reset') && get().activeTimerId) {
+                await get().stopAndLogWorkTimer();
                 executedAppAction = true;
               }
             } else if (aa.kind === 'open_view' && typeof aa.value === 'string') {
-              if (aa.value === 'settings_ai') get().openSettingsAt('ai');
-              else if (aa.value === 'settings_timer') get().openSettingsAt('timer');
-              else if (aa.value === 'settings_memory') get().openSettingsAt('memory');
-              else if (aa.value === 'settings_appearance') get().openSettingsAt('appearance');
-              else if (aa.value === 'sky') get().setSkyOverlayOpen(true);
-              else if (aa.value === 'privacy') get().setPrivacyModalOpen(true);
-              else if (aa.value === 'tutorial') get().openTutorialFromSettings();
-              else if (aa.value === 'brain_dump') get().startFreshDumpFromQueueClear();
-              else if (aa.value === 'end_day') await get().chooseFullEndDay();
-              else if (aa.value === 'nap') await get().chooseTemporaryNap();
-              else if (aa.value === 'urge_pause') await get().startUrgeSurfing();
-              executedAppAction = true;
-              navigatedToOtherView = true;
+              if (aa.value === 'end_day' || aa.value === 'nap') {
+                // Gate session-ending / board-parking navigation behind a one-tap chip instead of yanking the user out of chat
+                const chipKind = aa.value === 'end_day' ? 'end_day' : 'start_nap';
+                if (!suggestedActions.some((a) => a.kind === chipKind)) {
+                  suggestedActions.unshift({
+                    id: createId(),
+                    kind: chipKind,
+                    label: translate(
+                      freshLang,
+                      chipKind === 'start_nap' ? 'shutdown.tempNapBtn' : 'queueClear.shutdownBtn'
+                    ),
+                  });
+                  voidReplyItem.suggestedActions = suggestedActions;
+                }
+                hasPendingConfirmation = true;
+              } else {
+                if (aa.value === 'settings_ai') get().openSettingsAt('ai');
+                else if (aa.value === 'settings_timer') get().openSettingsAt('timer');
+                else if (aa.value === 'settings_memory') get().openSettingsAt('memory');
+                else if (aa.value === 'settings_appearance') get().openSettingsAt('appearance');
+                else if (aa.value === 'sky') get().setSkyOverlayOpen(true);
+                else if (aa.value === 'privacy') get().setPrivacyModalOpen(true);
+                else if (aa.value === 'tutorial') get().openTutorialFromSettings();
+                else if (aa.value === 'brain_dump') get().startFreshDumpFromQueueClear();
+                else if (aa.value === 'urge_pause') await get().startUrgeSurfing();
+                executedAppAction = true;
+                navigatedToOtherView = true;
+              }
             }
           } catch {
             // keep chat resilient even if a single app action fails
@@ -5973,10 +6117,11 @@ export const useVoidCatStore = create<VoidCatStore>()(
         // Close CatPopup immediately after any executed direct change (even if secondary hint chips exist)
         // so the user sees the new/updated card or station right away. Keep open only for pure chat,
         // clarifications, or blocking confirmation/form prompts.
+        const finalOfflineMode = requestedOfflineMode ?? false;
         set({
           isAiBusy: false,
-          isOfflineDumbMode: false,
-          catEyeState: 'ready',
+          isOfflineDumbMode: finalOfflineMode,
+          catEyeState: finalOfflineMode ? 'offline' : 'ready',
           ...(didExecuteDirectChange && !hasBlockingConfirmOrForm
             ? { catPopupOpen: false }
             : {}),
@@ -5987,6 +6132,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           chatMessages: capChatMessages([...get().chatMessages, voidReplyItem], 80),
         });
         } finally {
+          releaseCrossTabAiLock(TAB_ID);
           if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
@@ -6175,7 +6321,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             deferralUntil: null,
             createdAt: now,
           };
-          const demoted = state.tasks.map((t) =>
+          const demoted = get().tasks.map((t) =>
             t.sessionId === sessionId && t.status === 'active'
               ? { ...t, status: 'hidden_queue' as const }
               : t
@@ -6986,7 +7132,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             Number.isFinite(t.deferralUntil) &&
             t.deferralUntil <= now
         );
-        if (dueTasks.length === 0) return 0;
+        if (dueTasks.length === 0 || !state.activeSessionId || state.currentStation === 'hibernation') {
+          return 0;
+        }
 
         const targetSessionId = state.activeSessionId ?? dueTasks[0].sessionId;
         let hasActiveInSession = state.tasks.some(
@@ -7211,18 +7359,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
         if (snapshot.previousActiveTask) {
           const prevActive = { ...snapshot.previousActiveTask };
-          nextTasks = nextTasks.map((t) =>
-            t.sessionId === prevActive.sessionId && t.status === 'active' && t.id !== prevActive.id
-              ? { ...t, status: 'hidden_queue' as const }
-              : t
-          );
+          const demotedRows: TaskItem[] = [];
+          nextTasks = nextTasks.map((t) => {
+            if (t.sessionId === prevActive.sessionId && t.status === 'active' && t.id !== prevActive.id) {
+              const demoted = { ...t, status: 'hidden_queue' as const };
+              demotedRows.push(demoted);
+              return demoted;
+            }
+            return t;
+          });
           const idx = nextTasks.findIndex((t) => t.id === prevActive.id);
           if (idx >= 0) {
             nextTasks[idx] = prevActive;
           } else {
             nextTasks.push(prevActive);
           }
-          await db.tasks.put(prevActive);
+          await db.tasks.bulkPut([...demotedRows, prevActive]);
         }
 
         if (snapshot.previousHiddenQueueSnapshot) {
@@ -7742,6 +7894,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           bootDumpReturnStation: state.currentStation,
           currentStation: isOffline ? 'dumb_mode' : 'boot_dump',
           bootDumpDraft: '',
+          lastDialogue: null,
+          lastDialogueTaskId: null,
           ...(isOffline
             ? { dumbModeDrafts: [], lastAiErrorKind: null, lastAiErrorMessage: null }
             : {}),
@@ -7846,6 +8000,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const avoidRepeatSuggestions = (state.recentNextTaskSuggestions ?? []).slice(-6);
         const previousVoidMessage = null;
 
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) {
+          return false;
+        }
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
         set({
@@ -7948,7 +8105,8 @@ export const useVoidCatStore = create<VoidCatStore>()(
           let sessionId = existingSessionId;
           let nextSession: DailySession | null = state.currentSession;
 
-          const canCreateTasks = evalCtx.hasActionableContext && !parsed.needs_user_input;
+          const canCreateTasks =
+            (evalCtx.hasActionableContext || hasRealUserChat) && !parsed.needs_user_input;
 
           if (canCreateTasks && parsed.primary_task?.title) {
             const cleanTitle = stripInternalMemoryTags(stripEmojis(parsed.primary_task.title));
@@ -8147,6 +8305,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           broadcastChange('next_task');
           return false;
         } finally {
+          releaseCrossTabAiLock(TAB_ID);
           if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
@@ -8195,7 +8354,15 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
       cancelAutopsy: () => {
         const state = get();
-        if (state.autopsyState?.mode === 'catch_up') {
+        if (lastParkedCriticalBeforeAutopsy.length > 0) {
+          const restored = lastParkedCriticalBeforeAutopsy.map((t) => ({ ...t }));
+          lastParkedCriticalBeforeAutopsy = [];
+          const restoredMap = new Map(restored.map((t) => [t.id, t]));
+          void db.tasks.bulkPut(restored).catch(() => undefined);
+          set({ tasks: get().tasks.map((t) => restoredMap.get(t.id) ?? t) });
+        }
+        const liveState = get();
+        if (liveState.autopsyState?.mode === 'catch_up') {
           set({
             currentStation: 'return_gate',
             isAiBusy: false,
@@ -8203,12 +8370,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
           });
           return;
         }
-        const fallback: AppStation = state.getActiveTask() ? 'zen_tunnel' : 'queue_clear';
+        const fallback: AppStation = liveState.getActiveTask() ? 'zen_tunnel' : 'queue_clear';
         const target =
-          state.shutdownReturnStation &&
-          state.shutdownReturnStation !== 'shutdown_validation' &&
-          state.shutdownReturnStation !== 'socratic_autopsy'
-            ? state.shutdownReturnStation
+          liveState.shutdownReturnStation &&
+          liveState.shutdownReturnStation !== 'shutdown_validation' &&
+          liveState.shutdownReturnStation !== 'socratic_autopsy'
+            ? liveState.shutdownReturnStation
             : fallback;
         set({
           currentStation: target,
@@ -8452,6 +8619,35 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return;
         }
 
+        const prevStationBeforeAutopsy = state.currentStation;
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) {
+          set({
+            currentStation: 'socratic_autopsy',
+            autopsyState: {
+              mode: autopsyMode,
+              stage: 'offline_ready',
+              turnCount: 0,
+              effortRecognition:
+                telemetry.rootDoneCount > 0 || telemetry.deepWorkMinutes > 0
+                  ? translate(lang, 'store.offlineAutopsyEffort', {
+                      count: telemetry.rootDoneCount,
+                      min: telemetry.deepWorkMinutes,
+                    })
+                  : null,
+              dialogue: translate(
+                lang,
+                isWeeklyDay7 ? 'autopsy.weeklyOfflineSummary' : 'store.offlineAutopsyDialogue'
+              ),
+              question: null,
+              environmentalTweak: null,
+              skyEchoLine:
+                telemetry.rootDoneCount > 0
+                  ? translate(lang, 'store.offlineAutopsyEcho', { count: telemetry.rootDoneCount })
+                  : translate(lang, 'store.offlineAutopsyEmptyEcho'),
+            },
+          });
+          return;
+        }
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking', currentStation: 'socratic_autopsy' });
@@ -8488,6 +8684,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
             validate: (obj) => typeof obj.system_dialogue === 'string',
           });
           if (myGen !== activeAiCallGen || myCancelEpoch !== getAiCancelEpoch() || res.errorKind === 'cancelled') {
+            if (!get().autopsyState && get().currentStation === 'socratic_autopsy') {
+              set({ currentStation: prevStationBeforeAutopsy });
+            }
             return;
           }
 
@@ -8576,6 +8775,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           }
         } finally {
+          releaseCrossTabAiLock(TAB_ID);
           if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
@@ -8606,6 +8806,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const sessionTasks = state.tasks.filter((t) => !session || t.sessionId === session.id);
         const telemetry = getActiveDailyTelemetry(session, sessionTasks, state.timerSessions);
 
+        if (!tryAcquireCrossTabAiLock(TAB_ID)) {
+          return;
+        }
         const myGen = ++activeAiCallGen;
         const myCancelEpoch = getAiCancelEpoch();
         set({ isAiBusy: true, catEyeState: 'thinking' });
@@ -8715,6 +8918,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           }
         } finally {
+          releaseCrossTabAiLock(TAB_ID);
           if (myGen === activeAiCallGen && get().isAiBusy) {
             set({ isAiBusy: false });
           }
@@ -8722,11 +8926,15 @@ export const useVoidCatStore = create<VoidCatStore>()(
       },
 
       completeNightlyWipeAndPlotStar: async (mode) => {
+        if (isCompletingNightlyWipe) return;
+        isCompletingNightlyWipe = true;
+        try {
         const state = get();
         const lang = state.settings.uiLanguage;
         const now = Date.now();
         const session = state.currentSession;
         const autopsy = state.autopsyState;
+        lastParkedCriticalBeforeAutopsy = [];
 
         const sessionTasks = state.tasks.filter((t) => !session || t.sessionId === session.id);
         const telemetry = getActiveDailyTelemetry(session, sessionTasks, state.timerSessions);
@@ -8748,10 +8956,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
           echoLine: summaryText,
         });
 
-        await clearDailyTasksPreservingVault(session?.id);
+        // Never wipe all sessions when session is null
+        if (session?.id) {
+          await clearDailyTasksPreservingVault(session.id);
+        }
         const remainingTasks = await db.tasks.toArray();
 
-        const sortedPoints = [...state.constellationPoints].sort(
+        const livePoints = get().constellationPoints;
+        const sortedPoints = [...livePoints].sort(
           (a, b) => a.timestamp - b.timestamp
         );
         const latestPoint = sortedPoints.length > 0 ? sortedPoints[sortedPoints.length - 1] : null;
@@ -8765,7 +8977,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         ).length;
         const hasRealWork = verifiedRootDoneCount > 0 || telemetry.deepWorkMinutes > 0;
 
-        let nextConstellationPoints: ConstellationPoint[] = state.constellationPoints;
+        let nextConstellationPoints: ConstellationPoint[] = livePoints;
         const intensity: 'light' | 'deep' =
           verifiedRootDoneCount >= 2 || telemetry.deepWorkMinutes >= 25 ? 'deep' : 'light';
 
@@ -8778,12 +8990,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
               timestamp: now,
             };
             await db.constellationPoints.put(updatedStar);
-            nextConstellationPoints = state.constellationPoints.map((p) =>
+            nextConstellationPoints = livePoints.map((p) =>
               p.id === updatedStar.id ? updatedStar : p
             );
           } else {
-            const coords = generateConstellationCoords(state.constellationPoints, now);
-            const maxDay = state.constellationPoints.reduce(
+            const coords = generateConstellationCoords(livePoints, now);
+            const maxDay = livePoints.reduce(
               (acc, p, idx) => Math.max(acc, p.dayNumber ?? idx + 1),
               0
             );
@@ -8798,7 +9010,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
               timestamp: now,
             };
             await db.constellationPoints.put(newPoint);
-            nextConstellationPoints = [...state.constellationPoints, newPoint];
+            nextConstellationPoints = [...livePoints, newPoint];
           }
         }
 
@@ -8903,12 +9115,17 @@ export const useVoidCatStore = create<VoidCatStore>()(
           urgeDialogue: null,
           catchUpToFreshBoot: wasCatchUp,
           catPopupOpen: false,
+          activeTimerId: null,
+          activeRestTimerId: null,
           currentStation: 'survival_sky',
           catEyeState: 'ready',
           lastActiveInteractionAt: now,
         });
         broadcastChange('nightly_wipe');
         void stopForegroundTimer();
+        } finally {
+          isCompletingNightlyWipe = false;
+        }
       },
 
       updateConstellationEcho: async (pointId, echoLine) => {
@@ -9140,6 +9357,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
       },
 
       performFactoryReset: async () => {
+        // Cancel all in-flight AI calls, timers, and notifications so wiped data can never resurrect
+        activeAiCallGen += 1;
+        cancelActiveAiRequests();
+        releaseCrossTabAiLock(TAB_ID);
+        platformBridge.cancelTimedNotification?.('voidcat-pomodoro-end');
+        platformBridge.cancelTimedNotification?.('voidcat-break-end');
+        void stopForegroundTimer();
+        lastParkedCriticalBeforeAutopsy = [];
         if (undoToastTimeout) {
           clearTimeout(undoToastTimeout);
           undoToastTimeout = null;
@@ -9147,6 +9372,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
         if (aiErrorToastTimeout) {
           clearTimeout(aiErrorToastTimeout);
           aiErrorToastTimeout = null;
+        }
+        // Preserve downloaded offline voice model settings across factory reset (separate delete button inside Voice settings)
+        const prevSettings = get().settings;
+        let preservedSttPack = prevSettings.localSttModelPack;
+        let preservedSttDownloaded = prevSettings.localSttDownloaded;
+        try {
+          const st = await getTinyAsrCacheStatus();
+          if (st.supported && st.runtimeReady && st.installedModels.length > 0) {
+            preservedSttPack =
+              preservedSttPack && st.installedModels.includes(preservedSttPack)
+                ? preservedSttPack
+                : st.installedModels[0];
+            preservedSttDownloaded = true;
+          }
+        } catch {
+          // keep prior metadata if cache probe throws
         }
         resetTypewriterRegistry();
         await platformBridge.cancelStandbyPing();
@@ -9158,12 +9399,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
         } catch {
           // Ignore storage restrictions
         }
-        const defaults = createDefaultSettings();
+        const defaults: AppSettings = {
+          ...createDefaultSettings(),
+          sttEngine: prevSettings.sttEngine,
+          localSttModelPack: preservedSttPack,
+          localSttDownloaded: preservedSttDownloaded,
+        };
+        await db.settings.put(defaults);
         const mem = createDefaultCompactedMemory();
         set({
           currentStation: 'screen_zero',
+          tourActive: false,
           activeSessionId: null,
           tutorialReturnStation: null,
+          bootDumpReturnStation: null,
+          effectiveDayCutoffHour: 4,
+          lastAutoRolloverNotice: null,
           tutorialMode: 'ai',
           isAiBusy: false,
           activeTimerId: null,
@@ -9254,9 +9505,25 @@ export const useVoidCatStore = create<VoidCatStore>()(
         ]);
         const openSession = [...sessions].reverse().find((s) => !s.wasClosedCleanly) ?? null;
         const closedSession = [...sessions].reverse().find((s) => s.wasClosedCleanly) ?? null;
+        const current = get();
+        // NEVER let cross-tab broadcasts bypass privacy_lock, ScreenZero, or an active tutorial!
+        if (
+          current.currentStation === 'privacy_lock' ||
+          current.currentStation === 'screen_zero' ||
+          current.tourActive
+        ) {
+          return;
+        }
+        const activeTaskIds = new Set(
+          tasks.filter((t) => t.status === 'active').map((t) => t.id)
+        );
         const runningTimer = openSession
           ? timerSessions.find(
-              (t) => t.sessionId === openSession.id && t.workStartedAt && !t.workStoppedAt
+              (t) =>
+                t.sessionId === openSession.id &&
+                t.workStartedAt &&
+                !t.workStoppedAt &&
+                activeTaskIds.has(t.taskId)
             )
           : undefined;
         const runningRest = openSession
@@ -9269,7 +9536,6 @@ export const useVoidCatStore = create<VoidCatStore>()(
             )
           : undefined;
 
-        const current = get();
         let nextStation = current.currentStation;
         if (!openSession && closedSession && current.currentStation !== 'survival_sky') {
           nextStation = 'hibernation';

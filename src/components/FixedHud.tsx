@@ -7,7 +7,6 @@ import {
   subscribeInAppNotifications,
   type InAppNotificationPayload,
 } from '../services/platformBridge';
-import { cancelActiveAiRequests } from '../services/aiAdapter';
 
 /**
  * Permanent physical HUD corners + Global Top-Center Toast Slot (below notch/status bar):
@@ -113,7 +112,7 @@ export const FixedHud: React.FC = () => {
               type="button"
               data-testid="undo-toast-btn"
               onClick={() => void undoLastAction()}
-              className="text-[var(--vc-amber)] font-medium hover:underline flex items-center gap-1 min-h-[30px] px-1 shrink-0"
+              className="text-[var(--vc-amber)] font-medium hover:underline flex items-center gap-1 min-h-[34px] px-1.5 shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{translate(lang, 'hud.undo')}</span>
@@ -145,7 +144,7 @@ export const FixedHud: React.FC = () => {
                       clearLastAiError();
                       openSettingsAt(target.tab, target.focusTarget);
                     }}
-                    className="min-h-[30px] inline-flex items-center gap-1 rounded-lg bg-[var(--vc-amber)] hover:opacity-90 text-[var(--vc-on-amber)] px-2.5 py-1 text-[10px] font-medium shrink-0 cursor-pointer"
+                    className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-[var(--vc-amber)] hover:opacity-90 text-[var(--vc-on-amber)] px-2.5 py-1 text-[10px] font-medium shrink-0 cursor-pointer"
                   >
                     <Wrench className="w-3 h-3 shrink-0" />
                     <span>{translate(lang, target.labelKey)}</span>
@@ -176,8 +175,7 @@ export const FixedHud: React.FC = () => {
               type="button"
               data-testid="hud-ai-cancel-btn"
               onClick={() => {
-                cancelActiveAiRequests();
-                useVoidCatStore.setState({ isAiBusy: false, catEyeState: 'ready' });
+                useVoidCatStore.getState().cancelActiveAiOperation();
               }}
               aria-label={translate(lang, 'hud.cancel')}
               className="min-h-[20px] min-w-[20px] flex items-center justify-center rounded-md text-[var(--vc-text-faint)] hover:text-[var(--vc-text)] shrink-0"

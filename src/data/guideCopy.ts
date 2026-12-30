@@ -149,6 +149,10 @@ const FA_COPY: Record<string, GuideCopyItem> = {
     title: 'تست اتصال',
     body: 'قبل از خروج از تنظیمات بزن روش تا مطمئن شی کلید و مدل واقعاً جواب میدن و پینگت چقدره.',
   },
+  g_set_offline: {
+    title: 'تغییر حالت آنلاین و آفلاین',
+    body: 'هر وقت اینترنت نداشتی یا خواستی دستی کار کنی، از همین‌جا بین حالت هوش مصنوعی و حالت آفلاین جابه‌جا شو. کارهایت از بین نمیره.',
+  },
   g_set_pomo: {
     title: 'پومودورو کلاسیک یا هوشمند',
     body: 'پیش‌فرض تایمر آرام و رو‌به‌بالاست. اگه پومودورو کلاسیک معکوس دوست داری این گزینه رو بزن و زمان کار و استراحت کوتاه و بلند رو تنظیم کن.',
@@ -401,6 +405,10 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   g_set_ping: {
     title: 'Test Connection',
     body: 'Run a live ping to confirm your API key, URL, model, and latency work before closing Settings.',
+  },
+  g_set_offline: {
+    title: 'Online / Offline Mode',
+    body: 'Switch between AI mode and manual Offline mode anytime right here. Your current tasks stay safe.',
   },
   g_set_pomo: {
     title: 'Smart vs Classic Pomodoro',

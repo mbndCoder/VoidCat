@@ -604,7 +604,7 @@
   "tunnel.overrunNotifBody": "„{{title}}“ läuft seit {{elapsed}} Min. (Schätzung {{est}} Min.).",
   "settings.dayCutoffLabel": "Logischer Tageswechsel",
   "settings.dayCutoffDesc": "Lernt deine echte Abschlusszeit über volle 24 Stunden. Jederzeit manuell anpassbar.",
-  "settings.dayCutoffAuto": "Auto (24h smart)",
+  "settings.dayCutoffAuto": "Automatisch (24 Std.)",
   "settings.exportSaved": "Backup gespeichert.",
   "settings.exportFailed": "Backup konnte nicht gespeichert werden.",
   "returnGate.awayDuration": "Du warst {{hours}} Std. {{minutes}} Min. weg. Hier weitermachen oder diesen Tag abschließen?",

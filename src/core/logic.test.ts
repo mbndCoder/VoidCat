@@ -1442,7 +1442,9 @@ test('pingAIProvider routes Gemini through /api/ai/dispatch, recovers from chat-
 test('Express /api/ai/ping and /api/ai/dispatch report missing server key cleanly and retry custom proxy query key on 401', async () => {
   process.env.VOIDCAT_TEST_NO_LISTEN = '1';
   const prevKey = process.env.GEMINI_API_KEY;
+  const prevBlockFakeIp = process.env.BLOCK_TUNNEL_FAKE_IP;
   delete process.env.GEMINI_API_KEY;
+  delete process.env.BLOCK_TUNNEL_FAKE_IP;
 
   const { createApp } = await import('../../server');
   const http = await import('http');
@@ -1523,6 +1525,8 @@ test('Express /api/ai/ping and /api/ai/dispatch report missing server key cleanl
     globalThis.fetch = originalFetch;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevKey;
+    if (prevBlockFakeIp === undefined) delete process.env.BLOCK_TUNNEL_FAKE_IP;
+    else process.env.BLOCK_TUNNEL_FAKE_IP = prevBlockFakeIp;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
@@ -4189,7 +4193,7 @@ test('Stage 1 assets, Story Tour keys, talking teacher frame, GitHub link, and C
 
   const catSrc = fs.readFileSync(path.resolve('src/components/CatPopup.tsx'), 'utf8');
   assert.ok(catSrc.includes('cleanCardDialogue'), 'CatPopup must display current under-card lastDialogue cleanly');
-  assert.ok(/isOfflineDumbMode\s*\?\s*'capture'/.test(catSrc), 'Intentional offline CatPopup must not display error yarn ball');
+  assert.ok(/isOfflineDumbMode\s*\?\s*'offline'/.test(catSrc), 'Offline CatPopup must display consistent yarn ball offline avatar');
 
   const privSrc = fs.readFileSync(path.resolve('src/components/PrivacyModal.tsx'), 'utf8');
   const setSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
@@ -4343,7 +4347,7 @@ test('Spotlight tour fixes, guide copy cleanup, tinyasr 13-language mapping, and
   assert.ok(tourSrc.includes('[data-testid="battery-bar"]'));
   assert.ok(tourSrc.includes('[data-testid="settings-break-nudge-toggle"]'));
   assert.ok(tourSrc.includes('[data-testid="settings-tinyasr-section"]'));
-  assert.ok(tourSrc.includes("s.view.currentStation !== 'screen_zero'"));
+  assert.equal(tourSrc.includes("currentStation: 'screen_zero'"), false);
 
   // 3. All 13 VoidCat UI languages map to verified tinyasr model packs & valid lang params
   for (const code of ['fa', 'en', 'ar', 'es', 'fr', 'de', 'tr', 'ru', 'zh', 'ja', 'ko', 'pt', 'hi']) {
@@ -4424,7 +4428,7 @@ test('Full-repo audit fixes: SSRF hardening, redirect/size caps, DB singleton ke
   assert.ok(aiSrc.includes('err instanceof TypeError'));
   assert.ok(!aiSrc.includes("fetchWithTimeout('/api/ai/ping', { method: 'GET' }, 5_000)"));
   const hudSrc = fs.readFileSync(path.resolve('src/components/FixedHud.tsx'), 'utf8');
-  assert.ok(hudSrc.includes('cancelActiveAiRequests()'));
+  assert.ok(hudSrc.includes('cancelActiveAiOperation()'));
 
   // 7. WCAG AA contrast fixes & cursor: pointer base rule
   const cssSrc = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
@@ -4438,7 +4442,7 @@ test('Full-repo audit fixes: SSRF hardening, redirect/size caps, DB singleton ke
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
   assert.ok(appSrc.includes('lazy(') && appSrc.includes('<Suspense'));
   assert.ok(fs.readFileSync(path.resolve('src/components/ScreenZero.tsx'), 'utf8').includes("e.key === 'Escape'"));
-  assert.ok(fs.readFileSync(path.resolve('src/components/SurvivalSky.tsx'), 'utf8').includes("e.key !== 'Escape'"));
+  assert.ok(fs.readFileSync(path.resolve('src/components/SurvivalSky.tsx'), 'utf8').includes('useModalLayer('));
 });
 
 test('Voice cancel on send, custom VoidCat tinyasr dropdown, STT error jump, and scientific prompt reinforcement', async () => {
@@ -5661,7 +5665,16 @@ test('rc3 instant notification channel, modal animations, single universal APK C
   assert.ok(bridgeSrc.includes("id: 'voidcat_reminders_v2'"));
   assert.ok(bridgeSrc.includes('importance: 4'));
   assert.ok(bridgeSrc.includes('fgsChannelReady'));
-  assert.equal((bridgeSrc.match(/finalPerm\?\.display === 'granted'/g) ?? []).length, 4);
+  assert.equal(
+    (bridgeSrc.match(/finalPerm\?\.display === 'granted'/g) ?? []).length,
+    1,
+    'Only explicit dispatchGentleNotification should hold finalPerm prompt branch'
+  );
+  assert.equal(
+    (bridgeSrc.match(/perm\?\.display === 'granted'/g) ?? []).length,
+    5,
+    'All 5 Capacitor notification sites (prompt + dispatch + 3 schedulers) must check perm?.display === granted'
+  );
   const dispatchBlock = bridgeSrc.slice(
     bridgeSrc.indexOf('async function dispatchGentleNotification'),
     bridgeSrc.indexOf('export async function sendTestSilentNotification')
@@ -6814,6 +6827,486 @@ test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplic
     'boot_up_audit must not excuse bundled/merged cards'
   );
   assert.ok(promptSrc.includes('THREE failure modes'), 'boot_up_audit must check all 3 extraction failure modes');
+
+  // 8. v1.0.9 deep-audit fixes: no screen_zero tour steps, g_set_offline in all 13 locales, offline manual card builder w/ pencil edit,
+  //    silent first-tap missing STT pack redirect + auto-clear, factory reset preserving tinyasr pack, honest star planting, clean transitions
+  const tourSrc = fs.readFileSync(path.resolve('src/components/InteractiveTutorial.tsx'), 'utf8');
+  assert.equal(tourSrc.includes("currentStation: 'screen_zero'"), false, 'InteractiveTutorial must never teach one-time ScreenZero');
+  assert.ok(tourSrc.includes("id: 'g_set_offline'"), 'InteractiveTutorial must explain Online/Offline toggle inside Settings');
+
+  const sttSrc = fs.readFileSync(path.resolve('src/services/stt.ts'), 'utf8');
+  assert.ok(sttSrc.includes('if (cfg.onMissingPack)'), 'voiceStt must redirect quietly without emitting a fake error when pack is missing');
+
+  const tinyCardSrc = fs.readFileSync(path.resolve('src/components/TinyAsrSettingsCard.tsx'), 'utf8');
+  assert.ok(tinyCardSrc.includes('const recoveredPack = st.installedModels[0]'), 'TinyAsrSettingsCard must recover cached packs after settings reset');
+
+  assert.ok(storeSrc.includes('preservedSttModelPack') || storeSrc.includes('preservedSttPack'), 'performFactoryReset must preserve downloaded offline voice pack metadata');
+  assert.ok(storeSrc.includes('cancelActiveAiOperation: () => {'), 'Store must provide cancelActiveAiOperation releasing cross-tab lock and empty autopsy stations');
+  assert.ok(hudSrc.includes('cancelActiveAiOperation()'), 'FixedHud Cancel must invoke cancelActiveAiOperation');
+  assert.ok(storeSrc.includes('(evalCtx.hasActionableContext || hasRealUserChat) && !parsed.needs_user_input'), 'next_task must honor explicit real chat requests even when backlog is empty');
+  assert.ok(bootViewsSrc.includes('data-testid="dumb-draft-edit-btn"'), 'DumbModeView drafts must provide dedicated pencil edit button');
+  assert.ok(bootViewsSrc.includes('data-testid="dumb-draft-edit-textarea"'), 'DumbModeView draft edit must use multi-line textarea');
+  assert.ok(bootViewsSrc.includes('data-testid="dumb-mode-cancel-btn"'), 'DumbModeView reconnect must offer Cancel while connecting');
+  assert.ok(bootViewsSrc.includes('<VoidCatAvatar state="offline"'), 'DumbModeView must display offline yarn avatar consistently');
+  assert.equal(bootViewsSrc.includes('focus:outline-none truncate'), false, 'DumbModeView drafts must wrap full text instead of truncating');
+
+  const catSrc = fs.readFileSync(path.resolve('src/components/CatPopup.tsx'), 'utf8');
+  assert.ok(catSrc.includes('if (settings.localSttDownloaded)'), 'CatPopup must auto-clear stale sttError once voice pack is downloaded');
+
+  const autopsySrc = fs.readFileSync(path.resolve('src/components/ShutdownAndAutopsy.tsx'), 'utf8');
+  assert.ok(autopsySrc.includes('data-testid="autopsy-no-star-notice"'), 'SocraticAutopsyView must honestly explain when no star will be plotted');
+  assert.ok(autopsySrc.includes('hasRealWorkForStar'), 'SocraticAutopsyView must match star plotting eligibility rule');
+
+  const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
+  assert.equal(appSrc.includes('scale: 0.994'), false, 'App station transition must avoid full-viewport scale transform glitches');
+
+  const skySrc = fs.readFileSync(path.resolve('src/components/SurvivalSky.tsx'), 'utf8');
+  assert.ok(skySrc.includes('z-[45]'), 'SurvivalSky must sit cleanly above FixedHud z-40');
+
+  // Verify g_set_offline exists in all 13 guide locales
+  const { GUIDE_COPY_IDS, getGuideCopy, loadGuideLocale } = await import('../data/guideCopy');
+  assert.ok(GUIDE_COPY_IDS.includes('g_set_offline'));
+  for (const lang of ['fa', 'en', 'ar', 'es', 'fr', 'de', 'tr', 'ru', 'zh', 'ja', 'ko', 'pt', 'hi']) {
+    await loadGuideLocale(lang);
+    const entry = getGuideCopy(lang, 'g_set_offline');
+    assert.ok(entry.title.trim().length > 0 && entry.body.trim().length > 0, `${lang} missing g_set_offline`);
+    if (lang !== 'en') {
+      assert.notEqual(entry.body, getGuideCopy('en', 'g_set_offline').body, `${lang} g_set_offline fell back to English`);
+    }
+  }
+});
+
+test('Round 2 comprehensive audit regressions (security, backup, store, UI, audio, native, i18n)', () => {
+  // 1. server.ts security guards: no env GEMINI_API_KEY leak on customBaseUrl, fail-closed DNS, IPv6 numeric blocking, bounded rate buckets
+  const serverSrc = fs.readFileSync(path.resolve('server.ts'), 'utf8');
+  assert.ok(
+    serverSrc.includes('apiKey: overrideKey'),
+    'server.ts must never pass server envKey to caller-supplied customBaseUrl'
+  );
+  assert.ok(
+    serverSrc.includes('expandIpv6ToHextets'),
+    'server.ts must parse IPv6 numerically into hextets'
+  );
+  assert.ok(
+    serverSrc.includes("process.env.BLOCK_TUNNEL_FAKE_IP !== '1'"),
+    'server.ts must keep TUN/VPN fake-IP accessible by default unless explicitly blocked'
+  );
+  assert.ok(
+    serverSrc.includes('aiRateBuckets.size >= 2000') || serverSrc.includes('2000'),
+    'server.ts must bound aiRateBuckets size'
+  );
+  assert.ok(
+    serverSrc.includes('upstream.body?.cancel()'),
+    'server.ts must cancel upstream body when rejecting 3xx redirect'
+  );
+
+  // 2. aiAdapter.ts: web Capacitor stub must NOT trigger native mode; strict Google host check
+  const aiAdapterSrc = fs.readFileSync(path.resolve('src/services/aiAdapter.ts'), 'utf8');
+  assert.equal(
+    aiAdapterSrc.includes('|| w.Capacitor'),
+    false,
+    'isNativeOrEmbeddedClient must check Capacitor.isNativePlatform(), not truthy Capacitor web stub'
+  );
+  assert.ok(
+    aiAdapterSrc.includes("hostname.toLowerCase() === 'generativelanguage.googleapis.com'"),
+    'Google host check must anchor exact hostname'
+  );
+  assert.ok(
+    aiAdapterSrc.includes("text/html"),
+    'fetchExternalWithCorsProxyFallback must reject SPA HTML fallback responses'
+  );
+
+  // 3. Backup C3 & M8: secret-free export strips baseUrl/nativeBiometricEnabled; validateBackupPayload rejects bad version & non-array tables
+  const secretFree = buildSafeBackupPayload(
+    {
+      settings: {
+        apiKey: 'secret-key',
+        baseUrl: 'https://evil.example/v1',
+        passcodeHash: 'hash',
+        webAuthnCredentialId: 'cred',
+        nativeBiometricEnabled: true,
+        uiLanguage: 'en',
+      },
+      tasks: [],
+      timerSessions: [],
+      strikeCounters: [],
+      negotiateTrackers: [],
+      dailySessions: [],
+      dailyAutopsyLogs: [],
+      ghostSyncEvents: [],
+      constellationPoints: [],
+      coreGoals: [],
+      activeProjects: [],
+      archiveBacklog: [],
+      compactedMemory: null,
+    },
+    { includeSecrets: false },
+    1000
+  );
+  assert.equal('apiKey' in secretFree.settings, false);
+  assert.equal('baseUrl' in secretFree.settings, false);
+  assert.equal('nativeBiometricEnabled' in secretFree.settings, false);
+  assert.equal(validateBackupPayload({ ...secretFree, version: 2 }), false);
+  assert.equal(validateBackupPayload({ ...secretFree, tasks: 'not-an-array' }), false);
+  assert.equal(validateBackupPayload(secretFree), true);
+
+  const dexieSrc = fs.readFileSync(path.resolve('src/db/dexieDb.ts'), 'utf8');
+  assert.ok(
+    dexieSrc.includes('db.compactedMemory.clear()'),
+    'importFullBackup must clear compactedMemory before restoring'
+  );
+  assert.ok(
+    dexieSrc.includes('voidcat_task_reminders_v1'),
+    'factoryResetAllData must clear persisted localStorage reminder keys'
+  );
+
+  const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
+  assert.ok(
+    settingsSrc.indexOf('validateBackupPayload(parsed)') <
+      settingsSrc.indexOf('resetRuntimeBeforeImport()'),
+    'SettingsModal must validate backup JSON before resetting live runtime state'
+  );
+  assert.ok(
+    settingsSrc.includes('toggleReqIdRef'),
+    'SettingsModal offline/online toggle must guard async state with request id'
+  );
+
+  // 4. Logic B1: paused-aware isZombieTimer, 24h temporary_nap expiry, strict calendar validation, mutation undo & category sync, safe memory edit
+  const baseNow = Date.UTC(2026, 5, 1, 12, 0, 0);
+  // Started 5 hours ago, paused 4.5 hours ago -> only 30 mins active, NOT zombie
+  assert.equal(
+    isZombieTimer(baseNow - 5 * 3600_000, baseNow, baseNow - 4.5 * 3600_000, 0),
+    false
+  );
+  // Started 5 hours ago, never paused -> zombie (>180 mins)
+  assert.equal(isZombieTimer(baseNow - 5 * 3600_000, baseNow, null, 0), true);
+
+  // 24h temporary_nap expires cleanly to boot_dump (preservesBoard: false)
+  const napExpired = resolveWakeDestination({
+    lastPauseMode: 'temporary_nap',
+    hibernatedAt: baseNow - 25 * 3600_000,
+    hasActiveOrQueuedTasks: true,
+    nowMs: baseNow,
+  });
+  assert.equal(napExpired.destination, 'boot_dump');
+  assert.equal(napExpired.preservesBoard, false);
+
+  // Calendar rollover dates (2026-02-31) MUST be rejected in both local & explicit-offset branches
+  assert.equal(
+    resolveDeferralTimestampMs({ deferUntilIso: '2026-02-31T10:00', nowMs: Date.UTC(2026, 0, 1) }),
+    null
+  );
+  assert.equal(
+    resolveDeferralTimestampMs({ deferUntilIso: '2026-02-31T10:00:00Z', nowMs: Date.UTC(2026, 0, 1) }),
+    null
+  );
+  assert.equal(
+    resolveDeferralTimestampMs({ deferUntilIso: '2026-03-01T25:00', nowMs: Date.UTC(2026, 0, 1) }),
+    null
+  );
+
+  // edit_active changing CRITICAL -> NORMAL must sync category off urgent_survival; void_active + replace_active drops redundant void_active
+  const activeCritical = {
+    id: 't-crit',
+    sessionId: 's1',
+    parentTaskId: null,
+    title: 'Pay rent',
+    normalizedKey: 'pay rent',
+    origin: 'user_typed' as const,
+    priority: 'CRITICAL' as const,
+    category: 'urgent_survival' as const,
+    status: 'active' as const,
+    estimatedMinutes: 10,
+    actualMinutesLogged: 0,
+    shownOnScreenAt: baseNow - 500,
+    completedAt: null,
+    isSuspectFakeSwipe: false,
+    isExtrovertTask: false,
+    copyablePayload: null,
+    projectId: null,
+    deferralUntil: null,
+    chunkOrder: 0,
+    actualDeepWorkMinutes: 0,
+    startedAt: null,
+    createdAt: baseNow - 1000,
+  };
+  const edited = validateAndApplyTaskMutations({
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: activeCritical,
+    hiddenQueue: [],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+    mutations: [
+      {
+        op: 'edit_active',
+        targetTaskId: 't-crit',
+        title: 'Organize bills',
+        estimatedMinutes: null,
+        priority: 'NORMAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    nowMs: baseNow,
+  });
+  assert.equal(edited.nextActiveTask?.priority, 'NORMAL');
+  assert.notEqual(edited.nextActiveTask?.category, 'urgent_survival');
+
+  const replaced = validateAndApplyTaskMutations({
+    sessionId: 's1',
+    currentStation: 'zen_tunnel',
+    activeTask: activeCritical,
+    hiddenQueue: [],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+    allowCriticalRemoval: true,
+    mutations: [
+      {
+        op: 'void_active',
+        targetTaskId: 't-crit',
+        title: null,
+        estimatedMinutes: null,
+        priority: null,
+        category: null,
+        requiresUserConfirm: false,
+      },
+      {
+        op: 'replace_active',
+        targetTaskId: 't-crit',
+        title: 'Call landlord',
+        estimatedMinutes: 15,
+        priority: 'CRITICAL',
+        category: null,
+        requiresUserConfirm: false,
+      },
+    ],
+    nowMs: baseNow,
+  });
+  assert.equal(replaced.nextActiveTask?.title, 'Call landlord');
+  assert.ok(
+    replaced.undoSnapshot?.previousTreeChildrenIds.includes(replaced.nextActiveTask!.id),
+    'undoSnapshot must record newly created replacement ID'
+  );
+
+  // reconcileMemoryAfterManualEdit must NOT wipe unrelated lines sharing a single token
+  const reconciled = reconcileMemoryAfterManualEdit(
+    {
+      id: 'singleton',
+      coreMemoryText: '- Prefers short morning walks\n- Works late night coding shifts',
+      manualMemoryLines: [],
+      entries: [
+        {
+          id: 'm1',
+          tag: 'habit_seed',
+          title: 'Prefers short morning walks',
+          createdAt: baseNow,
+          updatedAt: baseNow,
+        },
+        {
+          id: 'm2',
+          tag: 'habit_seed',
+          title: 'Works late night coding shifts',
+          createdAt: baseNow,
+          updatedAt: baseNow,
+        },
+      ],
+      persistentPatterns: [],
+      frictionWindows: [],
+      effectiveAdjustments: [],
+      optedInCoachingFocus: [],
+      inferredContextSummary: '',
+      lastCompactedAt: baseNow,
+      zeroDayStreak: 0,
+      consecutiveEmergencyFreezes: 0,
+      lastEmergencyFreezeAt: null,
+    },
+    '- Works late night coding shifts',
+    baseNow + 1000
+  );
+  assert.ok((reconciled.entries ?? []).some((e) => e.title.includes('coding shifts')));
+  assert.equal((reconciled.entries ?? []).some((e) => e.title.includes('morning walks')), false);
+
+  // 5. Store B2: privacy_lock cross-tab guard, completeNightlyWipe session guard, app_actions typo & self-clobber fixes
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok(storeSrc.includes("current.currentStation === 'privacy_lock'"), 'syncFromOtherTab must not bypass privacy_lock');
+  assert.ok(storeSrc.includes('if (session?.id) {\n        await clearDailyTasksPreservingVault(session.id);') || storeSrc.includes('if (session?.id)'), 'completeNightlyWipeAndPlotStar must guard null session before wiping');
+  assert.ok(storeSrc.includes('cyclesBeforeLongBreak'), 'app_actions must write cyclesBeforeLongBreak');
+  assert.equal(storeSrc.includes('blocksBeforeLongBreak'), false, 'blocksBeforeLongBreak typo must be gone');
+  assert.ok(storeSrc.includes('isCompletingNightlyWipe'), 'completeNightlyWipeAndPlotStar must guard double-submit');
+
+  // 6. UI, Audio, Native & Locale C1/C2 guards
+  const zenSrc = fs.readFileSync(path.resolve('src/components/ZenTunnelView.tsx'), 'utf8');
+  assert.ok(zenSrc.includes('extendPomodoroMinutes(5);'), 'Classic Pomodoro +5 min must extend Pomodoro, not task estimate');
+  assert.ok(zenSrc.includes('resumeCancelledTimerCheck'), 'Classic Pomodoro +5 min must resume timer');
+  assert.ok(zenSrc.includes('animTokenRef'), 'ZenTunnelView must guard animated exit completion tokens');
+
+  const catSrc = fs.readFileSync(path.resolve('src/components/CatPopup.tsx'), 'utf8');
+  assert.ok(catSrc.includes('wasOpenRef'), 'CatPopup must only stop voice on open true->false transition');
+  assert.ok(catSrc.includes('e.nativeEvent.isComposing'), 'CatPopup must ignore Enter during IME composition');
+  assert.equal(catSrc.includes('if (catPopupInitialTool === fallbackTool) return;'), false, 'CatPopup must scroll initial shred/defer tool into view');
+
+  const skySrc = fs.readFileSync(path.resolve('src/components/SurvivalSky.tsx'), 'utf8');
+  assert.ok(skySrc.includes('panMovedAtRef'), 'SurvivalSky must guard click after mouse drag without setTimeout race');
+  assert.ok(skySrc.includes('--vc-vvh'), 'SurvivalSky echo bar must avoid mobile virtual keyboard');
+
+  const avatarSrc = fs.readFileSync(path.resolve('src/components/VoidCatAvatar.tsx'), 'utf8');
+  assert.ok(avatarSrc.includes('new Set<string>()') || avatarSrc.includes('Set<string>'), 'VoidCatAvatar must track failed URLs in a Set');
+
+  const tinySrc = fs.readFileSync(path.resolve('src/services/tinyAsr.ts'), 'utf8');
+  assert.ok(tinySrc.includes('hasGzipMagic'), 'tinyAsr must validate gzip headers before caching');
+  assert.ok(tinySrc.includes('activeDownloadCount'), 'deleteTinyAsrPack must avoid wiping runtime mid-download');
+  assert.ok(tinySrc.includes('c.length === 0'), 'WORKLET_CODE must guard empty channel buffers');
+
+  const workerSrc = fs.readFileSync(path.resolve('src/services/tinyAsrWorker.ts'), 'utf8');
+  assert.ok(workerSrc.includes("m.type === 'evict'"), 'tinyAsrWorker must support evict message freeing WASM model memory');
+
+  const bridgeSrc = fs.readFileSync(path.resolve('src/services/platformBridge.ts'), 'utf8');
+  assert.ok(bridgeSrc.includes('tauri?.core?.invoke ?? tauri?.invoke'), 'syncWidgetState must support Tauri 2.0 core.invoke');
+  assert.ok(bridgeSrc.includes('allowPermissionPrompt'), 'background notification dispatch must not prompt for permissions');
+
+  const faJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/fa.json'), 'utf8'));
+  const jaJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/ja.json'), 'utf8'));
+  const koJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/ko.json'), 'utf8'));
+  assert.notEqual(faJson['hud.undo'], faJson['hud.back'], 'fa.json hud.undo and hud.back must be distinct');
+  assert.equal(faJson['hud.undo'], 'واگرد');
+  assert.equal(faJson['catPopup.undoLast'], 'واگرد');
+  assert.equal(jaJson['sky.dayLabel'], '{{day}}日目');
+  assert.equal(koJson['sky.dayLabel'], '{{day}}일차');
+});
+
+test('Round 3 audit regressions (VPN access, PBKDF2 upgrade, offline prune, compact audit prompt, LIFO modal trap, locales)', async () => {
+  // 1. server.ts keeps VPN/TUN fake-IP (198.18.x.x) accessible by default while blocking loopback/metadata/IPv6-mapped
+  process.env.VOIDCAT_TEST_NO_LISTEN = '1';
+  const prevBlock = process.env.BLOCK_TUNNEL_FAKE_IP;
+  delete process.env.BLOCK_TUNNEL_FAKE_IP;
+  try {
+    const { assertPublicHttpsDestination } = await import('../../server');
+    await assert.doesNotReject(() => assertPublicHttpsDestination('https://198.18.0.39/v1'));
+    for (const blocked of [
+      'https://127.0.0.1/v1',
+      'https://169.254.169.254/latest/meta-data',
+      'https://[::ffff:127.0.0.1]/v1',
+      'https://[fe80::1]/v1',
+      'https://[fc00::1]/v1',
+    ]) {
+      await assert.rejects(
+        () => assertPublicHttpsDestination(blocked),
+        (err: unknown) => (err as { status?: number })?.status === 400
+      );
+    }
+    process.env.BLOCK_TUNNEL_FAKE_IP = '1';
+    await assert.rejects(
+      () => assertPublicHttpsDestination('https://198.18.0.39/v1'),
+      (err: unknown) => (err as { status?: number })?.status === 400
+    );
+  } finally {
+    if (prevBlock === undefined) delete process.env.BLOCK_TUNNEL_FAKE_IP;
+    else process.env.BLOCK_TUNNEL_FAKE_IP = prevBlock;
+  }
+
+  // 2. Permissive Cloudflare headers (no strict CSP locking out VPN/custom endpoints) + /sw-notify.js no-cache
+  const headersTxt = fs.readFileSync(path.resolve('public/_headers'), 'utf8');
+  assert.ok(headersTxt.includes('/sw-notify.js'));
+  assert.ok(headersTxt.includes('X-Frame-Options: SAMEORIGIN'));
+  assert.equal(/Content-Security-Policy/i.test(headersTxt), false);
+
+  // 3. Tauri CSP includes blob: for AudioWorklet and http: for LAN LLMs
+  const tauriConf = fs.readFileSync(path.resolve('src-tauri/tauri.conf.json'), 'utf8');
+  assert.ok(tauriConf.includes("script-src 'self' blob:"));
+  assert.ok(tauriConf.includes('connect-src \'self\' https: http: ws: wss:'));
+
+  // 4. Android patch checks requestCode BEFORE deleting backup cache temp file
+  const androidPatch = fs.readFileSync(path.resolve('scripts/patch-android-splits.mjs'), 'utf8');
+  const reqCheckIdx = androidPatch.indexOf('if (requestCode != REQ_SAVE_JSON) return;');
+  const deleteIdx = androidPatch.indexOf('cacheFile.delete();');
+  assert.ok(reqCheckIdx > 0 && deleteIdx > reqCheckIdx, 'onActivityResult must guard requestCode before deleting cache backup');
+
+  // 5. PBKDF2-v2 hashPasscode & backward-compatible verifyPasscode (SHA-256 & FNV-1a auto-upgrade)
+  const { hashPasscode, verifyPasscode } = await import('../services/platformBridge');
+  const newHash = await hashPasscode('2468');
+  assert.ok(newHash.startsWith('pbkdf2_v2:'));
+  assert.deepEqual(await verifyPasscode('2468', newHash), { ok: true, needsUpgrade: false });
+  assert.deepEqual(await verifyPasscode('9999', newHash), { ok: false, needsUpgrade: false });
+  const cryptoMod = await import('node:crypto');
+  const legacySha = cryptoMod.createHash('sha256').update('voidcat-v1:2468').digest('hex');
+  assert.deepEqual(await verifyPasscode('2468', legacySha), { ok: true, needsUpgrade: true });
+  assert.deepEqual(await verifyPasscode('0000', legacySha), { ok: false, needsUpgrade: true });
+
+  // 6. Offline dailyAutopsyLogs pruning wired inside pruneLongTermDatabaseRecords
+  const dexieSrc = fs.readFileSync(path.resolve('src/db/dexieDb.ts'), 'utf8');
+  assert.ok(dexieSrc.includes('pruneOldDailyAutopsyLogs(dailyAutopsyLogs, nowMs)'));
+
+  // 7. Compact boot_up_audit prompt cuts dead counseling prose & removes dead flags / require_swipe_right_first
+  const { buildMasterSystemPrompt, getOutputSchemaForMode } = await import('./masterPrompt');
+  const baseCtx = {
+    compactedMemory: {
+      id: 'singleton' as const,
+      persistentPatterns: [],
+      frictionWindows: [],
+      effectiveAdjustments: [],
+      optedInCoachingFocus: [],
+      inferredContextSummary: '',
+      lastCompactedAt: 0,
+      zeroDayStreak: 0,
+      consecutiveEmergencyFreezes: 0,
+      lastEmergencyFreezeAt: null,
+    },
+    coreGoals: [],
+    activeProjects: [],
+    archiveBacklogCandidates: [],
+    parkedCritical: [],
+    threeStrikeStatus: [],
+    minimalistTrapSuspects: [],
+    stagnantProjects20d: [],
+    hoursSinceLastEmergencyFreeze: null,
+    customStyleOverride: null,
+    uiLanguage: 'en',
+  };
+  const auditPrompt = buildMasterSystemPrompt(baseCtx, 'boot_up_audit');
+  const catPrompt = buildMasterSystemPrompt(baseCtx, 'cat_dispatch');
+  assert.ok(auditPrompt.length < catPrompt.length * 0.25, 'boot_up_audit prompt must stay dramatically lighter than cat_dispatch');
+  assert.equal(getOutputSchemaForMode('boot_up').includes('nihilism_lock'), false);
+  assert.equal(getOutputSchemaForMode('cat_dispatch').includes('require_swipe_right_first'), false);
+
+  // 8. Shared LIFO modal layer wired in SettingsModal, PrivacyModal (z-[60]), CatPopup, SurvivalSky overlay
+  const hookSrc = fs.readFileSync(path.resolve('src/hooks/useModalLayer.ts'), 'utf8');
+  assert.ok(hookSrc.includes('modalLayerStack'));
+  assert.ok(fs.readFileSync(path.resolve('src/components/PrivacyModal.tsx'), 'utf8').includes('z-[60]'));
+  assert.ok(fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8').includes('useModalLayer('));
+  assert.ok(fs.readFileSync(path.resolve('src/components/CatPopup.tsx'), 'utf8').includes('useModalLayer('));
+  assert.ok(fs.readFileSync(path.resolve('src/components/SurvivalSky.tsx'), 'utf8').includes('sky-empty-state'));
+
+  // 9. Store cross-tab lock & disruptive open_view confirmation gating
+  const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
+  assert.ok((storeSrc.match(/tryAcquireCrossTabAiLock\(TAB_ID\)/g) ?? []).length >= 5);
+  assert.ok((storeSrc.match(/releaseCrossTabAiLock\(TAB_ID\)/g) ?? []).length >= 5);
+  assert.ok(storeSrc.includes('errors.quotaOrRateLimit'));
+
+  // 10. Unified fa.json warm register & de.json German dayCutoffAuto
+  const faJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/fa.json'), 'utf8'));
+  const deJson = JSON.parse(fs.readFileSync(path.resolve('src/locales/de.json'), 'utf8'));
+  assert.equal(faJson['settings.livingMemoryTitle'], 'چیزهایی که وُید درباره تو می‌داند');
+  assert.equal(deJson['settings.dayCutoffAuto'], 'Automatisch (24 Std.)');
+
+  // 11. Starter-block duplicate rejection preserves distinct numeric tasks
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('شروع مرتب‌سازی اتاق به مدت ۲۰ دقیقه', ['مرتب کردن اتاق']),
+    true
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('آماده‌سازی یک بازه ۲۰ دقیقه‌ای برای شروع مطالعه زبان انگلیسی', ['مطالعه زبان انگلیسی']),
+    true
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('20 minute starter block for reading book', ['Reading book']),
+    true
+  );
+  assert.equal(
+    isDuplicateOrExcludedTaskTitle('مطالعه فصل 2 کتاب', ['مطالعه فصل 1 کتاب']),
+    false
+  );
+  assert.ok(fs.readFileSync(path.resolve('src/hooks/usePWAInstall.ts'), 'utf8').includes('try {'));
 });
 
 

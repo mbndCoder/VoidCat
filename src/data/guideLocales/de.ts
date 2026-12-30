@@ -37,6 +37,7 @@ const DE_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Basis-URL', body: 'Eigener Endpunkt oder Proxy, falls du einen nutzt.' },
   g_set_model: { title: 'Modell-ID', body: 'Beliebige Modell-ID eintippen oder Vorschlag wählen.' },
   g_set_ping: { title: 'Verbindung testen', body: 'Prüft Schlüssel, URL, Modell und Latenz live.' },
+  g_set_offline: { title: 'Online / Offline wechseln', body: 'Wechsle hier jederzeit zwischen KI-Modus und manuellem Offline-Modus, ohne Aufgaben zu verlieren.' },
   g_set_pomo: { title: 'Smart oder Pomodoro', body: 'Standard zählt ruhig hoch. Hier stellst du Pomodoro-Intervalle ein.' },
   g_set_stealth: { title: 'Stiller Fokusmodus', body: 'Blendet Zusatzknöpfe aus und aktiviert auf Mobilgeräten echtes Vollbild ohne Systemleisten.' },
   g_set_notif: { title: 'Bereitschafts-Erinnerung', body: 'Stunden und Minuten wählbar. Testbenachrichtigungen kommen sofort mit farbigem Icon in der erweiterten Ansicht; im System stummschaltbar.' },

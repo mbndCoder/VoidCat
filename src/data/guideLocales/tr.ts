@@ -37,6 +37,7 @@ const TR_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Base URL', body: 'Özel sunucu veya proxy kullanıyorsan adresini gir.' },
   g_set_model: { title: 'Model Kimliği', body: 'İstediğin modeli yaz veya yukarıdaki önerilerden seç.' },
   g_set_ping: { title: 'Bağlantıyı Test Et', body: 'Kapatmadan önce anahtar, model ve gecikmeyi canlı dene.' },
+  g_set_offline: { title: 'Çevrimiçi / Çevrimdışı Geçiş', body: 'Görevlerini kaybetmeden istediğin zaman YZ ve manuel çevrimdışı mod arasında geçiş yap.' },
   g_set_pomo: { title: 'Akıllı / Pomodoro', body: 'Varsayılan sakin yukarı sayar. Buradan özel Pomodoro süresine geç.' },
   g_set_stealth: { title: 'Sessiz Odak Modu', body: 'Ek düğmeleri gizler ve mobilde sistem çubuklarını saklayıp gerçek tam ekrana geçer.' },
   g_set_notif: { title: 'Bekleme Hatırlatıcısı', body: 'Saat ve dakika belirle. Test bildirimi anında gelir ve genişletilmiş alanda renkli simge gösterir; sistemden sessize alınabilir.' },

@@ -37,6 +37,7 @@ const PT_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Base URL', body: 'Informe endereço customizado ou proxy se usar um.' },
   g_set_model: { title: 'ID do modelo', body: 'Digite qualquer modelo ou escolha uma sugestão.' },
   g_set_ping: { title: 'Testar conexão', body: 'Confere chave, modelo e latência antes de fechar.' },
+  g_set_offline: { title: 'Modo online / offline', body: 'Alterne aqui a qualquer momento entre IA e modo manual offline sem perder suas tarefas.' },
   g_set_pomo: { title: 'Inteligente / Pomodoro', body: 'O padrão conta para cima. Mude aqui para Pomodoro configurável.' },
   g_set_stealth: { title: 'Modo foco discreto', body: 'Oculta botões extras e ativa tela cheia real no celular (sem barras do sistema).' },
   g_set_notif: { title: 'Lembrete de espera', body: 'Defina horas e minutos. O teste é imediato com ícone colorido ao expandir; silencie no sistema.' },

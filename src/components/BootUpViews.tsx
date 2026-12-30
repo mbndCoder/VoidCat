@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Mic, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Loader2, Mic, Pencil, Plus, RefreshCw, Settings, Sparkles, Trash2, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from '../locales';
 import { VoidCatAvatar } from './VoidCatAvatar';
@@ -8,7 +8,7 @@ import { BatteryGauge } from './BatteryGauge';
 import { ErrorActionBanner } from './ErrorActionBanner';
 import { voiceStt } from '../services/stt';
 import { NumericStepper } from './NumericStepper';
-import { resolveErrorSettingsTarget, shouldSuggestZeroBasedReview } from '../core/logic';
+import { shouldSuggestZeroBasedReview } from '../core/logic';
 import type { TaskPriority } from '../types/voidcat';
 
 export const BootDumpView: React.FC = () => {
@@ -50,6 +50,12 @@ export const BootDumpView: React.FC = () => {
   const [listening, setListening] = useState(false);
   const [voiceLevel, setVoiceLevel] = useState(0);
   const [sttError, setSttError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (settings.localSttDownloaded) {
+      setSttError(null);
+    }
+  }, [settings.localSttDownloaded]);
 
   useEffect(() => {
     return () => {
@@ -336,6 +342,8 @@ export const DumbModeView: React.FC = () => {
   const lastAiErrorKind = useVoidCatStore((s) => s.lastAiErrorKind);
   const lastAiErrorMessage = useVoidCatStore((s) => s.lastAiErrorMessage);
   const dumbModeDrafts = useVoidCatStore((s) => s.dumbModeDrafts);
+  const bootDumpDraft = useVoidCatStore((s) => s.bootDumpDraft);
+  const setBootDumpDraft = useVoidCatStore((s) => s.setBootDumpDraft);
   const batteryDraft = useVoidCatStore((s) => s.batteryDraft);
   const bootDumpReturnStation = useVoidCatStore((s) => s.bootDumpReturnStation);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
@@ -345,10 +353,10 @@ export const DumbModeView: React.FC = () => {
   const updateDumbModeDraft = useVoidCatStore((s) => s.updateDumbModeDraft);
   const enterTunnelFromDumbMode = useVoidCatStore((s) => s.enterTunnelFromDumbMode);
   const reconnectAI = useVoidCatStore((s) => s.reconnectAI);
+  const cancelActiveAiOperation = useVoidCatStore((s) => s.cancelActiveAiOperation);
   const confirmBatteryAndEnterTunnel = useVoidCatStore((s) => s.confirmBatteryAndEnterTunnel);
   const goBackFromDumbMode = useVoidCatStore((s) => s.goBackFromDumbMode);
   const openSettingsAt = useVoidCatStore((s) => s.openSettingsAt);
-  const errorTarget = resolveErrorSettingsTarget(lastAiErrorKind);
 
   const lang = settings.uiLanguage;
   const isErrorFallback = Boolean(lastAiErrorKind || lastAiErrorMessage);
@@ -357,6 +365,29 @@ export const DumbModeView: React.FC = () => {
   const [newMinutes, setNewMinutes] = useState(15);
   const [showEnergyPicker, setShowEnergyPicker] = useState(false);
   const [duplicateNotice, setDuplicateNotice] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editMinutes, setEditMinutes] = useState(15);
+  const [editPriority, setEditPriority] = useState<TaskPriority>('NORMAL');
+
+  const startEditDraft = (item: { id: string; title: string; estimatedMinutes: number; priority: TaskPriority }) => {
+    setEditingDraftId(item.id);
+    setEditTitle(item.title);
+    setEditMinutes(item.estimatedMinutes);
+    setEditPriority(item.priority);
+  };
+
+  const commitEditDraft = () => {
+    if (!editingDraftId) return;
+    const trimmed = editTitle.trim();
+    if (!trimmed) return;
+    updateDumbModeDraft(editingDraftId, {
+      title: trimmed,
+      estimatedMinutes: editMinutes,
+      priority: editPriority,
+    });
+    setEditingDraftId(null);
+  };
 
   useEffect(() => {
     if (!duplicateNotice) return;
@@ -395,7 +426,7 @@ export const DumbModeView: React.FC = () => {
     <main className="vc-station-scroll overflow-x-clip">
       <div className="my-auto w-full max-w-xl space-y-5 min-w-0">
         <div className="flex items-center gap-4 min-w-0">
-          <VoidCatAvatar state={isErrorFallback ? 'offline' : 'capture'} size={108} />
+          <VoidCatAvatar state="offline" size={108} />
           <div className="min-w-0 flex-1">
             <h1 className="text-lg font-semibold text-[var(--vc-text)] break-words">
               {translate(lang, isErrorFallback ? 'dumbMode.title' : 'dumbMode.intentionalTitle')}
@@ -437,18 +468,33 @@ export const DumbModeView: React.FC = () => {
             }}
             className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs flex items-center gap-1.5 disabled:opacity-50"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>{translate(lang, 'hud.reconnectAi')}</span>
+            {isAiBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--vc-amber)]" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            <span>{translate(lang, isAiBusy ? 'hud.aiConnecting' : 'hud.reconnectAi')}</span>
           </button>
-          {!lastAiErrorMessage && (
+          {isAiBusy && (
+            <button
+              type="button"
+              data-testid="dumb-mode-cancel-btn"
+              onClick={cancelActiveAiOperation}
+              className="vc-btn min-h-[40px] px-3 rounded-xl text-xs text-[var(--vc-text-muted)] flex items-center gap-1"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>{translate(lang, 'hud.cancel')}</span>
+            </button>
+          )}
+          {!lastAiErrorMessage && !isAiBusy && (
             <button
               type="button"
               data-testid="dumb-mode-settings-btn"
-              onClick={() => openSettingsAt(errorTarget.tab, errorTarget.focusTarget)}
+              onClick={() => openSettingsAt('ai')}
               className="vc-btn min-h-[40px] px-3.5 rounded-xl text-xs text-[var(--vc-text-muted)] flex items-center gap-1.5"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{translate(lang, errorTarget.labelKey)}</span>
+              <Settings className="w-3.5 h-3.5" />
+              <span>{translate(lang, 'hud.settings')}</span>
             </button>
           )}
           <button
@@ -474,6 +520,35 @@ export const DumbModeView: React.FC = () => {
               ariaLabel={translate(lang, 'bootBattery.title')}
               testIdPrefix="dumb-battery"
             />
+          </div>
+        )}
+
+        {/* Show preserved raw text ONLY if the user landed here from an AI fallback with unparsed text */}
+        {bootDumpDraft.trim() && (
+          <div
+            data-testid="dumb-mode-source-dump"
+            className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-[var(--vc-text-muted)]">
+                {translate(lang, 'bootDump.title')}
+              </span>
+              <button
+                type="button"
+                data-testid="dumb-mode-clear-source-btn"
+                onClick={() => setBootDumpDraft('')}
+                aria-label={translate(lang, 'hud.close')}
+                className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[var(--vc-text-faint)] hover:text-[var(--vc-text)]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <p
+              dir="auto"
+              className="text-xs leading-6 text-[var(--vc-text)] whitespace-pre-wrap break-words max-h-28 overflow-y-auto"
+            >
+              {bootDumpDraft}
+            </p>
           </div>
         )}
 
@@ -537,57 +612,143 @@ export const DumbModeView: React.FC = () => {
         </form>
 
         {dumbModeDrafts.length > 0 && (
-          <div className="space-y-2">
-            {dumbModeDrafts.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3 min-w-0"
-              >
-                <input
-                  type="text"
-                  value={item.title}
-                  aria-label={translate(lang, 'dumbMode.addPlaceholder')}
-                  onChange={(e) => updateDumbModeDraft(item.id, { title: e.target.value })}
-                  className="flex-1 min-w-[140px] bg-transparent text-sm text-[var(--vc-text)] focus:outline-none truncate"
-                />
-                <NumericStepper
-                  value={item.estimatedMinutes}
-                  onChange={(val) => updateDumbModeDraft(item.id, { estimatedMinutes: val })}
-                  min={1}
-                  max={180}
-                  maxDigits={3}
-                  unit={translate(lang, 'restPrompt.minutesLabel')}
-                  ariaLabel={translate(lang, 'restPrompt.minutesLabel')}
-                  compact
-                />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateDumbModeDraft(item.id, {
-                        priority: item.priority === 'CRITICAL' ? 'NORMAL' : 'CRITICAL',
-                      })
-                    }
-                    className={`px-2 py-1 text-xs rounded border shrink-0 ${
-                      item.priority === 'CRITICAL'
-                        ? 'border-[var(--vc-redline)] text-[var(--vc-redline)]'
-                        : 'border-[var(--vc-border)] text-[var(--vc-text-muted)]'
-                    }`}
-                  >
-                    {translate(
-                      lang,
-                      item.priority === 'CRITICAL' ? 'badges.critical' : 'badges.normal'
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeDumbModeDraft(item.id)}
-                    aria-label={translate(lang, 'hud.delete')}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)]"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-              </div>
-            ))}
+          <div className="space-y-2.5">
+            {dumbModeDrafts.map((item) => {
+              const isEditing = editingDraftId === item.id;
+              return (
+                <div
+                  key={item.id}
+                  data-testid="dumb-draft-row"
+                  className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-3.5 space-y-2.5 min-w-0"
+                >
+                  {isEditing ? (
+                    <div className="space-y-2.5">
+                      <textarea
+                        rows={2}
+                        data-testid="dumb-draft-edit-textarea"
+                        value={editTitle}
+                        aria-label={translate(lang, 'dumbMode.addPlaceholder')}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') setEditingDraftId(null);
+                          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            commitEditDraft();
+                          }
+                        }}
+                        className="w-full rounded-xl border border-[var(--vc-amber)] bg-[var(--vc-bg)] px-3 py-2 text-sm leading-6 text-[var(--vc-text)] focus:outline-none resize-y"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <NumericStepper
+                            value={editMinutes}
+                            onChange={setEditMinutes}
+                            min={1}
+                            max={180}
+                            maxDigits={3}
+                            unit={translate(lang, 'restPrompt.minutesLabel')}
+                            ariaLabel={translate(lang, 'restPrompt.minutesLabel')}
+                            compact
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditPriority((p) => (p === 'CRITICAL' ? 'NORMAL' : 'CRITICAL'))
+                            }
+                            className={`px-2.5 py-1.5 text-xs rounded-lg border shrink-0 ${
+                              editPriority === 'CRITICAL'
+                                ? 'border-[var(--vc-redline)] text-[var(--vc-redline)]'
+                                : 'border-[var(--vc-border)] text-[var(--vc-text-muted)]'
+                            }`}
+                          >
+                            {translate(
+                              lang,
+                              editPriority === 'CRITICAL' ? 'badges.critical' : 'badges.normal'
+                            )}
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            data-testid="dumb-draft-save-btn"
+                            onClick={commitEditDraft}
+                            aria-label={translate(lang, 'hud.save')}
+                            className="vc-btn vc-btn-primary min-h-[38px] px-3 rounded-lg text-xs inline-flex items-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{translate(lang, 'hud.save')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingDraftId(null)}
+                            aria-label={translate(lang, 'hud.cancel')}
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <p
+                        dir="auto"
+                        className="text-sm leading-6 text-[var(--vc-text)] whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                      >
+                        {item.title}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--vc-border)]/60">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-timer text-[var(--vc-text-muted)]">
+                            {item.estimatedMinutes} {translate(lang, 'restPrompt.minutesLabel')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateDumbModeDraft(item.id, {
+                                priority: item.priority === 'CRITICAL' ? 'NORMAL' : 'CRITICAL',
+                              })
+                            }
+                            className={`min-h-[34px] px-3 py-1 text-xs rounded-lg border shrink-0 transition-colors ${
+                              item.priority === 'CRITICAL'
+                                ? 'border-[var(--vc-redline)] text-[var(--vc-redline)]'
+                                : 'border-[var(--vc-border)] text-[var(--vc-text-muted)]'
+                            }`}
+                          >
+                            {translate(
+                              lang,
+                              item.priority === 'CRITICAL' ? 'badges.critical' : 'badges.normal'
+                            )}
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            data-testid="dumb-draft-edit-btn"
+                            onClick={() => startEditDraft(item)}
+                            aria-label={translate(lang, 'sky.editNote')}
+                            title={translate(lang, 'sky.editNote')}
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] hover:bg-[var(--vc-bg)]/60 transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="dumb-draft-delete-btn"
+                            onClick={() => removeDumbModeDraft(item.id)}
+                            aria-label={translate(lang, 'hud.delete')}
+                            title={translate(lang, 'hud.delete')}
+                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:bg-[var(--vc-bg)]/60 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 

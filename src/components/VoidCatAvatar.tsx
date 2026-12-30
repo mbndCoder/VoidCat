@@ -137,7 +137,7 @@ export const VoidCatAvatar: React.FC<VoidCatAvatarProps> = ({
   talking = false,
   className = '',
 }) => {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [failedSrcs, setFailedSrcs] = useState<Set<string>>(() => new Set());
   const [, setCacheTick] = useState(0);
   const [mouthOpen, setMouthOpen] = useState(false);
 
@@ -163,7 +163,7 @@ export const VoidCatAvatar: React.FC<VoidCatAvatarProps> = ({
   const rawSrc = map[effectiveState] ?? FULL_ASSETS.ready;
   const src = canTalk && mouthOpen ? COACH_TALK_ASSET : rawSrc;
   const fallbackSrc = FULL_ASSETS.ready;
-  const baseSrc = failedSrc === src ? fallbackSrc : src;
+  const baseSrc = failedSrcs.has(src) ? fallbackSrc : src;
   const cachedUrl = AVATAR_BLOB_URLS.get(baseSrc);
   const resolvedSrc = cachedUrl ?? baseSrc;
   const isThinking = effectiveState === 'thinking';
@@ -200,7 +200,14 @@ export const VoidCatAvatar: React.FC<VoidCatAvatarProps> = ({
         decoding="async"
         draggable={false}
         onError={() => {
-          if (baseSrc !== fallbackSrc) setFailedSrc(src);
+          if (baseSrc !== fallbackSrc) {
+            setFailedSrcs((prev) => {
+              if (prev.has(src)) return prev;
+              const next = new Set(prev);
+              next.add(src);
+              return next;
+            });
+          }
         }}
         className="w-full h-full object-contain pointer-events-none select-none"
       />

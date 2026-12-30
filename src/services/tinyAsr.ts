@@ -369,6 +369,12 @@ export async function getTinyAsrCacheStatus(): Promise<TinyAsrCacheStatus> {
   };
 }
 
+let activeDownloadCount = 0;
+
+function hasGzipMagic(bytes: Uint8Array): boolean {
+  return bytes.byteLength >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+}
+
 export async function downloadTinyAsrPack(
   modelFile: string,
   expectedModelMb: number,
@@ -379,105 +385,124 @@ export async function downloadTinyAsrPack(
     throw new Error('TINYASR_UNSUPPORTED');
   }
 
-  const status = await getTinyAsrCacheStatus();
-  const estRuntimeBytes = status.runtimeReady ? 0 : Math.round(3.55 * 1024 * 1024);
-  const estModelBytes = Math.round(expectedModelMb * 1024 * 1024);
-  const totalBytes = Math.max(1, estRuntimeBytes + estModelBytes);
-  let loadedBytes = 0;
+  activeDownloadCount += 1;
+  try {
+    const status = await getTinyAsrCacheStatus();
+    const estRuntimeBytes = status.runtimeReady ? 0 : Math.round(3.55 * 1024 * 1024);
+    const estModelBytes = Math.round(expectedModelMb * 1024 * 1024);
+    const totalBytes = Math.max(1, estRuntimeBytes + estModelBytes);
+    let loadedBytes = 0;
 
-  const report = (stage: TinyAsrProgress['stage'], delta = 0) => {
-    loadedBytes += delta;
-    const pct =
-      stage === 'done' ? 100 : Math.min(99, Math.round((loadedBytes / totalBytes) * 100));
-    onProgress({ loadedBytes, totalBytes, percent: pct, stage });
-  };
+    const report = (stage: TinyAsrProgress['stage'], delta = 0) => {
+      loadedBytes += delta;
+      const pct =
+        stage === 'done' ? 100 : Math.min(99, Math.round((loadedBytes / totalBytes) * 100));
+      onProgress({ loadedBytes, totalBytes, percent: pct, stage });
+    };
 
-  if (!status.runtimeReady) {
-    report('runtime');
-    const cachedPlain = await getCachedBuffer(TINYASR_WASM_PLAIN);
-    const cachedRelaxed = await getCachedBuffer(TINYASR_WASM_RELAXED);
-    if (!cachedPlain && !cachedRelaxed) {
-      let saved = false;
-      try {
-        const relaxed = await fetchAssetWithProgress(
-          [`${TINYASR_GH_WEB_BASE}${TINYASR_WASM_RELAXED}`],
-          (d) => report('runtime', d),
-          signal
-        );
-        const copy = new ArrayBuffer(relaxed.bytes.byteLength);
-        new Uint8Array(copy).set(relaxed.bytes);
-        if (WebAssembly.validate(copy)) {
-          await writeAssetBytes(TINYASR_WASM_RELAXED, relaxed.bytes, 'application/wasm');
-          saved = true;
+    if (!status.runtimeReady) {
+      report('runtime');
+      const cachedPlain = await getCachedBuffer(TINYASR_WASM_PLAIN);
+      const cachedRelaxed = await getCachedBuffer(TINYASR_WASM_RELAXED);
+      if (!cachedPlain && !cachedRelaxed) {
+        let saved = false;
+        try {
+          const relaxed = await fetchAssetWithProgress(
+            [`${TINYASR_GH_WEB_BASE}${TINYASR_WASM_RELAXED}`],
+            (d) => report('runtime', d),
+            signal
+          );
+          const copy = new ArrayBuffer(relaxed.bytes.byteLength);
+          new Uint8Array(copy).set(relaxed.bytes);
+          if (WebAssembly.validate(copy)) {
+            await writeAssetBytes(TINYASR_WASM_RELAXED, relaxed.bytes, 'application/wasm');
+            saved = true;
+          }
+        } catch (err) {
+          if (signal?.aborted) throw err;
         }
-      } catch (err) {
-        if (signal?.aborted) throw err;
+        if (!saved) {
+          const plain = await fetchAssetWithProgress(
+            [`${TINYASR_GH_WEB_BASE}${TINYASR_WASM_PLAIN}`],
+            (d) => report('runtime', d),
+            signal
+          );
+          const plainCopy = new ArrayBuffer(plain.bytes.byteLength);
+          new Uint8Array(plainCopy).set(plain.bytes);
+          if (!WebAssembly.validate(plainCopy)) {
+            throw new Error('TINYASR_WASM_INVALID');
+          }
+          await writeAssetBytes(TINYASR_WASM_PLAIN, plain.bytes, 'application/wasm');
+        }
       }
-      if (!saved) {
-        const plain = await fetchAssetWithProgress(
-          [`${TINYASR_GH_WEB_BASE}${TINYASR_WASM_PLAIN}`],
-          (d) => report('runtime', d),
-          signal
-        );
-        await writeAssetBytes(TINYASR_WASM_PLAIN, plain.bytes, 'application/wasm');
-      }
-    }
 
-    if (!(await getCachedBuffer(TINYASR_VAD_FILE))) {
-      const vad = await fetchAssetWithProgress(
-        [
-          `${TINYASR_GH_MODELS_BASE}${TINYASR_VAD_FILE}`,
-          `${TINYASR_HF_MODELS_BASE}${TINYASR_VAD_FILE}`,
-        ],
-        (d) => report('runtime', d),
-        signal
-      );
-      await writeAssetBytes(TINYASR_VAD_FILE, vad.bytes, 'application/gzip');
-    }
-
-    if (!(await getCachedBuffer(TINYASR_PARA_FILE))) {
-      try {
-        const para = await fetchAssetWithProgress(
+      if (!(await getCachedBuffer(TINYASR_VAD_FILE))) {
+        const vad = await fetchAssetWithProgress(
           [
-            `${TINYASR_GH_MODELS_BASE}${TINYASR_PARA_FILE}`,
-            `${TINYASR_HF_MODELS_BASE}${TINYASR_PARA_FILE}`,
+            `${TINYASR_GH_MODELS_BASE}${TINYASR_VAD_FILE}`,
+            `${TINYASR_HF_MODELS_BASE}${TINYASR_VAD_FILE}`,
           ],
           (d) => report('runtime', d),
           signal
         );
-        await writeAssetBytes(TINYASR_PARA_FILE, para.bytes, 'application/gzip');
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        // tinypar is optional (paragraph breaks)
+        if (!hasGzipMagic(vad.bytes)) {
+          throw new Error('TINYASR_VAD_CORRUPT');
+        }
+        await writeAssetBytes(TINYASR_VAD_FILE, vad.bytes, 'application/gzip');
+      }
+
+      if (!(await getCachedBuffer(TINYASR_PARA_FILE))) {
+        try {
+          const para = await fetchAssetWithProgress(
+            [
+              `${TINYASR_GH_MODELS_BASE}${TINYASR_PARA_FILE}`,
+              `${TINYASR_HF_MODELS_BASE}${TINYASR_PARA_FILE}`,
+            ],
+            (d) => report('runtime', d),
+            signal
+          );
+          if (hasGzipMagic(para.bytes)) {
+            await writeAssetBytes(TINYASR_PARA_FILE, para.bytes, 'application/gzip');
+          }
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          // tinypar is optional (paragraph breaks)
+        }
       }
     }
+
+    const gzName = modelFile.endsWith('.gz') ? modelFile : `${modelFile}.gz`;
+    report('model');
+    const model = await fetchAssetWithProgress(
+      [`${TINYASR_GH_MODELS_BASE}${gzName}`, `${TINYASR_HF_MODELS_BASE}${gzName}`],
+      (d) => report('model', d),
+      signal
+    );
+    if (!hasGzipMagic(model.bytes)) {
+      throw new Error('TINYASR_MODEL_CORRUPT');
+    }
+    await writeAssetBytes(gzName, model.bytes, 'application/gzip');
+
+    // Request persistent storage so mobile browsers & WebViews retain the downloaded model
+    try {
+      await navigator.storage?.persist?.();
+    } catch {
+      // non-fatal
+    }
+
+    report('done');
+  } finally {
+    activeDownloadCount = Math.max(0, activeDownloadCount - 1);
   }
-
-  const gzName = modelFile.endsWith('.gz') ? modelFile : `${modelFile}.gz`;
-  report('model');
-  const model = await fetchAssetWithProgress(
-    [`${TINYASR_GH_MODELS_BASE}${gzName}`, `${TINYASR_HF_MODELS_BASE}${gzName}`],
-    (d) => report('model', d),
-    signal
-  );
-  await writeAssetBytes(gzName, model.bytes, 'application/gzip');
-
-  // Request persistent storage so mobile browsers & WebViews retain the downloaded model
-  try {
-    await navigator.storage?.persist?.();
-  } catch {
-    // non-fatal
-  }
-
-  report('done');
 }
 
 export async function deleteTinyAsrPack(modelFile: string): Promise<void> {
   const gzName = modelFile.endsWith('.gz') ? modelFile : `${modelFile}.gz`;
   await deleteAssetBytes(gzName);
   tinyAsrRuntime.evictModel(modelFile);
+  if (activeDownloadCount > 0) return;
   const after = await getTinyAsrCacheStatus();
-  if (after.installedModels.length === 0) {
+  if (after.installedModels.length === 0 && activeDownloadCount === 0) {
     if (hasCacheStorage()) {
       try {
         await caches.delete(CACHE_NAME);
@@ -524,7 +549,7 @@ const WORKLET_CODE = `class VoidCatResampler extends AudioWorkletProcessor {
   }
   process(inputs) {
     const c = inputs[0] && inputs[0][0];
-    if (!c) return true;
+    if (!c || c.length === 0) return true;
     const r = this.r;
     const n = c.length;
     const x = new Float32Array(n);
@@ -603,10 +628,20 @@ class TinyAsrRuntime implements SttProvider {
 
   evictModel(file: string): void {
     this.loadedModels.delete(file);
+    if (this.worker && this.workerReady) {
+      this.worker.postMessage({ type: 'evict', file });
+    }
   }
 
   dispose(): void {
     this.stop();
+    const disposedErr = new Error('TINYASR_DISPOSED');
+    if (this.waitReady) {
+      this.waitReady.reject(disposedErr);
+      this.waitReady = null;
+    }
+    this.waitModel.forEach((w) => w.reject(disposedErr));
+    this.waitModel.clear();
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
@@ -615,8 +650,6 @@ class TinyAsrRuntime implements SttProvider {
     this.loadedModels.clear();
     this.pendingInit = null;
     this.pendingModelLoads.clear();
-    this.waitReady = null;
-    this.waitModel.clear();
   }
 
   private emitTranscript(): void {
@@ -727,8 +760,12 @@ class TinyAsrRuntime implements SttProvider {
         worker.onmessage = (ev) => this.handleWorkerMessage(ev.data);
         worker.onerror = (ev) => {
           const err = new Error(ev.message || 'tinyasr worker crashed');
-          this.waitReady?.reject(err);
-          this.waitReady = null;
+          if (this.waitReady) {
+            this.waitReady.reject(err);
+            this.waitReady = null;
+          }
+          this.waitModel.forEach((w) => w.reject(err));
+          this.waitModel.clear();
         };
 
         await new Promise<void>((resolve, reject) => {
@@ -895,6 +932,10 @@ class TinyAsrRuntime implements SttProvider {
       opts?.onStateChange(false);
       opts?.onError(msg);
     });
+    if (!this.isListening || this.sessionGen !== myGen) {
+      unlistenErr();
+      return true;
+    }
     this.nativeMicChannel = onAudio;
     this.nativeUnlistenPcm = null;
     this.nativeUnlistenErr = unlistenErr;
@@ -922,13 +963,14 @@ class TinyAsrRuntime implements SttProvider {
     }
   }
 
-  private async openAudioPipeline(): Promise<void> {
+  private async openAudioPipeline(myGen: number): Promise<void> {
     this.lastNativeMicError = null;
     // On desktop Tauri (Linux AppImage/deb/rpm, Windows exe/msi, macOS dmg), prefer native cpal
     // 16 kHz PCM capture so broken AppImage GStreamer plugins and WebView quirks never break voice.
     if (getTauriGlobal()) {
       const startedNative = await this.openNativeTauriMic();
       if (startedNative) return;
+      if (!this.isListening || this.sessionGen !== myGen) return;
     }
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -1029,7 +1071,7 @@ class TinyAsrRuntime implements SttProvider {
       throw lastErr instanceof Error ? lastErr : new Error(rawMsg || 'AUDIO_OPEN_FAILED');
     }
 
-    if (!this.isListening) {
+    if (!this.isListening || this.sessionGen !== myGen) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
@@ -1047,7 +1089,19 @@ class TinyAsrRuntime implements SttProvider {
         new Promise<void>((resolve) => setTimeout(resolve, 1500)),
       ]);
     }
-    const src = ctx.createMediaStreamSource(stream);
+    if (!this.isListening || this.sessionGen !== myGen) {
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close().catch(() => undefined);
+      return;
+    }
+    let src: MediaStreamAudioSourceNode;
+    try {
+      src = ctx.createMediaStreamSource(stream);
+    } catch (srcErr) {
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close().catch(() => undefined);
+      throw srcErr;
+    }
     this.audioStream = stream;
     this.audioCtx = ctx;
 
@@ -1057,6 +1111,10 @@ class TinyAsrRuntime implements SttProvider {
           new Blob([WORKLET_CODE], { type: 'text/javascript' })
         );
         await ctx.audioWorklet.addModule(this.workletBlobUrl);
+        if (!this.isListening || this.sessionGen !== myGen) {
+          this.teardownAudio();
+          return;
+        }
         const node = new AudioWorkletNode(ctx, 'voidcat-resampler');
         node.port.onmessage = (ev) => {
           if (ev.data instanceof Float32Array) {
@@ -1185,11 +1243,14 @@ class TinyAsrRuntime implements SttProvider {
         if (!this.isListening || this.sessionGen !== myGen) return;
         const singleLang = (startLang || langs.split(',')[0] || '').trim();
         this.worker?.postMessage({ type: 'start', file: modelFile, lang: singleLang, gen: myGen });
-        await this.openAudioPipeline();
+        await this.openAudioPipeline(myGen);
       } catch (err) {
         if (!this.isListening || this.sessionGen !== myGen) return;
         this.isListening = false;
         this.teardownAudio();
+        if (this.worker && this.workerReady) {
+          this.worker.postMessage({ type: 'stop', gen: myGen });
+        }
         opts.onLevel?.(0);
         opts.onStateChange(false);
         this.activeOpts = null;

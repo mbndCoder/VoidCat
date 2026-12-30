@@ -321,22 +321,120 @@ async function ensureAndroidNotificationChannel(
   }
 }
 
-export async function hashPasscode(pin: string): Promise<string> {
+const PBKDF2_ITERATIONS = 120_000;
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (!hex || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function legacyHashPasscode(pin: string): Promise<string> {
   const normalized = `voidcat-v1:${pin.trim()}`;
   if (typeof crypto !== 'undefined' && crypto.subtle) {
     const encoded = new TextEncoder().encode(normalized);
     const digest = await crypto.subtle.digest('SHA-256', encoded);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
+    return bytesToHex(new Uint8Array(digest));
   }
-  // Fallback deterministic non-crypto hash for insecure HTTP contexts
   let hash = 2166136261;
   for (let i = 0; i < normalized.length; i++) {
     hash ^= normalized.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return `fnv1a_${(hash >>> 0).toString(16)}`;
+}
+
+async function derivePbkdf2Hex(
+  pin: string,
+  salt: Uint8Array,
+  iterations: number
+): Promise<string> {
+  const keyMat = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(pin.trim()),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' },
+    keyMat,
+    256
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+export async function hashPasscode(pin: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.getRandomValues === 'function') {
+    const salt = new Uint8Array(16);
+    crypto.getRandomValues(salt);
+    const derivedHex = await derivePbkdf2Hex(pin, salt, PBKDF2_ITERATIONS);
+    return `pbkdf2_v2:${PBKDF2_ITERATIONS}:${bytesToHex(salt)}:${derivedHex}`;
+  }
+  return legacyHashPasscode(pin);
+}
+
+export async function verifyPasscode(
+  pin: string,
+  storedHash: string | null | undefined
+): Promise<{ ok: boolean; needsUpgrade: boolean }> {
+  if (!storedHash) return { ok: false, needsUpgrade: false };
+  const canUpgrade =
+    typeof crypto !== 'undefined' &&
+    Boolean(crypto.subtle) &&
+    typeof crypto.getRandomValues === 'function';
+
+  if (storedHash.startsWith('pbkdf2_v2:')) {
+    if (!canUpgrade) return { ok: false, needsUpgrade: false };
+    const parts = storedHash.split(':');
+    if (parts.length !== 4) return { ok: false, needsUpgrade: false };
+    const iterations = Number.parseInt(parts[1], 10);
+    const salt = hexToBytes(parts[2]);
+    const expectedHex = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 10_000 || iterations > 1_000_000 || !salt || !expectedHex) {
+      return { ok: false, needsUpgrade: false };
+    }
+    const derivedHex = await derivePbkdf2Hex(pin, salt, iterations);
+    return {
+      ok: constantTimeEqual(derivedHex, expectedHex.toLowerCase()),
+      needsUpgrade: false,
+    };
+  }
+
+  if (storedHash.startsWith('fnv1a_')) {
+    const normalized = `voidcat-v1:${pin.trim()}`;
+    let hash = 2166136261;
+    for (let i = 0; i < normalized.length; i++) {
+      hash ^= normalized.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const candidate = `fnv1a_${(hash >>> 0).toString(16)}`;
+    return { ok: constantTimeEqual(candidate, storedHash), needsUpgrade: canUpgrade };
+  }
+
+  const legacySha = await legacyHashPasscode(pin);
+  return {
+    ok: constantTimeEqual(legacySha, storedHash.toLowerCase()),
+    needsUpgrade: canUpgrade,
+  };
 }
 
 export type VoidNotificationPermissionState =
@@ -386,7 +484,12 @@ export function registerNotificationServiceWorker(): Promise<ServiceWorkerRegist
           .then((r) => r ?? null)
           .catch(() => null);
       }
-    })();
+    })().then((reg) => {
+      if (!reg) {
+        swRegPromise = null;
+      }
+      return reg;
+    });
   }
   return swRegPromise;
 }
@@ -506,7 +609,7 @@ async function dispatchGentleNotification(
   title: string,
   body: string,
   tag: string,
-  opts?: { skipInAppChime?: boolean; silentOsOnly?: boolean }
+  opts?: { skipInAppChime?: boolean; silentOsOnly?: boolean; allowPermissionPrompt?: boolean }
 ): Promise<boolean> {
   // Always notify any mounted in-app toast listener unless caller explicitly wants background OS-only silent ping
   if (!opts?.silentOsOnly) {
@@ -528,7 +631,9 @@ async function dispatchGentleNotification(
       await ensureAndroidNotificationChannel(capNotif);
       const perm = await capNotif.checkPermissions?.();
       const finalPerm =
-        perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
+        perm?.display === 'granted' || !opts?.allowPermissionPrompt
+          ? perm
+          : await capNotif.requestPermissions?.();
       if (finalPerm?.display === 'granted') {
         await capNotif.schedule({
           notifications: [
@@ -563,7 +668,7 @@ async function dispatchGentleNotification(
     if (tauriInvoke) {
       try {
         let granted = await tauriInvoke<boolean>('plugin:notification|is_permission_granted');
-        if (!granted) {
+        if (!granted && opts?.allowPermissionPrompt) {
           const perm = await tauriInvoke<string>('plugin:notification|request_permission');
           granted = perm === 'granted';
         }
@@ -626,7 +731,9 @@ async function dispatchGentleNotification(
 }
 
 export async function sendTestSilentNotification(title: string, body: string): Promise<boolean> {
-  return dispatchGentleNotification(title, body, 'voidcat-test-notification');
+  return dispatchGentleNotification(title, body, 'voidcat-test-notification', {
+    allowPermissionPrompt: true,
+  });
 }
 
 export const sendTestNotification = sendTestSilentNotification;
@@ -676,11 +783,12 @@ function armStandbyTimerFromStorage(): void {
   const remaining = scheduled.triggerAtMs - Date.now();
   if (remaining <= 0) {
     clearStoredStandby();
-    if (claimNotificationDispatch(`standby:${scheduled.triggerAtMs}`)) {
+    if (!getCapacitorLocalNotifications() && claimNotificationDispatch(`standby:${scheduled.triggerAtMs}`)) {
       void dispatchGentleNotification('VoidCat', scheduled.message, 'voidcat-standby-ping');
     }
     return;
   }
+  if (getCapacitorLocalNotifications()) return;
 
   // Schedule next wake chunk (handles full 1..72h range reliably without 32-bit setTimeout overflow)
   const chunk = Math.min(remaining, MAX_TIMEOUT_CHUNK_MS);
@@ -765,7 +873,7 @@ function armTaskRemindersFromStorage(): void {
   }
 
   for (const item of dueList) {
-    if (claimNotificationDispatch(`task:${item.taskId}:${item.triggerAtMs}`)) {
+    if (!getCapacitorLocalNotifications() && claimNotificationDispatch(`task:${item.taskId}:${item.triggerAtMs}`)) {
       void dispatchGentleNotification(
         item.title || 'VoidCat',
         item.body,
@@ -773,6 +881,7 @@ function armTaskRemindersFromStorage(): void {
       );
     }
   }
+  if (getCapacitorLocalNotifications()) return;
 
   for (const item of remainingList) {
     const delay = Math.max(1000, item.triggerAtMs - now);
@@ -823,12 +932,16 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     if (typeof window === 'undefined') return;
     const tauri = (
       window as unknown as {
-        __TAURI__?: { invoke?: (cmd: string, args?: unknown) => Promise<void> };
+        __TAURI__?: {
+          core?: { invoke?: (cmd: string, args?: unknown) => Promise<void> };
+          invoke?: (cmd: string, args?: unknown) => Promise<void>;
+        };
       }
     ).__TAURI__;
-    if (tauri?.invoke) {
+    const invokeFn = tauri?.core?.invoke ?? tauri?.invoke;
+    if (invokeFn) {
       try {
-        await tauri.invoke('sync_voidcat_widget', { state, ...payload });
+        await invokeFn('sync_voidcat_widget', { state, ...payload });
       } catch {
         // Ignore if native plugin is absent
       }
@@ -856,19 +969,16 @@ class DefaultWebPlatformBridge implements PlatformBridge {
       // ignore storage quota errors
     }
 
-    armStandbyTimerFromStorage();
-
-    // Also register with native Capacitor LocalNotifications if running as native mobile wrapper
-    // Always cancel previous ID first so reschedules never stack or fire at stale earlier times.
+    // Prefer native Capacitor LocalNotifications when running natively so OS alarms
+    // and JS fallback timers never double-fire on Android.
+    let nativeScheduled = false;
     const capNotif = getCapacitorLocalNotifications();
     if (capNotif) {
       try {
         await ensureAndroidNotificationChannel(capNotif);
         await capNotif.cancel?.({ notifications: [{ id: 7701 }] }).catch(() => undefined);
         const perm = await capNotif.checkPermissions?.();
-        const finalPerm =
-          perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
-        if (finalPerm?.display === 'granted') {
+        if (perm?.display === 'granted') {
           await capNotif.schedule({
             notifications: [
               {
@@ -883,10 +993,15 @@ class DefaultWebPlatformBridge implements PlatformBridge {
               },
             ],
           });
+          nativeScheduled = true;
         }
       } catch {
         // ignore native plugin fallback
       }
+    }
+
+    if (!nativeScheduled) {
+      armStandbyTimerFromStorage();
     }
   }
 
@@ -952,23 +1067,15 @@ class DefaultWebPlatformBridge implements PlatformBridge {
 
     const notifId = tag === 'voidcat-break-end' ? 7703 : 7704;
 
-    // Web/PWA fallback timer so foreground & background tabs deliver cleanly
-    const handle = setTimeout(() => {
-      timedNotificationHandles.delete(tag);
-      void dispatchGentleNotification(title, body, tag);
-    }, Math.min(delayMs, MAX_TIMEOUT_CHUNK_MS));
-    timedNotificationHandles.set(tag, handle);
-
-    // Native Capacitor LocalNotifications for true OS background wake when screen is locked
+    // Prefer native Capacitor LocalNotifications for true OS background wake without JS duplicate
+    let nativeScheduled = false;
     const capNotif = getCapacitorLocalNotifications();
     if (capNotif) {
       try {
         await ensureAndroidNotificationChannel(capNotif);
         await capNotif.cancel?.({ notifications: [{ id: notifId }] }).catch(() => undefined);
         const perm = await capNotif.checkPermissions?.();
-        const finalPerm =
-          perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
-        if (finalPerm?.display === 'granted') {
+        if (perm?.display === 'granted') {
           await capNotif.schedule({
             notifications: [
               {
@@ -983,11 +1090,27 @@ class DefaultWebPlatformBridge implements PlatformBridge {
               },
             ],
           });
+          nativeScheduled = true;
         }
       } catch {
         // ignore native plugin fallback
       }
     }
+
+    if (nativeScheduled) return;
+
+    // Web/PWA fallback timer: re-arm in safe 6h chunks until triggerAtMs arrives
+    const armChunk = () => {
+      const remaining = triggerAtMs - Date.now();
+      if (remaining <= 0) {
+        timedNotificationHandles.delete(tag);
+        void dispatchGentleNotification(title, body, tag);
+        return;
+      }
+      const handle = setTimeout(armChunk, Math.min(remaining, MAX_TIMEOUT_CHUNK_MS));
+      timedNotificationHandles.set(tag, handle);
+    };
+    armChunk();
   }
 
   cancelTimedNotification(tag: 'voidcat-break-end' | 'voidcat-pomodoro-end'): void {
@@ -1036,8 +1159,8 @@ class DefaultWebPlatformBridge implements PlatformBridge {
       { taskId, triggerAtMs: safeTrigger, title: title || 'VoidCat', body: cleanBody },
     ];
     writeStoredTaskReminders(nextList);
-    armTaskRemindersFromStorage();
 
+    let nativeScheduled = false;
     const capNotif = getCapacitorLocalNotifications();
     if (capNotif) {
       try {
@@ -1045,9 +1168,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
         const taskNotifId = stableTaskNotifId(taskId);
         await capNotif.cancel?.({ notifications: [{ id: taskNotifId }] }).catch(() => undefined);
         const perm = await capNotif.checkPermissions?.();
-        const finalPerm =
-          perm?.display === 'granted' ? perm : await capNotif.requestPermissions?.();
-        if (finalPerm?.display === 'granted') {
+        if (perm?.display === 'granted') {
           await capNotif.schedule({
             notifications: [
               {
@@ -1062,10 +1183,15 @@ class DefaultWebPlatformBridge implements PlatformBridge {
               },
             ],
           });
+          nativeScheduled = true;
         }
       } catch {
         // ignore native plugin fallback
       }
+    }
+
+    if (!nativeScheduled) {
+      armTaskRemindersFromStorage();
     }
   }
 

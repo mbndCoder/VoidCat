@@ -90,6 +90,7 @@ export const ZenTunnelView: React.FC = () => {
   const settingsOpen = useVoidCatStore((s) => s.settingsOpen);
   const privacyModalOpen = useVoidCatStore((s) => s.privacyModalOpen);
   const skyOverlayOpen = useVoidCatStore((s) => s.skyOverlayOpen);
+  const tourActive = useVoidCatStore((s) => s.tourActive);
 
   const lang = settings.uiLanguage;
   const stealth = settings.stealthModeEnabled;
@@ -137,6 +138,9 @@ export const ZenTunnelView: React.FC = () => {
   const dragIntentRef = useRef<'done' | 'void' | 'redline' | 'shred' | null>(null);
   const animBusyRef = useRef(false);
   const animBusySinceRef = useRef(0);
+  const animTokenRef = useRef(0);
+  const activeTaskIdRef = useRef<string | null>(activeTask?.id ?? null);
+  activeTaskIdRef.current = activeTask?.id ?? null;
   const lastTouchGestureAtRef = useRef(0);
   const isCurrentCriticalRef = useRef(false);
   const activeTaskRef = useRef(activeTask);
@@ -191,9 +195,16 @@ export const ZenTunnelView: React.FC = () => {
     setAwaitingAiTransition(false);
     setOverrunSnoozeExtraMin(0);
     overrunNotifiedTaskRef.current = null;
+    animTokenRef.current += 1;
     animBusyRef.current = false;
     resetPointerDrag();
   }, [activeTask?.id, resetPointerDrag]);
+
+  useEffect(() => {
+    return () => {
+      animTokenRef.current += 1;
+    };
+  }, []);
 
   // Safety net: clear stuck touch drag whenever Android steals focus, blurs window, or backgrounds app
   useEffect(() => {
@@ -220,25 +231,32 @@ export const ZenTunnelView: React.FC = () => {
 
   const triggerAnimatedDone = useCallback(async () => {
     if (!activeTask || isGestureLocked()) return;
+    const targetId = activeTask.id;
+    const token = ++animTokenRef.current;
     resetPointerDrag();
     animBusyRef.current = true;
     animBusySinceRef.current = Date.now();
     try {
       setExitAnim('done');
       await new Promise((r) => setTimeout(r, 420));
+      if (token !== animTokenRef.current || activeTaskIdRef.current !== targetId) return;
       setExitAnim(null);
       setAwaitingAiTransition(true);
       await swipeRightDone();
     } finally {
-      setAwaitingAiTransition(false);
-      setExitAnim(null);
-      resetPointerDrag();
-      animBusyRef.current = false;
+      if (token === animTokenRef.current) {
+        setAwaitingAiTransition(false);
+        setExitAnim(null);
+        resetPointerDrag();
+        animBusyRef.current = false;
+      }
     }
   }, [activeTask, isGestureLocked, swipeRightDone, resetPointerDrag]);
 
   const triggerAnimatedVoid = useCallback(async () => {
     if (!activeTask || isGestureLocked()) return;
+    const targetId = activeTask.id;
+    const token = ++animTokenRef.current;
     resetPointerDrag();
     if (isCriticalDescendant(activeTask, tasks)) {
       animBusyRef.current = true;
@@ -248,11 +266,13 @@ export const ZenTunnelView: React.FC = () => {
         if (res === 'redline_blocked') {
           setRedlineSpitback(true);
           await new Promise((r) => setTimeout(r, 820));
-          setRedlineSpitback(false);
+          if (token === animTokenRef.current) setRedlineSpitback(false);
         }
       } finally {
-        resetPointerDrag();
-        animBusyRef.current = false;
+        if (token === animTokenRef.current) {
+          resetPointerDrag();
+          animBusyRef.current = false;
+        }
       }
       return;
     }
@@ -261,31 +281,39 @@ export const ZenTunnelView: React.FC = () => {
     try {
       setExitAnim('void');
       await new Promise((r) => setTimeout(r, 450));
+      if (token !== animTokenRef.current || activeTaskIdRef.current !== targetId) return;
       await swipeLeftVoid();
     } finally {
-      setExitAnim(null);
-      resetPointerDrag();
-      animBusyRef.current = false;
+      if (token === animTokenRef.current) {
+        setExitAnim(null);
+        resetPointerDrag();
+        animBusyRef.current = false;
+      }
     }
   }, [activeTask, tasks, isGestureLocked, swipeLeftVoid, resetPointerDrag]);
 
   const triggerAnimatedShred = useCallback(async () => {
     if (!activeTask || isGestureLocked()) return;
+    const targetId = activeTask.id;
+    const token = ++animTokenRef.current;
     resetPointerDrag();
     animBusyRef.current = true;
     animBusySinceRef.current = Date.now();
     try {
       setExitAnim('shred');
       await new Promise((r) => setTimeout(r, 520));
+      if (token !== animTokenRef.current || activeTaskIdRef.current !== targetId) return;
       if (!isOfflineDumbMode) {
         setAwaitingAiTransition(true);
       }
       await swipeDownShred();
     } finally {
-      setAwaitingAiTransition(false);
-      setExitAnim(null);
-      resetPointerDrag();
-      animBusyRef.current = false;
+      if (token === animTokenRef.current) {
+        setAwaitingAiTransition(false);
+        setExitAnim(null);
+        resetPointerDrag();
+        animBusyRef.current = false;
+      }
     }
   }, [activeTask, isOfflineDumbMode, isGestureLocked, swipeDownShred, resetPointerDrag]);
 
@@ -416,6 +444,9 @@ export const ZenTunnelView: React.FC = () => {
     pendingTimerCheck,
     settings.breakEndNudgeEnabled,
     settings.soundEffectsEnabled,
+    settings.pomodoroConfig?.workMinutes,
+    pomodoroExtraMinutes,
+    activeTask?.title,
     lang,
     stopAndLogWorkTimer,
   ]);
@@ -428,6 +459,7 @@ export const ZenTunnelView: React.FC = () => {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
@@ -439,7 +471,8 @@ export const ZenTunnelView: React.FC = () => {
         catPopupOpen ||
         settingsOpen ||
         privacyModalOpen ||
-        skyOverlayOpen
+        skyOverlayOpen ||
+        tourActive
       ) {
         return;
       }
@@ -467,6 +500,7 @@ export const ZenTunnelView: React.FC = () => {
     privacyModalOpen,
     settingsOpen,
     skyOverlayOpen,
+    tourActive,
     triggerAnimatedDone,
     triggerAnimatedShred,
     triggerAnimatedVoid,
@@ -594,12 +628,8 @@ export const ZenTunnelView: React.FC = () => {
     const onWinPointerCancel = (e: PointerEvent) => {
       const start = pointerStart.current;
       if (!start || start.pointerId !== e.pointerId) return;
-      const last = lastCoordsRef.current;
-      if (Math.hypot(last.x - start.x, last.y - start.y) >= 34) {
-        void commitSwipeGesture(last.x, last.y);
-      } else {
-        resetPointerDrag();
-      }
+      // Always cancel interrupted OS gestures (back swipe, notification shade, incoming call)
+      resetPointerDrag();
     };
     const onWinTouchMove = (e: TouchEvent) => {
       const start = pointerStart.current;
@@ -615,6 +645,7 @@ export const ZenTunnelView: React.FC = () => {
     const onWinTouchEnd = (e: TouchEvent) => {
       const start = pointerStart.current;
       if (!start || start.pointerId !== 'touch') return;
+      if (e.touches.length > 0) return;
       lastTouchGestureAtRef.current = Date.now();
       const t = e.changedTouches[0];
       void commitSwipeGesture(t ? t.clientX : lastCoordsRef.current.x, t ? t.clientY : lastCoordsRef.current.y);
@@ -623,12 +654,7 @@ export const ZenTunnelView: React.FC = () => {
       const start = pointerStart.current;
       if (!start || start.pointerId !== 'touch') return;
       lastTouchGestureAtRef.current = Date.now();
-      const last = lastCoordsRef.current;
-      if (Math.hypot(last.x - start.x, last.y - start.y) >= 34) {
-        void commitSwipeGesture(last.x, last.y);
-      } else {
-        resetPointerDrag();
-      }
+      resetPointerDrag();
     };
 
     window.addEventListener('pointermove', onWinPointerMove);
@@ -1633,8 +1659,7 @@ export const ZenTunnelView: React.FC = () => {
                     data-testid="pomodoro-modal-extend-btn"
                     onClick={() => {
                       extendPomodoroMinutes(5);
-                      dismissTimerCheck();
-                      void resumeWorkTimer();
+                      void resumeCancelledTimerCheck();
                     }}
                     className="vc-btn min-h-[42px] px-3 rounded-xl text-xs text-[var(--vc-amber)] flex items-center gap-1"
                   >
@@ -1666,6 +1691,7 @@ export const ZenTunnelView: React.FC = () => {
                       overrideMinutes: pendingTimerCheck.isZombie ? safeZombie : undefined,
                     });
                     setReportText('');
+                    setReportClass('pure_work');
                   }}
                   className="vc-btn vc-btn-primary min-h-[42px] px-5 rounded-xl text-xs font-medium"
                 >
@@ -1952,6 +1978,7 @@ export const RestActiveAndOvertimeView: React.FC = () => {
     inGracePeriod,
     isOvertime,
     rt?.id,
+    rt?.restAgreedMinutes,
     settings.soundEffectsEnabled,
     settings.breakEndNudgeEnabled,
     lang,

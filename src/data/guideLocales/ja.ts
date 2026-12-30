@@ -37,6 +37,7 @@ const JA_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Base URL', body: '独自エンドポイントやプロキシを使う場合に入力します。' },
   g_set_model: { title: 'モデルID', body: '任意のモデルIDを入力するか、上の候補から選びます。' },
   g_set_ping: { title: '接続テスト', body: '閉じる前にキー・モデル・応答速度を確認できます。' },
+  g_set_offline: { title: 'オンライン／オフライン切替', body: 'タスクを失うことなく、いつでもAIモードと手動オフラインモードを切り替えられます。' },
   g_set_pomo: { title: 'スマート／ポモドーロ', body: '初期は静かなカウントアップ。ここでカスタムポモドーロへ切替できます。' },
   g_set_stealth: { title: 'ステルス集中モード', body: '補助ボタンを隠し、モバイルではステータス・ナビバーも隠す真の全画面になります。' },
   g_set_notif: { title: '待機リマインダー', body: '時間と分を指定できます。テスト通知は即時届き、展開時にカラーアイコンを表示します。消音は端末設定で可能です。' },

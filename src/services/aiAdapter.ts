@@ -101,12 +101,15 @@ export function parseRetryAfterMs(
     }
   }
   const msg = rawMessage || '';
-  const match = msg.match(/(?:retry|try again)\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?)/i);
+  const match = msg.match(/(?:retry|try again)\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|seconds?|m|min|minutes?|h|hr|hours?)/i);
   if (match) {
     const val = Number.parseFloat(match[1]);
     const unit = match[2].toLowerCase();
     if (Number.isFinite(val) && val >= 0) {
-      return Math.round(unit.startsWith('ms') ? val : val * 1000);
+      if (unit.startsWith('ms')) return Math.round(val);
+      if (unit.startsWith('h')) return Math.round(val * 3_600_000);
+      if (unit.startsWith('m')) return Math.round(val * 60_000);
+      return Math.round(val * 1000);
     }
   }
   return null;
@@ -217,7 +220,7 @@ export function buildOpenAIEndpoint(rawBaseUrl: string): string {
 }
 
 export function buildAnthropicEndpoint(rawBaseUrl: string): string {
-  const clean = (rawBaseUrl || 'https://api.anthropic.com').trim().replace(/\/+$/, '');
+  const clean = (normalizeCustomBaseUrl(rawBaseUrl) || 'https://api.anthropic.com').replace(/\/+$/, '');
   if (clean.endsWith('/messages')) return clean;
   if (/\/v\d+$/.test(clean)) {
     return `${clean}/messages`;
@@ -311,7 +314,7 @@ export function isNativeOrEmbeddedClient(): boolean {
     __TAURI__?: unknown;
     __TAURI_INTERNALS__?: unknown;
   };
-  if (w.Capacitor?.isNativePlatform?.() || w.Capacitor) return true;
+  if (w.Capacitor?.isNativePlatform?.()) return true;
   if (w.__TAURI__ || w.__TAURI_INTERNALS__) return true;
   const proto = window.location?.protocol ?? '';
   return proto === 'capacitor:' || proto === 'file:' || proto === 'tauri:' || proto === 'app:';
@@ -508,7 +511,7 @@ async function fetchExternalWithCorsProxyFallback(
       !isPrivateOrLanHost(endpoint) &&
       err instanceof TypeError
     ) {
-      return fetchWithTimeout(
+      const proxyRes = await fetchWithTimeout(
         '/api/ai/proxy',
         {
           method: 'POST',
@@ -518,6 +521,11 @@ async function fetchExternalWithCorsProxyFallback(
         options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
         options?.signal
       );
+      const proxyCt = (proxyRes.headers.get('content-type') || '').toLowerCase();
+      if (proxyCt.includes('text/html') || proxyRes.status === 404 || proxyRes.status === 405) {
+        throw new TypeError('CORS proxy endpoint unavailable on this host.');
+      }
+      return proxyRes;
     }
     throw err;
   }
@@ -723,10 +731,14 @@ async function rawProviderCall(
       );
     }
 
-    if (
-      /googleapis\.com|\/v1beta\/?$/i.test(baseUrl) &&
-      !isExplicitOpenAICompatPath(baseUrl)
-    ) {
+    let isOfficialGoogleHost = false;
+    try {
+      isOfficialGoogleHost =
+        new URL(baseUrl).hostname.toLowerCase() === 'generativelanguage.googleapis.com';
+    } catch {
+      isOfficialGoogleHost = false;
+    }
+    if (isOfficialGoogleHost && !isExplicitOpenAICompatPath(baseUrl)) {
       return dispatchGeminiThroughServer(
         {
           baseUrl,
@@ -739,7 +751,7 @@ async function rawProviderCall(
       );
     }
 
-    if (/\/chat\/completions$|\/v\d+\/?$|\/api\/v1\/?$/i.test(baseUrl)) {
+    if (/\/chat\/completions\/?$|\/v\d+\/?$|\/api\/v1\/?$/i.test(baseUrl)) {
       return invokeOpenAICompatible(
         {
           baseUrl,
@@ -819,7 +831,7 @@ async function rawProviderCall(
     }
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      'x-api-key': apiKey,
+      ...(apiKey ? { 'x-api-key': apiKey } : {}),
       'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true',
     };
@@ -844,10 +856,12 @@ async function rawProviderCall(
       : await fetchExternalWithCorsProxyFallback(endpoint, headers, payload, options);
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw Object.assign(
-        new Error(body?.error?.message || body?.error || `HTTP ${res.status}`),
-        { status: res.status }
-      );
+      const errText = String(body?.error?.message || body?.error || `HTTP ${res.status}`);
+      const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), errText);
+      throw Object.assign(new Error(errText), {
+        status: res.status,
+        ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+      });
     }
     const text = Array.isArray(body?.content)
       ? body.content.map((c: { text?: string }) => c.text ?? '').join('\n')

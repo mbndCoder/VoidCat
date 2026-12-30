@@ -124,10 +124,10 @@ export const NumericStepper: React.FC<NumericStepperProps> = ({
             adjust(step);
           }}
           className={`${
-            compact ? 'h-[18px] w-7' : 'h-[20px] w-7'
+            compact ? 'h-[22px] w-8' : 'h-[24px] w-9'
           } flex items-center justify-center text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-elevated)] disabled:opacity-30 transition-colors border-b border-[var(--vc-border)]/70`}
         >
-          <ChevronUp className="w-3 h-3" strokeWidth={2.2} />
+          <ChevronUp className="w-3.5 h-3.5" strokeWidth={2.2} />
         </button>
         <button
           type="button"
@@ -140,10 +140,10 @@ export const NumericStepper: React.FC<NumericStepperProps> = ({
             adjust(-step);
           }}
           className={`${
-            compact ? 'h-[18px] w-7' : 'h-[20px] w-7'
+            compact ? 'h-[22px] w-8' : 'h-[24px] w-9'
           } flex items-center justify-center text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-surface-elevated)] disabled:opacity-30 transition-colors`}
         >
-          <ChevronDown className="w-3 h-3" strokeWidth={2.2} />
+          <ChevronDown className="w-3.5 h-3.5" strokeWidth={2.2} />
         </button>
       </div>
     </div>

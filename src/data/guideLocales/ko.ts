@@ -37,6 +37,7 @@ const KO_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Base URL', body: '커스텀 서버나 프록시를 쓸 때 주소를 입력하세요.' },
   g_set_model: { title: '모델 ID', body: '원하는 모델 ID를 직접 입력하거나 위 추천을 선택하세요.' },
   g_set_ping: { title: '연결 테스트', body: '닫기 전에 키, 모델, 지연 시간을 바로 확인하세요.' },
+  g_set_offline: { title: '온라인 / 오프라인 전환', body: '할 일을 잃지 않고 언제든 AI 모드와 수동 오프라인 모드를 전환하세요.' },
   g_set_pomo: { title: '스마트 / 포모도로', body: '기본은 조용한 증가 타이머이며, 여기서 포모도로로 바꿀 수 있습니다.' },
   g_set_stealth: { title: '스텔스 집중 모드', body: '보조 버튼을 숨기고 모바일에서는 상태바·내비게이션 바까지 가리는 진짜 전체 화면이 됩니다.' },
   g_set_notif: { title: '대기 알림', body: '시간과 분을 직접 정하세요. 테스트 알림은 즉시 도착하며 펼침창에 컬러 아이콘이 표시됩니다. 소리는 기기 설정에서 끌 수 있습니다.' },

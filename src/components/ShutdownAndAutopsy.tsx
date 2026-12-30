@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Mic, PauseCircle, Power } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
-import { isSameLocalCalendarDayOrWithin24h, computeParkableCriticalTasks } from '../core/logic';
+import { getActiveDailyTelemetry, isSameLocalCalendarDayOrWithin24h, computeParkableCriticalTasks } from '../core/logic';
 import { voiceStt } from '../services/stt';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { VoiceWaveIcon } from './VoiceWaveIcon';
@@ -220,6 +220,9 @@ export const ShutdownValidationView: React.FC = () => {
 export const SocraticAutopsyView: React.FC = () => {
   const settings = useVoidCatStore((s) => s.settings);
   const autopsyState = useVoidCatStore((s) => s.autopsyState);
+  const currentSession = useVoidCatStore((s) => s.currentSession);
+  const tasks = useVoidCatStore((s) => s.tasks);
+  const timerSessions = useVoidCatStore((s) => s.timerSessions);
   const constellationPoints = useVoidCatStore((s) => s.constellationPoints);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
   const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
@@ -235,6 +238,12 @@ export const SocraticAutopsyView: React.FC = () => {
   const [listening, setListening] = useState(false);
   const [voiceLevel, setVoiceLevel] = useState(0);
   const [sttError, setSttError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (settings.localSttDownloaded) {
+      setSttError(null);
+    }
+  }, [settings.localSttDownloaded]);
 
   useEffect(() => {
     return () => {
@@ -283,8 +292,18 @@ export const SocraticAutopsyView: React.FC = () => {
   const hasRecentStarWithin24h = Boolean(
     latestStar && isSameLocalCalendarDayOrWithin24h(latestStar.timestamp)
   );
+  const sessionTasks = tasks.filter((t) => !currentSession || t.sessionId === currentSession.id);
+  const telemetry = getActiveDailyTelemetry(currentSession, sessionTasks, timerSessions);
+  const verifiedRootDoneCount = sessionTasks.filter(
+    (t) => t.parentTaskId === null && t.status === 'done' && !t.isSuspectFakeSwipe
+  ).length;
+  const suspectRootDoneCount = sessionTasks.filter(
+    (t) => t.parentTaskId === null && t.status === 'done' && t.isSuspectFakeSwipe
+  ).length;
+  const hasRealWorkForStar = verifiedRootDoneCount > 0 || telemetry.deepWorkMinutes > 0;
 
   const handleSendReply = async () => {
+    if (isAiBusy) return;
     const trimmed = reply.trim();
     if (!trimmed) return;
     voiceStt.cancel?.();
@@ -344,6 +363,7 @@ export const SocraticAutopsyView: React.FC = () => {
                   aria-label={translate(lang, 'autopsy.replyPlaceholder')}
                   onChange={(e) => setReply(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       void handleSendReply();
@@ -385,9 +405,34 @@ export const SocraticAutopsyView: React.FC = () => {
           )}
         </div>
 
-        {/* Always-accessible close & plot star actions (24h / same-local-day star protection) */}
+        {/* Always-accessible close & plot star actions (honest star eligibility + 24h protection) */}
         <div className="w-full mt-5 space-y-2.5">
-          {hasRecentStarWithin24h ? (
+          {!hasRealWorkForStar ? (
+            <div className="w-full space-y-2">
+              <p
+                data-testid="autopsy-no-star-notice"
+                className="text-xs text-[var(--vc-text-faint)] text-center leading-5"
+              >
+                {translate(
+                  lang,
+                  suspectRootDoneCount > 0
+                    ? 'returnGate.starUnverifiedOnly'
+                    : 'returnGate.starNoneYet'
+                )}
+              </p>
+              <button
+                type="button"
+                data-testid="autopsy-finish-wipe-btn"
+                disabled={isAiBusy}
+                onClick={() => void completeNightlyWipeAndPlotStar('new')}
+                className={`vc-btn w-full min-h-[48px] rounded-xl text-sm font-medium disabled:opacity-50 ${
+                  autopsyState?.stage === 'question' ? '' : 'vc-btn-primary'
+                }`}
+              >
+                {translate(lang, 'shutdown.emptyConfirmBtn')}
+              </button>
+            </div>
+          ) : hasRecentStarWithin24h ? (
             <div className="w-full space-y-2">
               <p className="text-xs text-[var(--vc-text-faint)] text-center leading-5">
                 {translate(lang, 'autopsy.recentStarNotice')}

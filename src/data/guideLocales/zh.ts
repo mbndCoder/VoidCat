@@ -37,6 +37,7 @@ const ZH_COPY: Record<string, GuideCopyItem> = {
   g_set_baseurl: { title: 'Base URL', body: '使用自定义接口或代理时填写地址。' },
   g_set_model: { title: '模型 ID', body: '可手动输入任意模型 ID，或选择上方建议。' },
   g_set_ping: { title: '测试连接', body: '关闭前实时验证密钥、地址、模型和延迟。' },
+  g_set_offline: { title: '在线 / 离线切换', body: '随时在 AI 模式与手动离线模式间切换，已有任务不会丢失。' },
   g_set_pomo: { title: '智能 / 番茄钟', body: '默认温和正计时；这里可切换为自定义番茄钟。' },
   g_set_stealth: { title: '沉浸专注模式', body: '隐藏辅助按钮，并在手机端真正全屏（隐藏状态栏与导航栏），只留卡片与滑动。' },
   g_set_notif: { title: '待机提醒', body: '可分别设置小时和分钟。测试通知即时弹出并在展开栏显示彩色图标；可在系统设置静音。' },

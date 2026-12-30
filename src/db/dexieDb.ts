@@ -21,6 +21,7 @@ import {
   buildSafeBackupPayload,
   computeLongTermRetentionPrunePlan,
   createId,
+  pruneOldDailyAutopsyLogs,
   validateBackupPayload,
 } from '../core/logic';
 
@@ -366,18 +367,20 @@ export async function requestPersistentStorageSafe(): Promise<boolean> {
  * CoreGoals, ActiveProjects, ArchiveBacklog, and parked_for_tomorrow CRITICAL tasks.
  */
 export async function clearDailyTasksPreservingVault(sessionId?: string): Promise<void> {
-  const all = await db.tasks.toArray();
-  const idsToDelete = all
-    .filter((t) => {
-      if (t.status === 'parked_for_tomorrow') return false;
-      if (sessionId && t.sessionId !== sessionId) return false;
-      return true;
-    })
-    .map((t) => t.id);
+  await db.transaction('rw', db.tasks, async () => {
+    const all = await db.tasks.toArray();
+    const idsToDelete = all
+      .filter((t) => {
+        if (t.status === 'parked_for_tomorrow') return false;
+        if (sessionId && t.sessionId !== sessionId) return false;
+        return true;
+      })
+      .map((t) => t.id);
 
-  if (idsToDelete.length > 0) {
-    await db.tasks.bulkDelete(idsToDelete);
-  }
+    if (idsToDelete.length > 0) {
+      await db.tasks.bulkDelete(idsToDelete);
+    }
+  });
 }
 
 export async function exportFullBackup(includeSecrets: boolean): Promise<VoidCatBackupPayload> {
@@ -446,12 +449,28 @@ export async function importFullBackup(raw: unknown): Promise<{ ok: boolean; err
     ...currentSettings,
     ...raw.settings,
     id: 'singleton',
-    // Keep local secrets intact if imported backup intentionally stripped them
+    // Keep local endpoint & secrets intact when importing a secret-free backup so a shared JSON cannot redirect local apiKey
+    aiAdapter:
+      raw.includesSecrets && raw.settings.aiAdapter !== undefined
+        ? raw.settings.aiAdapter
+        : currentSettings.aiAdapter,
+    baseUrl:
+      raw.includesSecrets && raw.settings.baseUrl !== undefined
+        ? raw.settings.baseUrl
+        : currentSettings.baseUrl,
+    customModelId:
+      raw.includesSecrets && raw.settings.customModelId !== undefined
+        ? raw.settings.customModelId
+        : currentSettings.customModelId,
     apiKey:
       raw.includesSecrets && raw.settings.apiKey !== undefined
         ? raw.settings.apiKey
         : currentSettings.apiKey,
     passcodeHash: mergedPasscodeHash,
+    nativeBiometricEnabled:
+      raw.includesSecrets && raw.settings.nativeBiometricEnabled !== undefined
+        ? raw.settings.nativeBiometricEnabled
+        : currentSettings.nativeBiometricEnabled,
     // Never leave privacy lock enabled without a real passcode hash (prevents permanent lockout)
     privacyLockEnabled:
       Boolean(mergedPasscodeHash) &&
@@ -488,6 +507,7 @@ export async function importFullBackup(raw: unknown): Promise<{ ok: boolean; err
         db.dailyAutopsyLogs.clear(),
         db.ghostSyncEvents.clear(),
         db.constellationPoints.clear(),
+        db.compactedMemory.clear(),
       ]);
 
       await db.settings.put(mergedSettings);
@@ -527,14 +547,21 @@ export async function pruneLongTermDatabaseRecords(
   activeSessionId: string | null,
   nowMs: number = Date.now()
 ): Promise<{ prunedTimerIds: string[] }> {
-  const [dailySessions, timerSessions, strikeCounters, negotiateTrackers, ghostSyncEvents] =
-    await Promise.all([
-      db.dailySessions.toArray(),
-      db.timerSessions.toArray(),
-      db.strikeCounters.toArray(),
-      db.negotiateTrackers.toArray(),
-      db.ghostSyncEvents.toArray(),
-    ]);
+  const [
+    dailySessions,
+    timerSessions,
+    strikeCounters,
+    negotiateTrackers,
+    ghostSyncEvents,
+    dailyAutopsyLogs,
+  ] = await Promise.all([
+    db.dailySessions.toArray(),
+    db.timerSessions.toArray(),
+    db.strikeCounters.toArray(),
+    db.negotiateTrackers.toArray(),
+    db.ghostSyncEvents.toArray(),
+    db.dailyAutopsyLogs.toArray(),
+  ]);
 
   const plan = computeLongTermRetentionPrunePlan({
     dailySessions,
@@ -545,30 +572,56 @@ export async function pruneLongTermDatabaseRecords(
     activeSessionId,
     nowMs,
   });
+  const autopsyPrune = pruneOldDailyAutopsyLogs(dailyAutopsyLogs, nowMs);
 
-  const ops: Promise<unknown>[] = [];
-  if (plan.dailySessionIdsToDelete.length > 0) {
-    ops.push(db.dailySessions.bulkDelete(plan.dailySessionIdsToDelete));
-  }
-  if (plan.timerSessionIdsToDelete.length > 0) {
-    ops.push(db.timerSessions.bulkDelete(plan.timerSessionIdsToDelete));
-  }
-  if (plan.strikeKeysToDelete.length > 0) {
-    ops.push(db.strikeCounters.bulkDelete(plan.strikeKeysToDelete));
-  }
-  if (plan.negotiateKeysToDelete.length > 0) {
-    ops.push(db.negotiateTrackers.bulkDelete(plan.negotiateKeysToDelete));
-  }
-  if (plan.ghostEventIdsToDelete.length > 0) {
-    ops.push(db.ghostSyncEvents.bulkDelete(plan.ghostEventIdsToDelete));
-  }
-  if (ops.length > 0) {
-    await Promise.all(ops);
-  }
+  await db.transaction(
+    'rw',
+    [
+      db.dailySessions,
+      db.timerSessions,
+      db.strikeCounters,
+      db.negotiateTrackers,
+      db.ghostSyncEvents,
+      db.dailyAutopsyLogs,
+    ],
+    async () => {
+      const ops: Promise<unknown>[] = [];
+      if (plan.dailySessionIdsToDelete.length > 0) {
+        ops.push(db.dailySessions.bulkDelete(plan.dailySessionIdsToDelete));
+      }
+      if (plan.timerSessionIdsToDelete.length > 0) {
+        ops.push(db.timerSessions.bulkDelete(plan.timerSessionIdsToDelete));
+      }
+      if (plan.strikeKeysToDelete.length > 0) {
+        ops.push(db.strikeCounters.bulkDelete(plan.strikeKeysToDelete));
+      }
+      if (plan.negotiateKeysToDelete.length > 0) {
+        ops.push(db.negotiateTrackers.bulkDelete(plan.negotiateKeysToDelete));
+      }
+      if (plan.ghostEventIdsToDelete.length > 0) {
+        ops.push(db.ghostSyncEvents.bulkDelete(plan.ghostEventIdsToDelete));
+      }
+      if (autopsyPrune.toDeleteIds.length > 0) {
+        ops.push(db.dailyAutopsyLogs.bulkDelete(autopsyPrune.toDeleteIds));
+      }
+      if (ops.length > 0) {
+        await Promise.all(ops);
+      }
+    }
+  );
   return { prunedTimerIds: plan.timerSessionIdsToDelete };
 }
 
 export async function factoryResetAllData(): Promise<void> {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem('voidcat_standby_ping_schedule_v1');
+      window.localStorage.removeItem('voidcat_task_reminders_v1');
+      window.localStorage.removeItem('voidcat_notif_dedup_v1');
+    }
+  } catch {
+    // ignore storage errors
+  }
   await db.delete();
   await db.open();
   await initializeLocalDatabase();

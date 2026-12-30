@@ -48,12 +48,35 @@ export const TinyAsrSettingsCard: React.FC<TinyAsrSettingsCardProps> = ({
   const refreshStatus = async () => {
     const st = await getTinyAsrCacheStatus();
     setCacheStatus(st);
-    const hasActive = Boolean(
-      settings.localSttModelPack && st.installedModels.includes(settings.localSttModelPack)
+    if (!st.supported) return;
+    const configuredInstalled = Boolean(
+      settings.localSttModelPack &&
+        st.runtimeReady &&
+        st.installedModels.includes(settings.localSttModelPack)
     );
-    if (settings.localSttDownloaded !== hasActive && st.supported) {
+    if (configuredInstalled) {
+      if (!settings.localSttDownloaded) {
+        void updateSettings({
+          localSttDownloaded: true,
+          sttEngine: 'decoupled_tinyasr_silero_vad',
+        });
+      }
+      return;
+    }
+    if (st.runtimeReady && st.installedModels.length > 0) {
+      // Recover an already-downloaded pack (e.g., after factory reset cleared db.settings)
+      const recoveredPack = st.installedModels[0];
+      setSelectedPack(recoveredPack);
       void updateSettings({
-        localSttDownloaded: hasActive,
+        localSttModelPack: recoveredPack,
+        localSttDownloaded: true,
+        sttEngine: 'decoupled_tinyasr_silero_vad',
+      });
+      return;
+    }
+    if (settings.localSttDownloaded) {
+      void updateSettings({
+        localSttDownloaded: false,
         sttEngine: 'decoupled_tinyasr_silero_vad',
       });
     }

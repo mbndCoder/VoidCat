@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
+import { useModalLayer } from '../hooks/useModalLayer';
 import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import type { AIErrorKind } from '../services/aiAdapter';
 import { cancelActiveAiRequests, classifyAiHttpError, pingAIProvider } from '../services/aiAdapter';
@@ -40,6 +41,7 @@ import {
   formatMemoryLineForDisplay,
   resolveDumbModeRecoveryStation,
   resolveErrorSettingsTarget,
+  validateBackupPayload,
 } from '../core/logic';
 import { exportFullBackup, importFullBackup } from '../db/dexieDb';
 import {
@@ -158,6 +160,8 @@ export const SettingsModal: React.FC = () => {
   const [pingElapsedSec, setPingElapsedSec] = useState(0);
   const [showApiKey, setShowApiKey] = useState(false);
   const [togglingConnection, setTogglingConnection] = useState(false);
+  const togglingConnectionRef = useRef(false);
+  const toggleReqIdRef = useRef(0);
   const [modeFeedback, setModeFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const pingAbortRef = useRef<AbortController | null>(null);
   const pingReqIdRef = useRef(0);
@@ -243,6 +247,19 @@ export const SettingsModal: React.FC = () => {
   }, [pinging]);
 
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const modalSheetRef = useRef<HTMLDivElement | null>(null);
+
+  useModalLayer(open, modalSheetRef, () => {
+    if (providerMenuOpen) {
+      setProviderMenuOpen(false);
+      return;
+    }
+    if (langMenuOpen) {
+      setLangMenuOpen(false);
+      return;
+    }
+    setOpen(false);
+  });
 
   // Initialize tab & focus target only when opening modal or explicit navigation changes
   useEffect(() => {
@@ -252,6 +269,12 @@ export const SettingsModal: React.FC = () => {
         previousFocusRef.current = null;
       }
       cancelActivePing();
+      if (togglingConnectionRef.current) {
+        toggleReqIdRef.current += 1;
+        togglingConnectionRef.current = false;
+        setTogglingConnection(false);
+        cancelActiveAiRequests();
+      }
       setProviderMenuOpen(false);
       setLangMenuOpen(false);
       setCutoffPickerOpen(false);
@@ -283,26 +306,6 @@ export const SettingsModal: React.FC = () => {
       clearSettingsFocusTarget();
     }
   }, [open, settingsInitialTab, settingsFocusTarget, clearSettingsFocusTarget]);
-
-  // Keep Escape handling separate so toggling dropdown menus never resets the active tab
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (providerMenuOpen) {
-          setProviderMenuOpen(false);
-          return;
-        }
-        if (langMenuOpen) {
-          setLangMenuOpen(false);
-          return;
-        }
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, setOpen, providerMenuOpen, langMenuOpen]);
 
   const activeProviderMode =
     PROVIDER_MODES.find((p) => p.adapter === settings.aiAdapter) ?? PROVIDER_MODES[0];
@@ -482,12 +485,18 @@ export const SettingsModal: React.FC = () => {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
+      if (!validateBackupPayload(parsed)) {
+        setImportStatus(translate(lang, 'settings.importInvalid'));
+        e.target.value = '';
+        return;
+      }
       resetRuntimeBeforeImport();
       const res = await importFullBackup(parsed);
       if (res.ok) {
         await hydrate();
         setImportStatus(translate(lang, 'settings.importSuccess'));
       } else {
+        await hydrate();
         setImportStatus(res.error ?? translate(lang, 'settings.importInvalid'));
       }
     } catch {
@@ -641,6 +650,7 @@ export const SettingsModal: React.FC = () => {
           onClick={() => setOpen(false)}
         >
           <motion.div
+            ref={modalSheetRef}
             key="settings-sheet"
             initial={{ opacity: 0, y: 18, scale: 0.975 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1021,6 +1031,8 @@ export const SettingsModal: React.FC = () => {
                         type="button"
                         data-testid="settings-offline-cancel-btn"
                         onClick={() => {
+                          toggleReqIdRef.current += 1;
+                          togglingConnectionRef.current = false;
                           cancelActiveAiRequests();
                           setTogglingConnection(false);
                           setModeFeedback(null);
@@ -1039,10 +1051,13 @@ export const SettingsModal: React.FC = () => {
                       onClick={async () => {
                         setModeFeedback(null);
                         if (isOfflineDumbMode) {
+                          const reqId = ++toggleReqIdRef.current;
                           setPingResult(null);
+                          togglingConnectionRef.current = true;
                           setTogglingConnection(true);
                           try {
                             const ok = await reconnectAI({ viaSettings: true });
+                            if (reqId !== toggleReqIdRef.current) return;
                             if (!ok) {
                               const st = useVoidCatStore.getState();
                               if (st.lastAiErrorKind !== 'cancelled') {
@@ -1061,9 +1076,15 @@ export const SettingsModal: React.FC = () => {
                               setPingResult({ ok: true, detail: okMsg });
                             }
                           } finally {
-                            setTogglingConnection(false);
+                            if (reqId === toggleReqIdRef.current) {
+                              togglingConnectionRef.current = false;
+                              setTogglingConnection(false);
+                            }
                           }
                         } else {
+                          toggleReqIdRef.current += 1;
+                          togglingConnectionRef.current = false;
+                          setTogglingConnection(false);
                           cancelActivePing();
                           setPingResult(null);
                           switchToOfflineMode();
@@ -1460,9 +1481,10 @@ export const SettingsModal: React.FC = () => {
                           : translate(lang, 'settings.notifWebNote'))}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {(notifPermState === 'default' ||
-                        notifPermState === 'iframe_blocked' ||
-                        getCurrentNotificationPermission() === 'default') && (
+                      {notifPermState !== 'denied' &&
+                        (notifPermState === 'default' ||
+                          notifPermState === 'iframe_blocked' ||
+                          getCurrentNotificationPermission() === 'default') && (
                         <button
                           type="button"
                           data-testid="settings-notif-retry-btn"
@@ -2092,7 +2114,6 @@ export const SettingsModal: React.FC = () => {
                   type="button"
                   data-testid="settings-privacy-btn"
                   onClick={() => {
-                    setOpen(false);
                     setPrivacyModalOpen(true);
                   }}
                   className="vc-btn min-h-[46px] px-5 rounded-xl text-xs flex items-center justify-center gap-2"

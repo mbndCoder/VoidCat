@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, Check, Pencil, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
+import { VoidCatAvatar } from './VoidCatAvatar';
+import { useModalLayer } from '../hooks/useModalLayer';
 import {
   computeSkyScrollMapping,
   findVisibleSkyNodeRange,
@@ -46,19 +48,24 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
 
   const lastAutoSigRef = useRef<string>('');
   const panRef = useRef<{ startY: number; scrollTop: number; moved: boolean } | null>(null);
+  const panMovedAtRef = useRef<number>(0);
+  const skyRootRef = useRef<HTMLDivElement | null>(null);
+
+  useModalLayer(mode === 'overlay', skyRootRef, () => {
+    if (editingNote) setEditingNote(false);
+    else setSkyOverlayOpen(false);
+  });
 
   useEffect(() => {
+    if (mode === 'overlay') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (editingNote) {
+      if (e.key === 'Escape' && editingNote) {
         setEditingNote(false);
-      } else if (mode === 'overlay') {
-        setSkyOverlayOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingNote, mode, setSkyOverlayOpen]);
+  }, [editingNote, mode]);
 
   useEffect(() => {
     const syncSize = () => {
@@ -280,6 +287,8 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
       const showEveryStarLabel = nodes.length <= 20;
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';
+      ctx.direction =
+        typeof document !== 'undefined' && document.documentElement.dir === 'rtl' ? 'rtl' : 'ltr';
       for (let idx = startIdx; idx <= endIdx; idx++) {
         const node = nodes[idx];
         const { px, py, point } = node;
@@ -299,8 +308,8 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
 
         ctx.font =
           isSelected || isLatest
-            ? '600 11px system-ui, -apple-system, sans-serif'
-            : '500 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+            ? "600 11px 'Vazirmatn', system-ui, -apple-system, sans-serif"
+            : "500 10px 'Vazirmatn', ui-monospace, SFMono-Regular, Menlo, monospace";
         const measuredW = ctx.measureText(labelText).width;
         const clampedX = Math.max(
           measuredW / 2 + 12,
@@ -397,13 +406,14 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'mouse') return;
-    setTimeout(() => {
-      panRef.current = null;
-    }, 0);
+    if (panRef.current?.moved) {
+      panMovedAtRef.current = Date.now();
+    }
+    panRef.current = null;
   };
 
   const handleViewportClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (panRef.current?.moved) return;
+    if (panRef.current?.moved || Date.now() - panMovedAtRef.current < 100) return;
     const scroller = scrollRef.current;
     if (!scroller || nodes.length === 0) return;
 
@@ -450,8 +460,9 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
 
   return (
     <div
+      ref={skyRootRef}
       data-testid="survival-sky-container"
-      className="fixed inset-0 z-40 flex flex-col bg-[#050507] text-[#EFEAE1] vc-backdrop-enter"
+      className="fixed inset-0 z-[45] flex flex-col bg-[#050507] text-[#EFEAE1] vc-backdrop-enter"
     >
       {/* Decoupled fixed viewport canvas (zero sticky layer detachment at any star count) */}
       <canvas
@@ -459,6 +470,18 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
         aria-hidden="true"
         className="fixed inset-0 block pointer-events-none"
       />
+
+      {points.length === 0 && (
+        <div
+          data-testid="sky-empty-state"
+          className="fixed inset-0 flex flex-col items-center justify-center px-6 text-center pointer-events-none gap-4"
+        >
+          <VoidCatAvatar state="stargazer" size={112} className="opacity-90" />
+          <p className="max-w-xs text-sm leading-7 text-[#C4BCB0]">
+            {translate(lang, 'sky.empty')}
+          </p>
+        </div>
+      )}
 
       {/* Virtualized scroll layer mapped safely to arbitrarily large star worlds */}
       <div
@@ -495,13 +518,13 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
               </span>
             )}
           </div>
-          <p className="text-xs text-[#A69D90] mt-1">
-            {points.length === 0
-              ? translate(lang, 'sky.empty')
-              : totalHeight > viewportSize.h + 40
-              ? translate(lang, 'sky.panHint')
-              : translate(lang, 'sky.tapHint')}
-          </p>
+          {points.length > 0 && (
+            <p className="text-xs text-[#A69D90] mt-1">
+              {totalHeight > viewportSize.h + 40
+                ? translate(lang, 'sky.panHint')
+                : translate(lang, 'sky.tapHint')}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
@@ -548,7 +571,11 @@ export const SurvivalSky: React.FC<SurvivalSkyProps> = ({ mode }) => {
       {selectedNode && (
         <div
           data-testid="sky-echo-bar"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[92%] max-w-lg rounded-2xl border border-[#2B2722] bg-[#141210]/95 backdrop-blur-md px-5 py-4 space-y-2.5 text-[#EFEAE1] shadow-xl"
+          style={{
+            bottom:
+              'max(1.5rem, calc(100dvh - var(--vc-vvh, 100dvh) - var(--vc-vvt, 0px) + 1rem))',
+          }}
+          className="fixed left-1/2 -translate-x-1/2 w-[92%] max-w-lg rounded-2xl border border-[#2B2722] bg-[#141210]/95 backdrop-blur-md px-5 py-4 space-y-2.5 text-[#EFEAE1] shadow-xl"
         >
           <div className="flex items-center justify-between gap-3">
             <span data-testid="sky-day-label" className="text-xs font-timer text-[#E59A46]">

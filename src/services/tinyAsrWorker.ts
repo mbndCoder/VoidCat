@@ -43,6 +43,7 @@ type WorkerInMsg =
   | { type: 'start'; file: string; lang?: string; langs?: string; startLang?: string; gen?: number }
   | { type: 'audio'; pcm: Float32Array; gen?: number }
   | { type: 'stop'; gen?: number }
+  | { type: 'evict'; file: string }
   | { type: 'dispose' };
 
 const BEAM = 1; // Fast greedy second-pass (matches upstream tinyasr web demo)
@@ -71,6 +72,9 @@ function readCString(ptr: number): string {
 function putBytes(bytes: Uint8Array): [number, number] {
   const x = exportsRef!;
   const ptr = x.tinyasr_alloc(bytes.length);
+  if (!ptr) {
+    throw new Error('tinyasr WASM allocation failed');
+  }
   memBytes().set(bytes, ptr);
   return [ptr, bytes.length];
 }
@@ -80,13 +84,16 @@ function putCString(text: string): [number, number] {
 }
 
 function freeBuf([ptr, len]: [number, number]): void {
-  exportsRef?.tinyasr_dealloc(ptr, len);
+  if (ptr) exportsRef?.tinyasr_dealloc(ptr, len);
 }
 
 function withPcm(samples: Float32Array, fn: (ptr: number) => number): number {
   const x = exportsRef!;
   const byteLen = samples.length * 4;
   const ptr = x.tinyasr_alloc(byteLen);
+  if (!ptr) {
+    throw new Error('tinyasr PCM allocation failed');
+  }
   new Float32Array(x.memory.buffer, ptr, samples.length).set(samples);
   try {
     return fn(ptr);
@@ -117,6 +124,12 @@ function loadModelBuffer(file: string, raw: ArrayBuffer): void {
   const asrBuf = putBytes(new Uint8Array(raw));
   const vadBuf = putBytes(vadBytes);
   const errPtr = x.tinyasr_alloc(256);
+  if (!errPtr) {
+    freeBuf(asrBuf);
+    freeBuf(vadBuf);
+    throw new Error('tinyasr error buffer allocation failed');
+  }
+  memBytes()[errPtr] = 0;
   const modelPtr = x.tinyasr_load(asrBuf[0], asrBuf[1], vadBuf[0], vadBuf[1], errPtr, 256);
   freeBuf(asrBuf);
   freeBuf(vadBuf);
@@ -128,9 +141,12 @@ function loadModelBuffer(file: string, raw: ArrayBuffer): void {
   if (paraBytes && paraBytes.length > 0) {
     const pBuf = putBytes(paraBytes);
     const pErr = x.tinyasr_alloc(256);
-    x.tinyasr_set_para(modelPtr, pBuf[0], pBuf[1], pErr, 256);
+    if (pErr) {
+      memBytes()[pErr] = 0;
+      x.tinyasr_set_para(modelPtr, pBuf[0], pBuf[1], pErr, 256);
+      x.tinyasr_dealloc(pErr, 256);
+    }
     freeBuf(pBuf);
-    x.tinyasr_dealloc(pErr, 256);
   }
   loadedModels.set(file, modelPtr);
 }
@@ -171,6 +187,10 @@ self.onmessage = async (ev: MessageEvent<WorkerInMsg>) => {
       const singleLang = (m.lang || m.startLang || (m.langs ?? '').split(',')[0] || '').trim();
       const lBuf = putCString(singleLang);
       const errPtr = exportsRef.tinyasr_alloc(512);
+      if (!errPtr) {
+        freeBuf(lBuf);
+        throw new Error('tinyasr session error buffer allocation failed');
+      }
       memBytes()[errPtr] = 0;
       activeSession = exportsRef.tinyasr_session_new(
         modelPtr,
@@ -199,7 +219,23 @@ self.onmessage = async (ev: MessageEvent<WorkerInMsg>) => {
       );
       const json = readCString(ptr);
       if (json) {
-        self.postMessage({ type: 'events', gen: activeSessionGen, ev: JSON.parse(json) });
+        try {
+          self.postMessage({ type: 'events', gen: activeSessionGen, ev: JSON.parse(json) });
+        } catch {
+          // ignore malformed streaming payload
+        }
+      }
+      return;
+    }
+
+    if (m.type === 'evict') {
+      const ptr = loadedModels.get(m.file);
+      if (ptr) {
+        if (activeSession) {
+          finishActiveSession(false);
+        }
+        exportsRef.tinyasr_free(ptr);
+        loadedModels.delete(m.file);
       }
       return;
     }

@@ -5,6 +5,7 @@ import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
 import { VOIDCAT_GITHUB_URL } from '../core/logic';
 import { openExternalUrlIfNative } from '../services/platformBridge';
+import { useModalLayer } from '../hooks/useModalLayer';
 
 export const PrivacyModal: React.FC = () => {
   const open = useVoidCatStore((s) => s.privacyModalOpen);
@@ -12,6 +13,9 @@ export const PrivacyModal: React.FC = () => {
   const lang = useVoidCatStore((s) => s.settings.uiLanguage);
 
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalLayer(open, dialogRef, () => setOpen(false));
 
   useEffect(() => {
     if (!open) {
@@ -24,14 +28,7 @@ export const PrivacyModal: React.FC = () => {
     if (document.activeElement instanceof HTMLElement) {
       previousFocusRef.current = document.activeElement;
     }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, setOpen]);
+  }, [open]);
 
   return (
     <AnimatePresence>
@@ -45,10 +42,11 @@ export const PrivacyModal: React.FC = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4"
+          className="vc-modal-viewport fixed inset-x-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-[3px] p-3 sm:p-4"
           onClick={() => setOpen(false)}
         >
           <motion.div
+            ref={dialogRef}
             key="privacy-sheet"
             initial={{ opacity: 0, y: 18, scale: 0.975 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

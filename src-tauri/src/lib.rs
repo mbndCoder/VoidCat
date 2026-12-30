@@ -31,7 +31,7 @@ struct LinearResampler {
 impl LinearResampler {
     fn new(src_rate: u32, dst_rate: u32) -> Self {
         Self {
-            ratio: (src_rate as f64) / (dst_rate.max(1) as f64),
+            ratio: (src_rate.max(1) as f64) / (dst_rate.max(1) as f64),
             pos: 0.0,
             prev_raw: 0.0,
             prev_filt: 0.0,
@@ -135,6 +135,7 @@ fn start_native_mic(
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_worker = Arc::clone(&stop);
+    let stop_timeout = Arc::clone(&stop);
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
 
     if let Ok(mut guard) = mic_state.stop_flag.lock() {
@@ -267,7 +268,10 @@ fn start_native_mic(
 
     match ready_rx.recv_timeout(Duration::from_secs(4)) {
         Ok(res) => res,
-        Err(_) => Err("MIC_OPEN_TIMEOUT".to_string()),
+        Err(_) => {
+            stop_timeout.store(true, Ordering::Relaxed);
+            Err("MIC_OPEN_TIMEOUT".to_string())
+        }
     }
 }
 
@@ -299,11 +303,18 @@ pub fn run() {
                             settings.set_enable_webrtc(true);
                             settings.set_enable_mediasource(true);
                         }
-                        inner.connect_permission_request(|_, request| {
+                        inner.connect_permission_request(|wv, request| {
                             if let Some(media_req) =
                                 request.downcast_ref::<UserMediaPermissionRequest>()
                             {
-                                if media_req.is_for_audio_device()
+                                let uri = wv.uri().map(|u| u.to_string()).unwrap_or_default();
+                                let trusted_origin = uri.starts_with("tauri://localhost")
+                                    || uri.starts_with("https://tauri.localhost")
+                                    || uri.starts_with("http://tauri.localhost")
+                                    || uri.starts_with("http://localhost:")
+                                    || uri.starts_with("http://127.0.0.1:");
+                                if trusted_origin
+                                    && media_req.is_for_audio_device()
                                     && !media_req.is_for_video_device()
                                 {
                                     request.allow();

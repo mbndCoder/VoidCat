@@ -10,6 +10,7 @@ import { NumericStepper } from './NumericStepper';
 import { ErrorActionBanner } from './ErrorActionBanner';
 import { isCriticalDescendant, resolveErrorSettingsTarget } from '../core/logic';
 import { voiceStt } from '../services/stt';
+import { useModalLayer } from '../hooks/useModalLayer';
 import type { SuggestedVoidAction, TaskPriority } from '../types/voidcat';
 
 type FallbackTool = null | 'shred' | 'add' | 'defer' | 'urge';
@@ -20,6 +21,7 @@ export const CatPopup: React.FC = () => {
   const setOpen = useVoidCatStore((s) => s.setCatPopupOpen);
   const settings = useVoidCatStore((s) => s.settings);
   const currentStation = useVoidCatStore((s) => s.currentStation);
+  const activeSessionId = useVoidCatStore((s) => s.activeSessionId);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
   const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
   const lastAiErrorKind = useVoidCatStore((s) => s.lastAiErrorKind);
@@ -82,6 +84,10 @@ export const CatPopup: React.FC = () => {
   const fallbackPanelRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useModalLayer(open, dialogRef, () => setOpen(false));
   const baseMessages = chatMessages.filter(
     (m) => typeof m.text === 'string' && m.text.trim().length > 0
   );
@@ -98,7 +104,7 @@ export const CatPopup: React.FC = () => {
     ? [
         ...baseMessages,
         {
-          id: `card-context-${lastDialogueTaskId ?? 'session'}`,
+          id: `card-context-${lastDialogueTaskId ?? activeSessionId ?? 'session'}`,
           role: 'void' as const,
           text: cleanCardDialogue,
           timestamp: baseMessages[baseMessages.length - 1]?.timestamp ?? 0,
@@ -109,13 +115,24 @@ export const CatPopup: React.FC = () => {
   const lastMsgId = visibleMessages[visibleMessages.length - 1]?.id ?? '';
 
   useEffect(() => {
+    if (settings.localSttDownloaded) {
+      setSttError(null);
+    }
+  }, [settings.localSttDownloaded]);
+
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
     if (!open) {
-      voiceStt.stop();
-      setListening(false);
-      setVoiceLevel(0);
-      setIsVoidTyping(false);
-      setFallbackTool(null);
-      setReconnectFeedback(null);
+      if (wasOpen) {
+        voiceStt.stop();
+        setListening(false);
+        setVoiceLevel(0);
+        setSttError(null);
+        setIsVoidTyping(false);
+        setFallbackTool(null);
+        setReconnectFeedback(null);
+      }
       if (prevFocusRef.current && prevFocusRef.current.isConnected) {
         prevFocusRef.current.focus();
       }
@@ -136,22 +153,14 @@ export const CatPopup: React.FC = () => {
       }, 120);
     }
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
     return () => {
       if (focusTimer) clearTimeout(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, catPopupInitialTool, isOfflineDumbMode, setOpen]);
+  }, [open, catPopupInitialTool, isOfflineDumbMode]);
 
   useEffect(() => {
     if (!open) return;
     if (fallbackTool) {
-      if (catPopupInitialTool === fallbackTool) return;
       const id = setTimeout(() => {
         fallbackPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 60);
@@ -243,6 +252,7 @@ export const CatPopup: React.FC = () => {
           onClick={() => setOpen(false)}
         >
           <motion.div
+            ref={dialogRef}
             key="void-sheet-dialog"
             data-testid="void-sheet-dialog"
             initial={{ opacity: 0, y: 28, scale: 0.985 }}
@@ -261,11 +271,9 @@ export const CatPopup: React.FC = () => {
                       ? 'thinking'
                       : isVoidTyping
                         ? 'coach'
-                        : isAiGlitch || Boolean(lastAiErrorKind)
+                        : isAiGlitch || Boolean(lastAiErrorKind) || isOfflineDumbMode
                           ? 'offline'
-                          : isOfflineDumbMode
-                            ? 'capture'
-                            : 'ready'
+                          : 'ready'
                   }
                   talking={isVoidTyping}
                   size={48}
@@ -550,7 +558,20 @@ export const CatPopup: React.FC = () => {
                     {m.title
                       ? `: ${m.title}`
                       : m.deferUntilIso
-                        ? `: ${m.deferUntilIso.replace('T', ' ')}`
+                        ? `: ${(() => {
+                            const dt = new Date(m.deferUntilIso);
+                            if (Number.isNaN(dt.getTime())) {
+                              return m.deferUntilIso.replace('T', ' ');
+                            }
+                            try {
+                              return new Intl.DateTimeFormat(lang, {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              }).format(dt);
+                            } catch {
+                              return m.deferUntilIso.replace('T', ' ');
+                            }
+                          })()}`
                         : m.estimatedMinutes
                           ? `: ${m.estimatedMinutes}m`
                           : ''}
@@ -1032,6 +1053,7 @@ export const CatPopup: React.FC = () => {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     void handleSend();
