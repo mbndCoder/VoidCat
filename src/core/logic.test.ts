@@ -1446,6 +1446,12 @@ test('Express /api/ai/ping and /api/ai/dispatch report missing server key cleanl
   delete process.env.GEMINI_API_KEY;
   delete process.env.BLOCK_TUNNEL_FAKE_IP;
 
+  const dnsMod = await import('node:dns/promises');
+  const origLookup = dnsMod.default.lookup;
+  (dnsMod.default as unknown as { lookup: typeof dnsMod.default.lookup }).lookup = (async () => [
+    { address: '93.184.216.34', family: 4 },
+  ]) as unknown as typeof dnsMod.default.lookup;
+
   const { createApp } = await import('../../server');
   const http = await import('http');
   const app = createApp();
@@ -1523,6 +1529,7 @@ test('Express /api/ai/ping and /api/ai/dispatch report missing server key cleanl
     );
   } finally {
     globalThis.fetch = originalFetch;
+    (dnsMod.default as unknown as { lookup: typeof dnsMod.default.lookup }).lookup = origLookup;
     if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = prevKey;
     if (prevBlockFakeIp === undefined) delete process.env.BLOCK_TUNNEL_FAKE_IP;
