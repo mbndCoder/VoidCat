@@ -40,6 +40,7 @@ import {
   fetchDemoStatus,
   formatDemoResetLocalTime,
   getLastDemoQuotaResetIso,
+  isNativeOrEmbeddedClient,
   pingAIProvider,
   type DemoStatusPayload,
 } from '../services/aiAdapter';
@@ -1056,8 +1057,8 @@ export const SettingsModal: React.FC = () => {
                 })()}
               </div>
 
-              {/* Opt-in Daily-Quota Demo AI Card (only shown when server/worker exposes demo or currently enabled) */}
-              {!settings.apiKey.trim() && (demoStatus?.enabled || settings.useDemoMode) && (
+              {/* Opt-in Daily-Quota Demo AI Card (always offered on native builds or when web host exposes demo) */}
+              {!settings.apiKey.trim() && (isNativeOrEmbeddedClient() || demoStatus?.enabled || settings.useDemoMode) && (
                 <div className="pt-3 border-t border-[var(--vc-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <span className="block text-xs font-medium text-[var(--vc-text)]">

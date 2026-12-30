@@ -37,7 +37,7 @@ export interface WorkerEnv {
   DEMO_IP_SALT?: string;
 }
 
-const DEFAULT_CF_MODEL = '@cf/qwen/qwen3-30b-a3b-fp8';
+const DEFAULT_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 const DEFAULT_ANTHROPIC_MODEL = 'claude-3-5-haiku-latest';
@@ -54,6 +54,31 @@ interface DailyQuotaBucket {
 
 // Isolate-local fallback when DEMO_QUOTA_KV is not yet bound in Cloudflare Dashboard.
 const memoryBuckets = new Map<string, DailyQuotaBucket>();
+
+const ALLOWED_CORS_ORIGINS = new Set([
+  'https://voidcat.mbnd.ir',
+  'https://voidcat.mbnd-coder.workers.dev',
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+]);
+
+function buildCorsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get('Origin') || '';
+  if (!origin) return {};
+  const isLocalDev = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  if (!ALLOWED_CORS_ORIGINS.has(origin) && !isLocalDev) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
 
 function apiJson(body: unknown, status: number = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -183,24 +208,29 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
   const cfg = resolveDemoConfig(env);
   const kvBound = Boolean(env.DEMO_QUOTA_KV);
 
+  const cors = buildCorsHeaders(request);
   if (!cfg.enabled) {
-    return apiJson({
-      enabled: false,
-      kvBound,
-      provider: cfg.provider,
-      model: cfg.model,
-      globalLimit: cfg.globalLimit,
-      globalRemaining: 0,
-      userLimit: cfg.userLimit,
-      userRemaining: 0,
-      resetsAtUtc: evaluateDemoQuota({
-        globalCount: 0,
-        userCount: 0,
+    return apiJson(
+      {
+        enabled: false,
+        kvBound,
+        provider: cfg.provider,
+        model: cfg.model,
         globalLimit: cfg.globalLimit,
+        globalRemaining: 0,
         userLimit: cfg.userLimit,
-        nowMs,
-      }).resetsAtUtc,
-    });
+        userRemaining: 0,
+        resetsAtUtc: evaluateDemoQuota({
+          globalCount: 0,
+          userCount: 0,
+          globalLimit: cfg.globalLimit,
+          userLimit: cfg.userLimit,
+          nowMs,
+        }).resetsAtUtc,
+      },
+      200,
+      cors
+    );
   }
 
   const { dayKey, ipHash } = await resolveQuotaKeys(request, env, nowMs);
@@ -215,17 +245,22 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
     nowMs,
   });
 
-  return apiJson({
-    enabled: true,
-    kvBound,
-    provider: cfg.provider,
-    model: cfg.model,
-    globalLimit: cfg.globalLimit,
-    globalRemaining: quota.globalRemaining,
-    userLimit: cfg.userLimit,
-    userRemaining: quota.userRemaining,
-    resetsAtUtc: quota.resetsAtUtc,
-  });
+  return apiJson(
+    {
+      enabled: true,
+      kvBound,
+      kvWriteWarning: kvBound && cfg.globalLimit > 900,
+      provider: cfg.provider,
+      model: cfg.model,
+      globalLimit: cfg.globalLimit,
+      globalRemaining: quota.globalRemaining,
+      userLimit: cfg.userLimit,
+      userRemaining: quota.userRemaining,
+      resetsAtUtc: quota.resetsAtUtc,
+    },
+    200,
+    cors
+  );
 }
 
 async function callCloudflareWorkersAi(params: {
@@ -241,13 +276,20 @@ async function callCloudflareWorkersAi(params: {
   messages.push({ role: 'user', content: params.userPrompt });
 
   const extractText = (raw: unknown): string => {
-    if (typeof raw === 'string') return raw.trim();
+    const stripThink = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    if (typeof raw === 'string') return stripThink(raw);
     const obj = raw as Record<string, any> | null;
     if (!obj) return '';
-    if (typeof obj.response === 'string') return obj.response.trim();
+    if (typeof obj.response === 'string') return stripThink(obj.response);
     if (obj.response && typeof obj.response === 'object') return JSON.stringify(obj.response);
     const choice = obj.choices?.[0]?.message?.content;
-    if (typeof choice === 'string') return choice.trim();
+    if (typeof choice === 'string') return stripThink(choice);
+    if (Array.isArray(choice)) {
+      const joined = choice
+        .map((c: { type?: string; text?: string }) => (c?.type === 'thinking' ? '' : c?.text ?? ''))
+        .join('');
+      return stripThink(joined);
+    }
     return '';
   };
 
@@ -474,6 +516,7 @@ async function callAnthropicDemo(params: {
 }
 
 async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Response> {
+  const cors = buildCorsHeaders(request);
   const cfg = resolveDemoConfig(env);
   if (!cfg.enabled) {
     return apiJson(
@@ -481,7 +524,8 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
         error: 'DEMO_DISABLED',
         message: 'Demo AI is not configured on this deployment. Add your own API key in Settings.',
       },
-      503
+      503,
+      cors
     );
   }
 
@@ -582,6 +626,10 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
   }
 
   if (!result.ok) {
+    // Refund quota on upstream provider failure (5xx, deprecated 410, missing model 404) so users never lose turns to server errors.
+    if (result.status >= 500 || result.status === 410 || result.status === 404) {
+      await writeDailyBucket(env, dayKey, bucket);
+    }
     if (result.message === 'DEMO_QUOTA_EXCEEDED' || result.status === 429) {
       return apiJson(
         {
@@ -591,7 +639,7 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
           resetsAtUtc: quota.resetsAtUtc,
         },
         429,
-        { 'Retry-After': String(quota.retryAfterSeconds) }
+        { ...cors, 'Retry-After': String(quota.retryAfterSeconds) }
       );
     }
     return apiJson(
@@ -599,28 +647,36 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
         error: 'DEMO_UPSTREAM_ERROR',
         message: result.message,
       },
-      result.status
+      result.status,
+      cors
     );
   }
 
-  return apiJson({
-    text: result.text,
-    demo: {
-      kvBound: Boolean(env.DEMO_QUOTA_KV),
-      provider: cfg.provider,
-      model: cfg.model,
-      globalLimit: cfg.globalLimit,
-      globalRemaining: Math.max(0, cfg.globalLimit - (globalCount + 1)),
-      userLimit: cfg.userLimit,
-      userRemaining: Math.max(0, cfg.userLimit - (userCount + 1)),
-      resetsAtUtc: quota.resetsAtUtc,
+  return apiJson(
+    {
+      text: result.text,
+      demo: {
+        kvBound: Boolean(env.DEMO_QUOTA_KV),
+        provider: cfg.provider,
+        model: cfg.model,
+        globalLimit: cfg.globalLimit,
+        globalRemaining: Math.max(0, cfg.globalLimit - (globalCount + 1)),
+        userLimit: cfg.userLimit,
+        userRemaining: Math.max(0, cfg.userLimit - (userCount + 1)),
+        resetsAtUtc: quota.resetsAtUtc,
+      },
     },
-  });
+    200,
+    cors
+  );
 }
 
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    if ((url.pathname === '/api/demo/status' || url.pathname === '/api/demo/dispatch') && request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
+    }
     if (url.pathname === '/api/demo/status' && request.method === 'GET') {
       return handleDemoStatus(request, env);
     }

@@ -735,8 +735,25 @@ export interface DemoStatusPayload {
   resetsAtUtc: string;
 }
 
+const DEFAULT_DEMO_ORIGINS = [
+  'https://voidcat.mbnd-coder.workers.dev',
+  'https://voidcat.mbnd.ir',
+];
+
+export function getDemoApiBaseCandidates(): string[] {
+  if (!isNativeOrEmbeddedClient()) {
+    return [''];
+  }
+  const envOverride = (
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_DEMO_API_BASE as string | undefined)
+      : undefined
+  )?.trim().replace(/\/+$/, '');
+  return Array.from(new Set([...(envOverride ? [envOverride] : []), ...DEFAULT_DEMO_ORIGINS]));
+}
+
 export function shouldUseDemoMode(settings: AppSettings): boolean {
-  if (!settings.useDemoMode || isNativeOrEmbeddedClient()) return false;
+  if (!settings.useDemoMode) return false;
   if ((settings.apiKey || '').trim()) return false;
   const cleanBase = (settings.baseUrl || '').trim().toLowerCase();
   if (!cleanBase || cleanBase === '/api/ai/dispatch') return true;
@@ -768,59 +785,86 @@ export function formatDemoResetLocalTime(iso: string | null | undefined, lang: s
 }
 
 export async function fetchDemoStatus(signal?: AbortSignal): Promise<DemoStatusPayload | null> {
-  if (isNativeOrEmbeddedClient()) return null;
-  try {
-    const res = await fetchWithTimeout('/api/demo/status', { method: 'GET' }, 8_000, signal);
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (!res.ok || !ct.includes('application/json')) return null;
-    const data = (await res.json().catch(() => null)) as DemoStatusPayload | null;
-    if (!data || typeof data.enabled !== 'boolean') return null;
-    if (data.resetsAtUtc) lastDemoQuotaResetIso = data.resetsAtUtc;
-    return data;
-  } catch {
-    return null;
+  const bases = getDemoApiBaseCandidates();
+  for (const base of bases) {
+    try {
+      const res = await fetchWithTimeout(`${base}/api/demo/status`, { method: 'GET' }, 8_000, signal);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) continue;
+      const data = (await res.json().catch(() => null)) as DemoStatusPayload | null;
+      if (!data || typeof data.enabled !== 'boolean') continue;
+      if (data.resetsAtUtc) lastDemoQuotaResetIso = data.resetsAtUtc;
+      return data;
+    } catch (err) {
+      if (err instanceof Error && err.name === 'UserCancelledError') return null;
+      // Fail over to the next candidate origin (e.g. workers.dev -> voidcat.mbnd.ir)
+    }
   }
+  return null;
 }
 
 async function dispatchDemoRequest(
   params: { systemInstruction: string; userPrompt: string },
   options?: AIRequestOptions
 ): Promise<{ status: number; text: string }> {
-  const res = await fetchWithTimeout(
-    '/api/demo/dispatch',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: params.systemInstruction,
-        userPrompt: params.userPrompt,
-      }),
-    },
-    options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
-    options?.signal
-  );
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
-  if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
-    throw Object.assign(new Error('API key required'), { status: 401 });
+  const bases = getDemoApiBaseCandidates();
+  let lastErr: unknown = null;
+
+  for (let i = 0; i < bases.length; i++) {
+    const base = bases[i];
+    const hasFallback = i < bases.length - 1;
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        `${base}/api/demo/dispatch`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: params.systemInstruction,
+            userPrompt: params.userPrompt,
+          }),
+        },
+        options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+        options?.signal
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'UserCancelledError') throw err;
+      lastErr = err;
+      if (hasFallback) continue;
+      throw err;
+    }
+
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.status === 404 || res.status === 405 || ct.includes('text/html')) {
+      if (hasFallback) continue;
+      throw Object.assign(new Error('API key required'), { status: 401 });
+    }
+    if (res.status >= 500 && hasFallback) {
+      lastErr = Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+      continue;
+    }
+
+    const body = (await res.json().catch(() => ({}))) as Record<string, any>;
+    if (typeof body?.resetsAtUtc === 'string' && body.resetsAtUtc) {
+      lastDemoQuotaResetIso = body.resetsAtUtc;
+    } else if (typeof body?.demo?.resetsAtUtc === 'string' && body.demo.resetsAtUtc) {
+      lastDemoQuotaResetIso = body.demo.resetsAtUtc;
+    }
+    if (!res.ok) {
+      const isQuota = body?.error === 'DEMO_QUOTA_EXCEEDED' || res.status === 429;
+      const msg = isQuota
+        ? 'DEMO_QUOTA_EXCEEDED'
+        : String(body?.message || body?.error || `HTTP ${res.status}`);
+      const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), msg);
+      throw Object.assign(new Error(msg), {
+        status: res.status,
+        ...(retryAfterMs !== null ? { retryAfterMs } : {}),
+      });
+    }
+    return { status: res.status, text: String(body?.text ?? '') };
   }
-  const body = (await res.json().catch(() => ({}))) as Record<string, any>;
-  if (typeof body?.resetsAtUtc === 'string' && body.resetsAtUtc) {
-    lastDemoQuotaResetIso = body.resetsAtUtc;
-  } else if (typeof body?.demo?.resetsAtUtc === 'string' && body.demo.resetsAtUtc) {
-    lastDemoQuotaResetIso = body.demo.resetsAtUtc;
-  }
-  if (!res.ok) {
-    const isQuota = body?.error === 'DEMO_QUOTA_EXCEEDED' || res.status === 429;
-    const msg = isQuota
-      ? 'DEMO_QUOTA_EXCEEDED'
-      : String(body?.message || body?.error || `HTTP ${res.status}`);
-    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'), msg);
-    throw Object.assign(new Error(msg), {
-      status: res.status,
-      ...(retryAfterMs !== null ? { retryAfterMs } : {}),
-    });
-  }
-  return { status: res.status, text: String(body?.text ?? '') };
+  throw lastErr instanceof Error ? lastErr : new Error('Demo AI unreachable');
 }
 
 async function rawProviderCall(

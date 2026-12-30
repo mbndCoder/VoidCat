@@ -5,7 +5,7 @@ All notable changes to VoidCat are recorded here.
 ## Unreleased (post-`v1.0.9`)
 
 ### Added
-- **Multi-provider Cloudflare Daily-Quota Demo Worker** (`worker/index.ts`, `worker/quota.ts`, `wrangler.jsonc`): supports built-in Cloudflare Workers AI (`env.AI`, 10,000 free Neurons/day), any OpenAI-compatible URL (Groq, OpenRouter, DeepSeek, Cerebras, etc.), Gemini, and Anthropic with hashed-IP daily quotas (`DEMO_QUOTA_KV`, optimized to 1 KV write per request).
+- **Multi-provider Cloudflare Daily-Quota Demo Worker** (`worker/index.ts`, `worker/quota.ts`, `wrangler.jsonc`): supports built-in Cloudflare Workers AI (`env.AI`, 10,000 free Neurons/day, default `@cf/google/gemma-4-26b-a4b-it`), any OpenAI-compatible URL (Groq, OpenRouter, DeepSeek, Cerebras, etc.), Gemini, and Anthropic with hashed-IP daily quotas (`DEMO_QUOTA_KV`, optimized to 1 KV write per request), fair quota refunds on upstream errors, CORS allowlisting for Web/Capacitor/Tauri, and automatic failover between `voidcat.mbnd-coder.workers.dev` and `voidcat.mbnd.ir`.
 - **Demo quota reset timestamp**: shows exact local reset time when the daily demo limit is reached.
 - **Safe Debug Report button** (`Settings > Memory & Data`): copies a redacted diagnostic snapshot (zero API keys, zero task titles, zero memory lines).
 - **Calm monthly backup reminder** on `BootDumpView` when a user has 15+ stars and no backup in the last 30 days.

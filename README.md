@@ -483,7 +483,7 @@ VoidCat ships with no API key (`.env.example` leaves `GEMINI_API_KEY=""`).
 
 - **Express (`server.ts`):** copy `.env.example` to `.env.local` and set `GEMINI_API_KEY`. Never commit `.env.local`.
 - **Cloudflare Workers (`worker/index.ts`, `wrangler.jsonc`):** supports **any** provider for the optional daily-quota **Free Demo AI** endpoint (`/api/demo/status`, `/api/demo/dispatch`):
-  - **Built-in Cloudflare Workers AI (`env.AI`, zero API key):** bound automatically via `"ai": { "binding": "AI" }` (`10,000` free Neurons/day resetting `00:00 UTC`, default `@cf/qwen/qwen3-30b-a3b-fp8`).
+  - **Built-in Cloudflare Workers AI (`env.AI`, zero API key):** bound automatically via `"ai": { "binding": "AI" }` (`10,000` free Neurons/day resetting `00:00 UTC`, default `@cf/google/gemma-4-26b-a4b-it`, accessible on Web, Android, iOS, and Desktop with CORS allowlisting and failover between `voidcat.mbnd-coder.workers.dev` and `voidcat.mbnd.ir`).
   - **Any OpenAI-compatible URL** (Groq, OpenRouter, DeepSeek, Cerebras, Mistral, etc.): set `DEMO_PROVIDER=openai_compatible`, `DEMO_BASE_URL`, `DEMO_MODEL`, and secret `DEMO_API_KEY`.
   - **Gemini:** set secret `GEMINI_API_KEY` (or `DEMO_API_KEY`) and optional `DEMO_MODEL` / `DEMO_BASE_URL`.
   - **Anthropic:** set `DEMO_PROVIDER=anthropic`, `DEMO_MODEL`, and secret `DEMO_API_KEY`.

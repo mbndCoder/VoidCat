@@ -14,7 +14,11 @@ import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { TypewriterText } from './TypewriterText';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { fetchDemoStatus, type DemoStatusPayload } from '../services/aiAdapter';
+import {
+  fetchDemoStatus,
+  isNativeOrEmbeddedClient,
+  type DemoStatusPayload,
+} from '../services/aiAdapter';
 import type { ThemeMode } from '../types/voidcat';
 
 export const ScreenZero: React.FC = () => {
@@ -30,13 +34,17 @@ export const ScreenZero: React.FC = () => {
   const [demoStatus, setDemoStatus] = useState<DemoStatusPayload | null>(null);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
 
+  const isNative = isNativeOrEmbeddedClient();
+
   useEffect(() => {
+    // On web, probe same-origin /api/demo/status quietly; on native apps avoid unsolicited launch pings.
+    if (isNative) return;
     const controller = new AbortController();
     void fetchDemoStatus(controller.signal).then((st) => {
       if (!controller.signal.aborted && st) setDemoStatus(st);
     });
     return () => controller.abort();
-  }, []);
+  }, [isNative]);
 
   useEffect(() => {
     if (!langMenuOpen) return;
@@ -192,7 +200,8 @@ export const ScreenZero: React.FC = () => {
             {translate(lang, 'screenZero.startAI')}
           </button>
 
-          {demoStatus?.enabled && demoStatus.userRemaining > 0 && demoStatus.globalRemaining > 0 && (
+          {(isNative ||
+            (demoStatus?.enabled && demoStatus.userRemaining > 0 && demoStatus.globalRemaining > 0)) && (
             <button
               type="button"
               data-testid="screenzero-try-demo"

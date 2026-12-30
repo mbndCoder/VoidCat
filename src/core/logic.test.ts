@@ -7466,6 +7466,10 @@ test('audit round: model errors, demo quota worker, run-on splitter, tinyasr had
   assert.ok(report.includes('has_api_key: true'));
   assert.ok(report.includes('last_ai_error_kind: model'));
   assert.ok(Boolean(formatDemoResetLocalTime('2026-12-31T00:00:00.000Z', 'en')));
+  assert.ok(workerRaw.includes('@cf/google/gemma-4-26b-a4b-it'));
+  assert.ok(workerRaw.includes('buildCorsHeaders'));
+  assert.ok(workerRaw.includes('capacitor://localhost'));
+  assert.ok(workerRaw.includes('tauri://localhost'));
 });
 
 
