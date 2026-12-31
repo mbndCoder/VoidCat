@@ -72,12 +72,13 @@ export const FixedHud: React.FC = () => {
 
   const showAiErrorBanner =
     Boolean(lastAiErrorMessage) && currentStation !== 'dumb_mode' && !settingsOpen;
-  const hasCenterToast =
-    undoToastVisible || showAiErrorBanner || isAiBusy || Boolean(inAppNotice);
+  const hasCenterToast = undoToastVisible || showAiErrorBanner || isAiBusy;
 
-  if (hideCorners && !hasCenterToast) return null;
+  if (hideCorners && !hasCenterToast && !inAppNotice) return null;
 
   return (
+    <>
+      {(!hideCorners || hasCenterToast) && (
     <div
       dir="ltr"
       data-testid="fixed-hud"
@@ -197,24 +198,6 @@ export const FixedHud: React.FC = () => {
               <X className="w-3 h-3" />
             </button>
           </div>
-        ) : inAppNotice ? (
-          <div
-            data-testid="hud-inapp-notice"
-            role="status"
-            dir={dir}
-            className="pointer-events-auto vc-card-enter inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border border-[var(--vc-amber)]/50 bg-[var(--vc-surface)]/95 text-xs text-[var(--vc-text)] max-w-sm shadow-sm"
-          >
-            <Bell className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
-            <span className="leading-5">{inAppNotice.body}</span>
-            <button
-              type="button"
-              onClick={() => setInAppNotice(null)}
-              aria-label={translate(lang, 'hud.close')}
-              className="min-h-[24px] min-w-[24px] flex items-center justify-center rounded-md text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] shrink-0"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
         ) : null}
       </div>
 
@@ -237,5 +220,33 @@ export const FixedHud: React.FC = () => {
         <div className="min-h-[44px] min-w-[44px] shrink-0" aria-hidden="true" />
       )}
     </div>
+      )}
+
+      {/* High-priority in-app notification toast rendered above modals (Settings z-50, CatPopup, etc.) */}
+      {inAppNotice && (
+        <div
+          dir={dir}
+          className="fixed top-0 left-0 right-0 z-[80] flex justify-center px-4 pt-safe pointer-events-none"
+        >
+          <div
+            data-testid="hud-inapp-notice"
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto mt-2 vc-card-enter inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--vc-amber)]/60 bg-[var(--vc-surface)] text-xs text-[var(--vc-text)] max-w-sm shadow-lg"
+          >
+            <Bell className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
+            <span className="leading-5">{inAppNotice.body}</span>
+            <button
+              type="button"
+              onClick={() => setInAppNotice(null)}
+              aria-label={translate(lang, 'hud.close')}
+              className="min-h-[24px] min-w-[24px] flex items-center justify-center rounded-md text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 };

@@ -120,6 +120,7 @@ export const InteractiveTutorial: React.FC = () => {
   const [boxVisible, setBoxVisible] = useState(false);
   const [shouldGlide, setShouldGlide] = useState(false);
   const prevViewKeyRef = useRef<string>('');
+  const wasActiveRef = useRef<boolean>(false);
   const [vp, setVp] = useState({ w: 1024, h: 768 });
   const [, setLocaleRev] = useState(0);
   const [coachTalking, setCoachTalking] = useState(false);
@@ -135,14 +136,6 @@ export const InteractiveTutorial: React.FC = () => {
     };
   }, [lang]);
 
-  useEffect(() => {
-    if (tourActive) {
-      setActiveMode(tutorialMode);
-      setStepIdx(0);
-      setTourRunId((n) => n + 1);
-    }
-  }, [tourActive, tutorialMode]);
-
   const steps = activeMode === 'ai' ? AI_TOUR_STEPS : OFF_TOUR_STEPS;
   const total = steps.length;
   const clampedIdx = Math.max(0, Math.min(total - 1, stepIdx));
@@ -150,7 +143,30 @@ export const InteractiveTutorial: React.FC = () => {
   const copy = step ? getGuideCopy(lang, step.id) : { title: '', body: '' };
 
   useEffect(() => {
-    if (!tourActive || !step) return;
+    const justOpened = tourActive && !wasActiveRef.current;
+    wasActiveRef.current = tourActive;
+
+    if (!tourActive) {
+      prevViewKeyRef.current = '';
+      setBoxVisible(false);
+      setRect(null);
+      setStepIdx(0);
+      return;
+    }
+
+    if (justOpened) {
+      prevViewKeyRef.current = '';
+      setBoxVisible(false);
+      setRect(null);
+      setTourRunId((n) => n + 1);
+      if (stepIdx !== 0 || activeMode !== tutorialMode) {
+        setActiveMode(tutorialMode);
+        setStepIdx(0);
+        return;
+      }
+    }
+
+    if (!step) return;
     const viewKey = `${step.view.currentStation}:${Boolean(step.view.settingsOpen)}:${step.view.settingsInitialTab ?? ''}:${Boolean(step.view.catPopupOpen)}:${Boolean(step.view.isOfflineDumbMode)}`;
     const sameView = prevViewKeyRef.current === viewKey;
     prevViewKeyRef.current = viewKey;
@@ -159,6 +175,7 @@ export const InteractiveTutorial: React.FC = () => {
     setShouldGlide(sameView);
     if (!sameView) {
       setBoxVisible(false);
+      setRect(null);
     }
     setTourView(step.view);
 
@@ -168,6 +185,14 @@ export const InteractiveTutorial: React.FC = () => {
 
     const measure = (scrollOnce: boolean) => {
       if (!alive) return;
+      // Wait for an exiting SettingsModal backdrop to unmount before measuring background station targets
+      if (step.view.settingsOpen === false && document.querySelector('[data-testid="settings-modal"]')) {
+        if (retries < 24) {
+          retries += 1;
+          raf = requestAnimationFrame(() => window.setTimeout(() => measure(true), 45));
+        }
+        return;
+      }
       const w = window.innerWidth;
       const h = window.innerHeight;
       setVp({ w, h });
@@ -192,7 +217,7 @@ export const InteractiveTutorial: React.FC = () => {
           return;
         }
       }
-      if (retries < 18) {
+      if (retries < 24) {
         retries += 1;
         raf = requestAnimationFrame(() => window.setTimeout(() => measure(true), 45));
       } else {
@@ -218,7 +243,7 @@ export const InteractiveTutorial: React.FC = () => {
       window.removeEventListener('resize', onReflow);
       window.removeEventListener('scroll', onReflow, true);
     };
-  }, [tourActive, step, setTourView]);
+  }, [tourActive, tutorialMode, activeMode, stepIdx, step, setTourView]);
 
   const handleFinish = () => {
     void finishTutorial();

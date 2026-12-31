@@ -2,6 +2,14 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.0.12` (2026-12-31)
+
+### Fixed
+- **macOS DMG CI race (`macos-arm64` / `macos-x64`)**: switched macOS release jobs from `bundle_dmg.sh` to `--bundles app` + deterministic `hdiutil create` with stale volume detach and 3 retries (fixes `hdiutil: couldn't eject "disk2" - Resource busy`).
+- **Web & Desktop notifications**: added `getEffectiveNotificationPermission()` across Capacitor/Tauri/Web, handled Tauri v2 `is_permission_granted` `null` (prompt) state cleanly, delivered desktop web notifications directly via `Notification` API before SW fallback (keeping SW-first on mobile web), and gave test notifications unique tags so repeated clicks trigger fresh OS alerts.
+- **In-app notification toast visible above Settings**: moved `hud-inapp-notice` to a dedicated `z-[80]` layer above `SettingsModal` (`z-50`) so clicking **Send test notification** gives immediate visible feedback without closing Settings.
+- **InteractiveTutorial reopen cutout fix**: reset `stepIdx`, `prevViewKeyRef`, `rect`, and `boxVisible` on close/reopen and wait for an exiting Settings modal to unmount before measuring, eliminating stale highlight boxes on the wrong tab/screen.
+
 ## `v1.0.11` (2026-12-31)
 
 ### Improved & Fixed

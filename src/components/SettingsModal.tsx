@@ -59,6 +59,7 @@ import {
 import { exportFullBackup, importFullBackup } from '../db/dexieDb';
 import {
   getCurrentNotificationPermission,
+  getEffectiveNotificationPermission,
   hashPasscode,
   openExternalUrlIfNative,
   requestNotificationPermissionSafe,
@@ -625,8 +626,19 @@ export const SettingsModal: React.FC = () => {
     applyNotifPermFeedback(perm);
   };
 
+  useEffect(() => {
+    if (!open || tab !== 'timer') return;
+    let alive = true;
+    void getEffectiveNotificationPermission().then((p) => {
+      if (alive) setNotifPermState(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, tab]);
+
   const handleSendTestNotification = async () => {
-    const current = getCurrentNotificationPermission();
+    const current = await getEffectiveNotificationPermission();
     const perm = current === 'granted' ? 'granted' : await requestNotificationPermissionSafe();
     applyNotifPermFeedback(perm);
     const delivered = await sendTestSilentNotification(
@@ -1576,7 +1588,7 @@ export const SettingsModal: React.FC = () => {
                   >
                     <p className="w-full sm:w-auto sm:flex-1 min-w-0 break-words">
                       {notifStatus ||
-                        (getCurrentNotificationPermission() === 'denied'
+                        ((notifPermState ?? getCurrentNotificationPermission()) === 'denied'
                           ? translate(lang, 'settings.notifDenied')
                           : translate(lang, 'settings.notifWebNote'))}
                     </p>
@@ -1584,7 +1596,7 @@ export const SettingsModal: React.FC = () => {
                       {notifPermState !== 'denied' &&
                         (notifPermState === 'default' ||
                           notifPermState === 'iframe_blocked' ||
-                          getCurrentNotificationPermission() === 'default') && (
+                          (!notifPermState && getCurrentNotificationPermission() === 'default')) && (
                         <button
                           type="button"
                           data-testid="settings-notif-retry-btn"

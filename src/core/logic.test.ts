@@ -5679,8 +5679,8 @@ test('rc3 instant notification channel, modal animations, single universal APK C
   );
   assert.equal(
     (bridgeSrc.match(/perm\?\.display === 'granted'/g) ?? []).length,
-    5,
-    'All 5 Capacitor notification sites (prompt + dispatch + 3 schedulers) must check perm?.display === granted'
+    6,
+    'All 6 Capacitor notification sites (effectiveCheck + prompt + dispatch + 3 schedulers) must check perm?.display === granted'
   );
   const dispatchBlock = bridgeSrc.slice(
     bridgeSrc.indexOf('async function dispatchGentleNotification'),
@@ -7470,6 +7470,31 @@ test('audit round: model errors, demo quota worker, run-on splitter, tinyasr had
   assert.ok(workerRaw.includes('buildCorsHeaders'));
   assert.ok(workerRaw.includes('capacitor://localhost'));
   assert.ok(workerRaw.includes('tauri://localhost'));
+});
+
+test('v1.0.12 regressions: macOS DMG hdiutil retry, above-modal notification toast, desktop/web notification paths, and tutorial reopen reset', () => {
+  const workflowSrc = fs.readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert.ok(workflowSrc.includes('--bundles app'));
+  assert.ok(workflowSrc.includes('hdiutil create -volname "VoidCat"'));
+  assert.ok(workflowSrc.includes('hdiutil detach /Volumes/VoidCat -force'));
+
+  const hudSrc = fs.readFileSync(new URL('../components/FixedHud.tsx', import.meta.url), 'utf8');
+  const toastIdx = hudSrc.indexOf('data-testid="hud-inapp-notice"');
+  assert.ok(toastIdx > -1);
+  const toastLayerSlice = hudSrc.slice(Math.max(0, toastIdx - 220), toastIdx);
+  assert.ok(toastLayerSlice.includes('z-[80]'), 'in-app notification toast must render above SettingsModal (z-50)');
+
+  const bridgeSrc = fs.readFileSync(new URL('../services/platformBridge.ts', import.meta.url), 'utf8');
+  assert.ok(bridgeSrc.includes('export async function getEffectiveNotificationPermission'));
+  assert.ok(bridgeSrc.includes('granted === true'));
+  assert.ok(bridgeSrc.includes('!isMobileWeb'));
+  assert.ok(bridgeSrc.includes('`${tag}-${Date.now()}`'));
+
+  const tutorialSrc = fs.readFileSync(new URL('../components/InteractiveTutorial.tsx', import.meta.url), 'utf8');
+  assert.ok(tutorialSrc.includes('wasActiveRef'));
+  assert.ok(tutorialSrc.includes('justOpened'));
+  assert.ok(tutorialSrc.includes("prevViewKeyRef.current = ''"));
+  assert.ok(tutorialSrc.includes('document.querySelector(\'[data-testid="settings-modal"]\')'));
 });
 
 

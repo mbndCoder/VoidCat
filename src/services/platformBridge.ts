@@ -534,6 +534,36 @@ function getTauriNotifInvoker():
   return w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke ?? null;
 }
 
+export async function getEffectiveNotificationPermission(): Promise<VoidNotificationPermissionState> {
+  if (typeof window === 'undefined') return 'unsupported';
+
+  const capNotif = getCapacitorLocalNotifications();
+  if (capNotif) {
+    try {
+      const perm = await capNotif.checkPermissions?.();
+      if (perm?.display === 'granted') return 'granted';
+      if (perm?.display === 'denied') return 'denied';
+      if (perm?.display) return 'default';
+    } catch {
+      // fall through
+    }
+  }
+
+  const tauriInvoke = getTauriNotifInvoker();
+  if (tauriInvoke && isTauriDesktop()) {
+    try {
+      const granted = await tauriInvoke<boolean | null>('plugin:notification|is_permission_granted');
+      if (granted === true) return 'granted';
+      if (granted === false) return 'denied';
+      return 'default';
+    } catch {
+      // fall through to Web Notification API
+    }
+  }
+
+  return getCurrentNotificationPermission();
+}
+
 export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotificationPermissionState> {
   if (typeof window === 'undefined') return 'unsupported';
 
@@ -555,11 +585,12 @@ export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotif
   const tauriInvoke = getTauriNotifInvoker();
   if (tauriInvoke && isTauriDesktop()) {
     try {
-      const granted = await tauriInvoke<boolean>('plugin:notification|is_permission_granted');
-      if (granted) return 'granted';
+      const granted = await tauriInvoke<boolean | null>('plugin:notification|is_permission_granted');
+      if (granted === true) return 'granted';
       const perm = await tauriInvoke<string>('plugin:notification|request_permission');
       if (perm === 'granted') return 'granted';
       if (perm === 'denied') return 'denied';
+      return 'default';
     } catch {
       // fall through to Web Notification API
     }
@@ -667,12 +698,12 @@ async function dispatchGentleNotification(
     const tauriInvoke = getTauriNotifInvoker();
     if (tauriInvoke) {
       try {
-        let granted = await tauriInvoke<boolean>('plugin:notification|is_permission_granted');
-        if (!granted && opts?.allowPermissionPrompt) {
+        let granted = await tauriInvoke<boolean | null>('plugin:notification|is_permission_granted');
+        if (granted !== true && opts?.allowPermissionPrompt) {
           const perm = await tauriInvoke<string>('plugin:notification|request_permission');
           granted = perm === 'granted';
         }
-        if (granted) {
+        if (granted === true) {
           await tauriInvoke('plugin:notification|notify', {
             options: { title, body },
           });
@@ -685,21 +716,37 @@ async function dispatchGentleNotification(
   }
 
   if (!osDelivered && 'Notification' in window && Notification.permission === 'granted') {
-    // Prefer Service Worker showNotification (required on Android Chrome & installed PWAs).
-    // Keep OS/browser default notification sound active so the user can mute it natively in settings.
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const isMobileWeb =
+      typeof navigator !== 'undefined' && /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+    const notifTag =
+      tag === 'voidcat-test-notification' ? `${tag}-${Date.now()}` : tag;
+    const notifOptions: NotificationOptions = {
+      body,
+      tag: notifTag,
+      ...(opts?.silentOsOnly ? { silent: true } : {}),
+      icon: '/cat/voidcat_icon_192.png',
+      badge: '/cat/voidcat_icon_192.png',
+    };
+
+    // On desktop web browsers, direct Notification API pops up immediately and reliably
+    // (never hangs waiting on an unready SW). On Android/mobile browsers, SW showNotification
+    // is required because new Notification(...) throws Illegal constructor.
+    if (!isMobileWeb) {
+      try {
+        new Notification(title, notifOptions);
+        osDelivered = true;
+      } catch {
+        osDelivered = false;
+      }
+    }
+
+    if (!osDelivered && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       try {
         const reg =
           (await navigator.serviceWorker.getRegistration()) ??
           (await registerNotificationServiceWorker());
         if (reg && typeof reg.showNotification === 'function') {
-          await reg.showNotification(title, {
-            body,
-            tag,
-            ...(opts?.silentOsOnly ? { silent: true } : {}),
-            icon: '/cat/voidcat_icon_transparent.png',
-            badge: '/cat/voidcat_icon_transparent.png',
-          });
+          await reg.showNotification(title, notifOptions);
           osDelivered = true;
         }
       } catch {
@@ -707,13 +754,9 @@ async function dispatchGentleNotification(
       }
     }
 
-    if (!osDelivered) {
+    if (!osDelivered && isMobileWeb) {
       try {
-        new Notification(title, {
-          body,
-          tag,
-          icon: '/cat/voidcat_icon_transparent.png',
-        });
+        new Notification(title, notifOptions);
         osDelivered = true;
       } catch {
         osDelivered = false;
