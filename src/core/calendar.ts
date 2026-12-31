@@ -247,16 +247,21 @@ export function formatTimeByClockFormat(
 ): string {
   const h = Math.max(0, Math.min(23, Math.floor(hour24)));
   const m = Math.max(0, Math.min(59, Math.floor(minute)));
-  const isFa = (uiLanguage || '').toLowerCase().startsWith('fa');
+  const langLower = (uiLanguage || '').toLowerCase();
+  const isFa = langLower.startsWith('fa');
+  const isAr = langLower.startsWith('ar');
+  const isRtl = isFa || isAr;
   if (clockFormat === '12h') {
     const isPm = h >= 12;
     const h12 = h % 12 === 0 ? 12 : h % 12;
     const suffix = isFa ? (isPm ? 'ب.ظ' : 'ق.ظ') : isPm ? 'PM' : 'AM';
-    const raw = `${h12}:${pad2(m)} ${suffix}`;
-    return isFa ? toPersianDigits(raw) : raw;
+    const hm = isFa ? toPersianDigits(`${h12}:${pad2(m)}`) : `${h12}:${pad2(m)}`;
+    // Unicode LTR isolate keeps HH:MM strictly left-to-right inside Persian/Arabic RTL lines
+    return isRtl ? `\u2066${hm}\u2069 ${suffix}` : `${hm} ${suffix}`;
   }
   const raw = `${pad2(h)}:${pad2(m)}`;
-  return isFa ? toPersianDigits(raw) : raw;
+  const digits = isFa ? toPersianDigits(raw) : raw;
+  return isRtl ? `\u2066${digits}\u2069` : digits;
 }
 
 export function formatDateWithPreferences(

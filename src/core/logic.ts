@@ -1187,6 +1187,68 @@ export function extractExplicitClockScheduleFromMessage(
   return null;
 }
 
+/**
+ * Detects a clock time or explicit relative offset embedded inside a single task title
+ * (e.g. "چای بخورم (۱:۳۲)", "Drink tea (01:32)", "شام ساعت ۲۳:۴۰", "Tea at 1:32 am")
+ * and returns a clean stripped reminder title + canonical local timestamp.
+ * Never triggers on durations like "20 min reading" or "مطالعه ۲۰ دقیقه".
+ */
+export function extractScheduleFromTaskTitle(
+  rawTitle: string | null | undefined,
+  nowMs: number = Date.now()
+): { cleanTitle: string; triggerAtMs: number; iso: string } | null {
+  const original = (rawTitle ?? '').trim();
+  if (!original) return null;
+  const hit = extractExplicitClockScheduleFromMessage(original, nowMs);
+  if (!hit) return null;
+
+  let cleaned = original
+    .replace(
+      /\s*[(\[{（]\s*(?:ساعت|at|@|تا)?\s*[0-9۰-۹٠-٩]{1,2}:[0-9۰-۹٠-٩]{2}(?:\s*(?:am|pm|ق\.ظ|ب\.ظ))?\s*[)\]}）]\s*/gi,
+      ' '
+    )
+    .replace(
+      /\s*(?:ساعت|در\s*ساعت|at|@)\s*[0-9۰-۹٠-٩]{1,2}:[0-9۰-۹٠-٩]{2}(?:\s*(?:am|pm|ق\.ظ|ب\.ظ))?\s*/gi,
+      ' '
+    )
+    .replace(
+      /\s*[0-9۰-۹٠-٩]{1,2}:[0-9۰-۹٠-٩]{2}(?:\s*(?:am|pm|ق\.ظ|ب\.ظ))?\s*/gi,
+      ' '
+    )
+    .replace(
+      /\s*[(\[{（]?\s*(?:بعد\s*از|تا)?\s*[0-9۰-۹٠-٩]{1,3}\s*(?:دقیقه|ساعت)\s*(?:دیگه|دیگر|بعد)?\s*[)\]}）]?\s*/gi,
+      (m) => (/دیگه|دیگر|بعد/.test(m) ? ' ' : m)
+    )
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s\-–—:·،,]+|[\s\-–—:·،,]+$/g, '')
+    .trim();
+
+  if (cleaned.length < 2) cleaned = original;
+  return { cleanTitle: cleaned, triggerAtMs: hit.triggerAtMs, iso: hit.iso };
+}
+
+/**
+ * Pure language-script sanity guard: if the user wrote purely in Arabic/Persian script
+ * (zero Latin words of length >= 2), reject hallucinated task titles that are purely Latin
+ * (e.g., a lite model leaking an English card into a Persian brain dump).
+ * Mixed Persian+English inputs (like "فیکس باگ React") remain completely allowed.
+ */
+export function isWrongScriptHallucinatedTask(
+  taskTitle: string | null | undefined,
+  userInput: string | null | undefined
+): boolean {
+  const title = (taskTitle ?? '').trim();
+  const input = (userInput ?? '').trim();
+  if (!title || !input) return false;
+  const inputHasArFa = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(input);
+  const inputHasLatinWord = /[A-Za-z]{2,}/.test(input);
+  if (!inputHasArFa || inputHasLatinWord) return false;
+
+  const titleHasArFa = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(title);
+  const titleHasLatinWord = /[A-Za-z]{2,}/.test(title);
+  return !titleHasArFa && titleHasLatinWord;
+}
+
 export function sanitizeRawTaskMutations(raw: RawAITaskMutation[] | undefined): AITaskMutation[] {
   if (!Array.isArray(raw) || raw.length === 0) return [];
   const result: AITaskMutation[] = [];

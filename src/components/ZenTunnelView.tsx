@@ -758,6 +758,7 @@ export const ZenTunnelView: React.FC = () => {
 
           <button
             type="button"
+            dir="ltr"
             data-testid="work-timer-display"
             onClick={() => {
               void toggleWorkTimer();

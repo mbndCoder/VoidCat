@@ -142,7 +142,7 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
       <div className="flex flex-wrap items-center gap-2">
         <Clock className="w-4 h-4 text-[var(--vc-amber)] shrink-0" aria-hidden="true" />
         {clockFormat === '12h' ? (
-          <div className="flex items-center gap-1.5">
+          <div dir="ltr" className="flex flex-wrap items-center gap-1.5">
             <MatteSelect
               ariaLabel="Hour"
               testId="reminder-picker-hour"
@@ -155,8 +155,9 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
                 value: idx + 1,
                 label: numLabel(idx + 1),
               }))}
-              className="w-[68px]"
-              buttonClassName="px-2.5 font-timer"
+              className="w-[58px]"
+              buttonClassName="font-timer"
+              compact
             />
             <span className="text-xs font-semibold text-[var(--vc-text-faint)]">:</span>
             <MatteSelect
@@ -168,10 +169,11 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
                 value: idx,
                 label: numLabel(pad2(idx)),
               }))}
-              className="w-[70px]"
-              buttonClassName="px-2.5 font-timer"
+              className="w-[58px]"
+              buttonClassName="font-timer"
+              compact
             />
-            <div className="inline-flex h-10 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-0.5">
+            <div className="inline-flex h-10 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-0.5 shrink-0">
               <button
                 type="button"
                 data-testid="reminder-picker-am"
@@ -179,7 +181,7 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
                   const nextH24 = hour24 >= 12 ? hour24 - 12 : hour24;
                   commitYmdTime(ymd.year, ymd.month, ymd.day, nextH24, minute);
                 }}
-                className={`px-2.5 rounded-lg text-xs transition-colors ${
+                className={`px-2 rounded-lg text-xs transition-colors whitespace-nowrap ${
                   !isPm
                     ? 'bg-[var(--vc-amber)]/18 text-[var(--vc-amber)] font-semibold'
                     : 'text-[var(--vc-text-muted)]'
@@ -194,7 +196,7 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
                   const nextH24 = hour24 < 12 ? hour24 + 12 : hour24;
                   commitYmdTime(ymd.year, ymd.month, ymd.day, nextH24, minute);
                 }}
-                className={`px-2.5 rounded-lg text-xs transition-colors ${
+                className={`px-2 rounded-lg text-xs transition-colors whitespace-nowrap ${
                   isPm
                     ? 'bg-[var(--vc-amber)]/18 text-[var(--vc-amber)] font-semibold'
                     : 'text-[var(--vc-text-muted)]'
@@ -205,7 +207,7 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5">
+          <div dir="ltr" className="flex items-center gap-1.5">
             <MatteSelect
               ariaLabel="Hour"
               testId="reminder-picker-hour"
@@ -235,6 +237,7 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
         )}
 
         <span
+          dir="auto"
           data-testid="reminder-preview-badge"
           className="text-xs font-medium text-[var(--vc-amber)] ms-auto truncate"
         >

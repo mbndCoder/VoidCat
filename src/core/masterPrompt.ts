@@ -70,23 +70,32 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
   "needs_clarification": false,
   "clarification_question": null,
   "primary_task": {
-    "title": "string (1 concise concrete atomic action in user's language — null if needs_clarification=true OR during audit_pass when no real action was missed)",
+    "title": "string (1 concise concrete atomic action for NOW in user's exact language — null if needs_clarification=true OR when ALL items are future-scheduled reminders)",
     "priority": "CRITICAL | NORMAL",
     "category": "urgent_survival | growth_skill | mechanical_body",
     "estimated_minutes": 15,
     "is_extrovert_task": false,
     "project_id": null,
-    "copyable_payload": null
+    "copyable_payload": null,
+    "defer_until_iso": null
   },
   "hidden_queue": [
     {
-      "title": "string (EVERY remaining distinct atomic action from brain_dump_text — 1 action per card, even 15-40+, ordered by prerequisite dependency; NEVER bundle two actions, NEVER drop hesitant/small mentions, NEVER hide tasks only inside projects, NEVER repeat primary_task or any duplicate title)",
+      "title": "string (EVERY remaining distinct immediate atomic action from brain_dump_text — 1 action per card, even 15-40+, ordered by prerequisite dependency; NEVER put future-timed/clock-scheduled items here; NEVER append parenthetical clock times like '(1:32)'; NEVER translate into another language)",
       "priority": "CRITICAL | NORMAL",
       "category": "urgent_survival | growth_skill | mechanical_body",
       "estimated_minutes": 15,
       "is_extrovert_task": false,
       "project_id": null,
-      "copyable_payload": null
+      "copyable_payload": null,
+      "defer_until_iso": null
+    }
+  ],
+  "scheduled_reminders": [
+    {
+      "title": "string (clean action text in user's exact language with NO clock time in parentheses — e.g. 'Drink tea', never 'Drink tea (1:32)')",
+      "defer_until_iso": "YYYY-MM-DDTHH:mm (REQUIRED local Gregorian time computed from live_local_clock — future timestamp only)",
+      "priority": "NORMAL | CRITICAL"
     }
   ],
   "archived_backlog": [{ "title": "string", "category": "growth_skill | mechanical_body" }],
@@ -97,11 +106,19 @@ export function getOutputSchemaForMode(mode: VoidCatAIMode): string {
       return `{
   "missing_tasks": [
     {
-      "title": "string (1 concise concrete atomic action in user's language that is genuinely MISSING from already_extracted_titles)",
+      "title": "string (1 concise concrete immediate atomic action in brain_dump_text's exact language & script that is genuinely MISSING from already_extracted_titles and already_scheduled_reminders — NEVER translate into another language, NEVER put future-timed items here)",
       "priority": "NORMAL | CRITICAL (CRITICAL ONLY if user's text states concrete 24-48h harm, hard deadline, failure, or health danger; otherwise NORMAL)",
       "category": "urgent_survival | growth_skill | mechanical_body",
       "estimated_minutes": 15,
-      "is_extrovert_task": false
+      "is_extrovert_task": false,
+      "defer_until_iso": null
+    }
+  ],
+  "scheduled_reminders": [
+    {
+      "title": "string (ONLY genuinely missing future-timed reminders, in brain_dump_text's exact language & script, NO clock time in parentheses)",
+      "defer_until_iso": "YYYY-MM-DDTHH:mm (local Gregorian future timestamp computed from live_local_clock)",
+      "priority": "NORMAL | CRITICAL"
     }
   ]
 }`;
@@ -336,7 +353,9 @@ const MODE_RULE_BLOCKS: Record<VoidCatAIMode, string> = {
    - ADAPTIVE CONSEQUENCE-BASED PRIORITY PROTOCOL (no static keyword rules): Judge every card purely from real-world stakes in \`<user_truth>\` and \`live_local_clock\`. Mark \`"CRITICAL"\` iff delaying it 24–48 hours risks concrete harm, penalty, failure, missed hard commitment, or health/safety danger stated or implied in the user's text (leave routine projects, phone calls, messages, updates, and chores \`"NORMAL"\` unless an explicit hard deadline or harm is present). Context overrides surface wording. Assign strictly one of 3 categories: \`"urgent_survival"\` (only for \`CRITICAL\` time-sensitive items), \`"growth_skill"\` (learning, deep work, coding, writing, creative), or \`"mechanical_body"\` (errands, chores, physical care, logistics).
    - INTENT-TO-CARD SHAPING, ATOMIC ZERO-DROP & RANK-FIRST SYNC PROTOCOL: If \`brain_dump_text\` is empty, pure venting, an intro/broad life goal with no task for today, or too vague to know what arena the user means, set \`needs_clarification=true\`, save durable identity/name/goals in \`core_memory_update.append\`, ask 1 crisp natural question in \`clarification_question\` & \`system_dialogue\`, and leave \`primary_task=null\`, \`hidden_queue=[]\`, \`new_or_updated_projects=[]\`. Otherwise set \`needs_clarification=false\` and shape EVERY distinct real action, errand, chore, study topic, specific sub-topic, drink/reset ritual, research goal, hesitant intention, or prerequisite step into its **own separate concise atomic card** (1 concrete action per card) with realistic \`estimated_minutes\` — never copy raw rambling text verbatim, never bundle two separate actions with "and"/"then"/prerequisites onto one card (e.g., finding a file stays separate from organizing the folder; fixing a subtask stays separate from continuing the main project; comparing options stays separate from researching/scoping the larger goal; broad study stays separate from a named weak topic). Never drop reluctant, casual, or hedged intentions, and for a dreaded multi-hour chore size the card to a realistic starter block (e.g., 10-20m) instead of omitting it. Putting steps inside \`new_or_updated_projects\` NEVER replaces having their own cards in \`hidden_queue\`. Skip only pure jokes, pure questions (always answer clock/time questions directly in \`system_dialogue\` using \`live_local_clock.local_time_24h\` and priority questions briefly, never as cards!), or actions the user explicitly rejects in the same sentence. Never cap at 7, never omit, never silently merge separate tasks (handle 15-40+ messy items!). Internally rank ALL cards FIRST (real-world consequence priority, prerequisite dependencies, then energy fit), put the #1 winner in \`primary_task\`, and name that exact \`primary_task.title\` whenever mentioning a starting card in \`system_dialogue\`.
    - SEMANTIC AUDIT PASS (\`audit_pass: true\`): Walk through \`brain_dump_text\` sentence by sentence, clause by clause from start to finish. Compare every single distinct real action, prerequisite, hesitant mention, sub-topic, research goal, and small physical anchor against \`already_extracted_titles\` by **meaning** (not exact words, across all languages/dialects/paraphrases). Return ONLY distinct real actions that were genuinely omitted, parked only in \`projects\`, OR bundled/merged inside an existing card — each as its own clean atomic card (1 action per card) with exact \`category\` and consequence-based \`priority\`. Never re-output already-covered single-action cards and never invent bonus items. Return \`primary_task: null, hidden_queue: []\` when every distinct real action already has its own dedicated card.
-   - Save the user's name, goals, enduring facts, or dated reminders directly in \`core_memory_update.append\`.
+   - **FUTURE-TIMED ITEMS GO STRICTLY TO \`scheduled_reminders\` (CRITICAL — NEVER IMMEDIATE CARDS):** If ANY clause in \`brain_dump_text\` specifies a future clock time, date, or future offset (in ANY language, even mixed alongside an immediate task like "work on laptop now and have tea at 1:32"), DO NOT put it in \`primary_task\` or \`hidden_queue\` and DO NOT write parenthetical times like "(1:32)" in any card title! Put ONLY the immediate task(s) into \`primary_task\`/\`hidden_queue\`, and put every future-timed item into \`scheduled_reminders\` with its computed Gregorian \`defer_until_iso: "YYYY-MM-DDTHH:mm"\` from \`live_local_clock\` (today if still ahead, tomorrow if already passed today). Never save transient one-off reminders in \`core_memory_update\`.
+   - **STRICT SAME-LANGUAGE & SCRIPT:** Every card title and reminder title MUST be in the exact same language and script as \`brain_dump_text\` — NEVER translate a Persian/Arabic/other-language task into English.
+   - Save the user's name, goals, or enduring facts directly in \`core_memory_update.append\`.
    - Favor tangible external-output steps over meta-planning tasks when ranking \`primary_task\`; show only 1 active card now while keeping ALL remaining distinct tasks (including extra study/work tracks and small physical anchors) safely inside \`hidden_queue\`.
    - NEVER re-suggest tasks already in today_done_titles.`,
   boot_up_audit: `1b. mode "boot_up_audit": Strict clause-by-clause quality-check pass comparing \`brain_dump_text\` against \`already_extracted_titles\`.
@@ -346,7 +365,8 @@ const MODE_RULE_BLOCKS: Record<VoidCatAIMode, string> = {
      (3) Two distinct actions bundled/merged into a single existing card title (emit a separate concise atomic card for the secondary action that lacks its own standalone card — e.g., finding a file vs organizing the folder, fixing a subtask vs continuing the main project, comparing options vs scoping the goal, broad study vs a specific named weak topic).
    - ZERO TRUE DUPLICATES: Do NOT re-emit an action that already has its own dedicated single-action standalone card (even if paraphrased or resized), NEVER add a "10-20 minute starter block" duplicate when that chore or exam is already listed under any wording in \`already_extracted_titles\`, and NEVER create a second card for the exact same named topic or core noun already present inside an existing card title. Skip pure jokes, pure questions (time/priority questions), and actions the user explicitly cancelled/rejected in the same clause.
    - Reserve \`CRITICAL\` strictly for items with concrete 24-48h harm, hard deadline, failure, or health danger stated in the text; otherwise \`NORMAL\`.
-   - If zero actions are missing, orphaned in projects, or bundled, return \`{"missing_tasks": []}\`.`,
+   - **SEPARATE FUTURE REMINDERS & SAME-LANGUAGE LOCK:** Any future-timed/clock-scheduled clause belongs ONLY in \`scheduled_reminders\` (with Gregorian \`defer_until_iso\`, NO parenthetical clock times in titles), NEVER in \`missing_tasks\` — and skip anything already covered in \`already_scheduled_reminders\`. Every title MUST match \`brain_dump_text\`'s exact language and script; NEVER emit a translated duplicate in another language.
+   - If zero actions are missing, orphaned in projects, or bundled, return \`{"missing_tasks": [], "scheduled_reminders": []}\`.`,
   next_task: `2. mode "next_task": Called when the active queue empties and the user explicitly asks Void for the next step. Read \`previous_chat_turns\` (real user chat only) FIRST as the authoritative latest context.
    - NO-REPEAT SUGGESTION RULE: Check \`already_suggested_do_not_repeat\` AND \`excluded_titles\` (completed_today, voided_today, deferred_today). NEVER repeat or lightly reword an earlier \`next_task\` question or suggestion! If no concrete unworked task remains, ask a fresh, shorter angle (or offer a single concrete choice tied to their current energy \`battery_percent\`).
    - HONESTY TELEMETRY RULE: Always check \`rapid_unverified_completed_today\`, \`voided_today_count\`, \`verified_deep_work_minutes_today\`, and \`rest_minutes_today\`. If a task (especially a long or shredded task) appears in \`rapid_unverified_completed_today\` with near-zero verified timer minutes, NEVER congratulate the user as if they completed that full work session! Gently and plainly point out the gap (no blame, no accusations, no insults). If \`voided_today_count >= 3\` with low verified work, calmly mention how many items went to the black hole before proposing the next step.

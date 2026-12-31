@@ -34,6 +34,7 @@ import {
   evaluateNextTaskContext,
   extractExplicitClockScheduleFromMessage,
   extractReminderLinesFromText,
+  extractScheduleFromTaskTitle,
   extractSafeAiDialogue,
   filterHallucinatedSuggestedActions,
   filterUnsolicitedChatMutations,
@@ -47,6 +48,7 @@ import {
   isCriticalDescendant,
   isDuplicateOrExcludedTaskTitle,
   isMetaPlaceholderTaskTitle,
+  isWrongScriptHallucinatedTask,
   isSameLocalCalendarDayOrWithin24h,
   isZombieTimer,
   mergeConstellationEchoLines,
@@ -2911,7 +2913,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
                   Boolean(obj.clarification_question?.trim()) ||
                   Boolean(obj.primary_task?.title?.trim()) ||
                   (Array.isArray(obj.hidden_queue) &&
-                    obj.hidden_queue.some((h) => Boolean(h?.title?.trim())))),
+                    obj.hidden_queue.some((h) => Boolean(h?.title?.trim()))) ||
+                  (Array.isArray(obj.scheduled_reminders) &&
+                    obj.scheduled_reminders.some((r) => Boolean(r?.title?.trim())))),
               options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
             });
           } catch (err) {
@@ -3010,6 +3014,49 @@ export const useVoidCatStore = create<VoidCatStore>()(
           const createdTasks: TaskItem[] = [];
           const seenCreatedNorms = new Set<string>();
           const seenCreatedTitles: string[] = [];
+          const bootScheduledReminders: ScheduledReminder[] = [];
+          const seenReminderKeys = new Set(
+            get().reminders.map((r) => `${normalizeTaskKey(r.text)}@${Math.round(r.triggerAtMs / 60_000)}`)
+          );
+
+          const queueBootReminder = (rawTitle: string | null | undefined, triggerAtMs: number) => {
+            if (!rawTitle || !Number.isFinite(triggerAtMs) || triggerAtMs <= now) return false;
+            const cleanText = stripInternalMemoryTags(stripEmojis(rawTitle)).trim();
+            if (!cleanText || isMetaPlaceholderTaskTitle(cleanText)) return false;
+            if (isWrongScriptHallucinatedTask(cleanText, dumpText)) return false;
+            const remKey = `${normalizeTaskKey(cleanText)}@${Math.round(triggerAtMs / 60_000)}`;
+            if (seenReminderKeys.has(remKey)) return true;
+            seenReminderKeys.add(remKey);
+            const { isoDate, time24h } = toIsoDateAndTime24(triggerAtMs);
+            bootScheduledReminders.push({
+              id: `rem_${createId()}`,
+              text: cleanText,
+              triggerAtMs,
+              isoDate,
+              time24h,
+              createdAt: now,
+            });
+            return true;
+          };
+
+          if (Array.isArray(parsed.scheduled_reminders)) {
+            for (const sr of parsed.scheduled_reminders) {
+              if (!sr?.title) continue;
+              const explicitTs = resolveDeferralTimestampMs({
+                deferUntilIso: sr.defer_until_iso,
+                nowMs: now,
+              });
+              if (typeof explicitTs === 'number' && explicitTs > now) {
+                const titleSched = extractScheduleFromTaskTitle(sr.title, now);
+                queueBootReminder(titleSched ? titleSched.cleanTitle : sr.title, explicitTs);
+              } else {
+                const titleSched = extractScheduleFromTaskTitle(sr.title, now);
+                if (titleSched && titleSched.triggerAtMs > now) {
+                  queueBootReminder(titleSched.cleanTitle, titleSched.triggerAtMs);
+                }
+              }
+            }
+          }
 
           const pushUniqueCreated = (
             rawItem: {
@@ -3020,12 +3067,30 @@ export const useVoidCatStore = create<VoidCatStore>()(
               is_extrovert_task?: boolean | null;
               copyable_payload?: string | null;
               project_id?: string | null;
+              defer_until_iso?: string | null;
             },
             orderOffset: number
           ) => {
             if (!rawItem?.title) return;
             const cleanTitle = stripInternalMemoryTags(stripEmojis(rawItem.title));
             if (isMetaPlaceholderTaskTitle(cleanTitle)) return;
+            if (isWrongScriptHallucinatedTask(cleanTitle, dumpText)) return;
+
+            // Route any future-timed task strictly to Reminders (NO premature active card!)
+            const explicitDeferTs = rawItem.defer_until_iso
+              ? resolveDeferralTimestampMs({ deferUntilIso: rawItem.defer_until_iso, nowMs: now })
+              : null;
+            if (typeof explicitDeferTs === 'number' && explicitDeferTs > now) {
+              const titleSched = extractScheduleFromTaskTitle(cleanTitle, now);
+              queueBootReminder(titleSched ? titleSched.cleanTitle : cleanTitle, explicitDeferTs);
+              return;
+            }
+            const embeddedSched = extractScheduleFromTaskTitle(cleanTitle, now);
+            if (embeddedSched && embeddedSched.triggerAtMs > now) {
+              queueBootReminder(embeddedSched.cleanTitle, embeddedSched.triggerAtMs);
+              return;
+            }
+
             const norm = normalizeTaskKey(cleanTitle);
             if (
               !norm ||
@@ -3133,6 +3198,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 type AuditTaskItem = NonNullable<BootUpParseResponse['primary_task']>;
                 const contRes = await invokeVoidCatAI<{
                   missing_tasks?: AuditTaskItem[];
+                  scheduled_reminders?: BootUpParseResponse['scheduled_reminders'];
                   primary_task?: AuditTaskItem | null;
                   hidden_queue?: AuditTaskItem[];
                 }>({
@@ -3144,15 +3210,17 @@ export const useVoidCatStore = create<VoidCatStore>()(
                     live_local_clock: buildCompactLiveClockContext(now, lang, dumpText),
                     brain_dump_text: dumpText,
                     already_extracted_titles: enrichedTasks.map((t) => t.title),
+                    already_scheduled_reminders: bootScheduledReminders.map((r) => r.text),
                     extracted_count: enrichedTasks.length,
                     projects_are_not_cards: true,
                     audit_note:
-                      'Check brain_dump_text clause by clause against already_extracted_titles for THREE failure modes: (1) genuinely omitted real actions (including hesitant/reluctant mentions or the chosen option from a drink/reset choice), (2) larger goals mentioned as the reason/motivation for another task or parked only inside projects (emit a short research/starter card for that goal itself), and (3) two distinct actions bundled into one existing card title (emit a separate concise atomic card for the secondary action that lacks its own standalone card). Skip true duplicates of any already-standalone single-action card, NEVER emit a "10-20 minute starter block" duplicate for a chore or exam already listed under any wording in already_extracted_titles, skip pure jokes, pure questions (like asking the time or which task matters most), and actions the user explicitly cancels/rejects in the same clause. If zero actions are missing, orphaned in projects, or bundled, return {"missing_tasks": []}.',
+                      'Check brain_dump_text clause by clause against already_extracted_titles AND already_scheduled_reminders for THREE failure modes: (1) genuinely omitted real actions, (2) larger goals parked only inside projects, and (3) two distinct actions bundled into one existing card title. Put any future-timed/clock-scheduled clause ONLY in scheduled_reminders (never in missing_tasks, zero parenthetical clock times). Keep EVERY title in brain_dump_text\'s exact language & script — NEVER translate into English or another language. If zero actions are missing, return {"missing_tasks": [], "scheduled_reminders": []}.',
                     reply_language_rule: buildReplyLanguageDirective(dumpText, lang),
                     battery_percent: battery,
                   }),
                   validate: (obj) =>
                     Array.isArray(obj.missing_tasks) ||
+                    Array.isArray(obj.scheduled_reminders) ||
                     Array.isArray(obj.hidden_queue) ||
                     obj.primary_task === null,
                   options: dumpText.length >= 180 ? { timeoutMs: 75_000 } : undefined,
@@ -3179,6 +3247,21 @@ export const useVoidCatStore = create<VoidCatStore>()(
                   break;
                 }
                 const contParsed = contRes.data;
+                if (Array.isArray(contParsed.scheduled_reminders)) {
+                  for (const sr of contParsed.scheduled_reminders) {
+                    if (!sr?.title) continue;
+                    const explicitTs = resolveDeferralTimestampMs({
+                      deferUntilIso: sr.defer_until_iso,
+                      nowMs: now,
+                    });
+                    const titleSched = extractScheduleFromTaskTitle(sr.title, now);
+                    if (typeof explicitTs === 'number' && explicitTs > now) {
+                      queueBootReminder(titleSched ? titleSched.cleanTitle : sr.title, explicitTs);
+                    } else if (titleSched && titleSched.triggerAtMs > now) {
+                      queueBootReminder(titleSched.cleanTitle, titleSched.triggerAtMs);
+                    }
+                  }
+                }
                 const contRaw = Array.isArray(contParsed.missing_tasks)
                   ? contParsed.missing_tasks
                   : [
@@ -3188,15 +3271,31 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 if (contRaw.length === 0) break;
                 const existingNorms = new Set(enrichedTasks.map((t) => t.normalizedKey));
                 const existingTitles = enrichedTasks.map((t) => t.title);
+                const remNorms = new Set(bootScheduledReminders.map((r) => normalizeTaskKey(r.text)));
                 let addedInPass = 0;
                 contRaw.forEach((item, idx) => {
                   if (!item?.title || enrichedTasks.length >= 40) return;
                   const cleanItemTitle = stripInternalMemoryTags(stripEmojis(item.title));
                   if (isMetaPlaceholderTaskTitle(cleanItemTitle)) return;
+                  if (isWrongScriptHallucinatedTask(cleanItemTitle, dumpText)) return;
+                  const explicitContTs = item.defer_until_iso
+                    ? resolveDeferralTimestampMs({ deferUntilIso: item.defer_until_iso, nowMs: now })
+                    : null;
+                  if (typeof explicitContTs === 'number' && explicitContTs > now) {
+                    const titleSched = extractScheduleFromTaskTitle(cleanItemTitle, now);
+                    queueBootReminder(titleSched ? titleSched.cleanTitle : cleanItemTitle, explicitContTs);
+                    return;
+                  }
+                  const embeddedContSched = extractScheduleFromTaskTitle(cleanItemTitle, now);
+                  if (embeddedContSched && embeddedContSched.triggerAtMs > now) {
+                    queueBootReminder(embeddedContSched.cleanTitle, embeddedContSched.triggerAtMs);
+                    return;
+                  }
                   const norm = normalizeTaskKey(cleanItemTitle);
                   if (
                     !norm ||
                     existingNorms.has(norm) ||
+                    remNorms.has(norm) ||
                     isDuplicateOrExcludedTaskTitle(cleanItemTitle, existingTitles)
                   ) {
                     return;
@@ -3302,6 +3401,22 @@ export const useVoidCatStore = create<VoidCatStore>()(
             await db.tasks.bulkPut(finalTasks);
           }
 
+          if (bootScheduledReminders.length > 0) {
+            await db.reminders.bulkPut(bootScheduledReminders);
+            for (const rem of bootScheduledReminders) {
+              await platformBridge.scheduleTaskReminder?.(
+                rem.id,
+                rem.triggerAtMs,
+                'VoidCat',
+                rem.text
+              );
+            }
+            const nextReminders = [...get().reminders, ...bootScheduledReminders].sort(
+              (a, b) => a.triggerAtMs - b.triggerAtMs
+            );
+            set({ reminders: nextReminders });
+          }
+
           const otherTasks = get().tasks.filter((t) => t.sessionId !== session.id);
 
           const rawBootDialogue = extractSafeAiDialogue(
@@ -3311,7 +3426,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           const bootActiveTask = finalTasks.find((t) => t.status === 'active') ?? null;
           const bootDialogue = reconcileDialogueWithActiveCard({
             dialogue: rawBootDialogue,
-            llmPrimaryTitle,
+            llmPrimaryTitle: bootActiveTask ? llmPrimaryTitle : null,
             actualActiveTitle: bootActiveTask?.title ?? null,
             keptExistingActive,
             fallbackMessage: bootActiveTask
@@ -5673,6 +5788,20 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeTask: freshActiveTask,
           awaitingUserTaskInput: awaitingTaskReply,
         });
+        // Filter out wrong-script hallucinated task creations (e.g. English task leaked into pure Persian prompt)
+        const scriptFiltered = filteredSanitized.filter((m) => {
+          if (
+            (m.op === 'add_and_activate' ||
+              m.op === 'add_to_queue' ||
+              m.op === 'replace_active' ||
+              m.op === 'schedule_task') &&
+            isWrongScriptHallucinatedTask(m.title, cleanMsg)
+          ) {
+            return false;
+          }
+          return true;
+        });
+
         const msgClockSchedule = extractExplicitClockScheduleFromMessage(cleanMsg, Date.now());
         const deferralFallbackMs = (() => {
           const fromAiDeferral = resolveDeferralTimestampMs({
@@ -5686,23 +5815,40 @@ export const useVoidCatStore = create<VoidCatStore>()(
           return msgClockSchedule;
         })();
 
-        // Upgrade any task-creating mutation to schedule_task when the user asked for a specific future clock time
-        // (e.g. "ساعت ۲۳:۴۰ ست کن شام بخورم") even if a smaller model emitted add_and_activate/add_to_queue.
-        const promotedSanitized = filteredSanitized.map((m) => {
+        const createMutCount = scriptFiltered.filter(
+          (m) => m.op === 'add_and_activate' || m.op === 'add_to_queue' || m.op === 'replace_active'
+        ).length;
+
+        // Per-item precision:
+        // (1) If the item's own title contains a clock time (e.g. "چای بخورم (۱:۳۲)"), promote ONLY that item to schedule_task and strip "(۱:۳۲)".
+        // (2) Only fall back to the whole-message timestamp when there is EXACTLY 1 creation mutation,
+        //     so "الان میخوام لپ تاپ کار کنم ۱:۳۲ هم چای بخورم" never wrongly schedules the immediate laptop task!
+        const promotedSanitized = scriptFiltered.map((m) => {
           if (
-            deferralFallbackMs &&
             (m.op === 'add_and_activate' || m.op === 'add_to_queue' || m.op === 'replace_active') &&
             !m.deferUntilIso &&
             !m.deferMinutes &&
             !m.deferUntilWake &&
             m.title
           ) {
-            return {
-              ...m,
-              op: 'schedule_task' as const,
-              deferUntilIso: deferralFallbackMs.iso ?? new Date(deferralFallbackMs.triggerAtMs).toISOString(),
-              deferMinutes: null,
-            };
+            const titleSched = extractScheduleFromTaskTitle(m.title, Date.now());
+            if (titleSched && titleSched.triggerAtMs > Date.now()) {
+              return {
+                ...m,
+                op: 'schedule_task' as const,
+                title: titleSched.cleanTitle,
+                deferUntilIso: titleSched.iso,
+                deferMinutes: null,
+              };
+            }
+            if (createMutCount === 1 && deferralFallbackMs) {
+              return {
+                ...m,
+                op: 'schedule_task' as const,
+                deferUntilIso: deferralFallbackMs.iso ?? new Date(deferralFallbackMs.triggerAtMs).toISOString(),
+                deferMinutes: null,
+              };
+            }
           }
           return m;
         });
@@ -5727,7 +5873,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const queuedMidDay =
           d.intent === 'mid_day_dump' && d.mid_day_queue && Array.isArray(d.mid_day_queue.queued_tasks)
             ? d.mid_day_queue.queued_tasks
-                .filter((qt) => qt?.title && !isMetaPlaceholderTaskTitle(stripEmojis(qt.title)))
+                .filter(
+                  (qt) =>
+                    qt?.title &&
+                    !isMetaPlaceholderTaskTitle(stripEmojis(qt.title)) &&
+                    !isWrongScriptHallucinatedTask(stripEmojis(qt.title), cleanMsg)
+                )
                 .map((qt) => ({
                   title: stripEmojis(qt.title),
                   priority: resolveSafeTaskPriority(qt.priority, cleanMsg, undefined, stripEmojis(qt.title)),
@@ -5875,7 +6026,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           } else {
             for (const qt of queued) {
-              if (msgClockSchedule && msgClockSchedule.triggerAtMs > Date.now()) {
+              const titleSched = extractScheduleFromTaskTitle(qt.title, Date.now());
+              if (titleSched && titleSched.triggerAtMs > Date.now()) {
+                await get().addReminder({
+                  text: titleSched.cleanTitle,
+                  triggerAtMs: titleSched.triggerAtMs,
+                });
+                appliedMidDayQueue = true;
+              } else if (queued.length === 1 && sanitized.length === 0 && msgClockSchedule && msgClockSchedule.triggerAtMs > Date.now()) {
                 await get().addReminder({
                   text: qt.title,
                   triggerAtMs: msgClockSchedule.triggerAtMs,

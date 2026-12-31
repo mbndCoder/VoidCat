@@ -2,6 +2,15 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.2` (2027-01-01)
+
+### Fixed
+- **Per-task AI reminder routing in `boot_up`, `boot_up_audit`, and `cat_dispatch`**:
+  - Added `scheduled_reminders` and per-item `defer_until_iso` directly to the `boot_up` and `boot_up_audit` schemas and store handlers, so mixed brain dumps (e.g., `"work on laptop now and have tea at 1:32"`) keep the immediate task on screen and put the future-timed item strictly into **Reminders** with zero premature card.
+  - Added `extractScheduleFromTaskTitle()` to detect embedded clock/offset labels inside any individual card title (e.g., `"چای بخورم (۱:۳۲)"`), strip the parenthetical time cleanly, and route only that task to `db.reminders` (fixing multi-task messages where whole-message promotion could move unrelated immediate tasks).
+- **Wrong-language hallucinated task guard**: added `isWrongScriptHallucinatedTask()` across `boot_up`, `boot_up_audit`, `task_mutations`, and `mid_day_queue` so a pure-Latin translated duplicate can never leak into a pure Persian/Arabic brain dump or pop onto the screen unexpectedly (mixed Persian+English technical terms stay allowed).
+- **Persian/Arabic RTL clock direction**: wrapped the `Hour : Minute` picker row (`24h` and `12h`) inside `ReminderDateTimePicker` with `dir="ltr"` and isolated formatted RTL time digits in `calendar.ts` with Unicode LTR isolates (`\u2066...\u2069`) so times always read `01:32` (never reversed `32:01`).
+
 ## `v1.1.1` (2026-12-31)
 
 ### Fixed

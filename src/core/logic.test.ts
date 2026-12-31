@@ -7671,7 +7671,7 @@ test('v1.1.0: bidirectional Gregorian/Jalali/Hijri math, 12h/24h formatting, ins
     time24h: '17:05',
   });
   assert.ok(jalaliFa12.includes('۱۰ دی ۱۴۰۵'));
-  assert.ok(jalaliFa12.includes('۵:۰۵ ب.ظ'));
+  assert.ok(jalaliFa12.includes('\u2066۵:۰۵\u2069 ب.ظ'));
 
   // 3. pingAIProvider in Demo mode returns network_timeout (NOT bogus missing_api_key) when demo endpoint is unreachable
   const originalFetch = globalThis.fetch;
@@ -7860,6 +7860,67 @@ test('v1.1.1: demo/BYOK isolation, smart AI reminder promotion, Jalali/time-only
   assert.ok(settingsSrc.includes('errors.quotaOrRateLimit'));
   assert.ok(settingsSrc.includes('isDemoActive'));
   assert.equal(settingsSrc.includes('day-cutoff-grid'), false);
+});
+
+test('v1.1.2: per-task AI reminder extraction in boot_up/audit/chat, wrong-script hallucination guard & RTL LTR-isolated clock rendering', async () => {
+  const logic = await import('./logic');
+  const cal = await import('./calendar');
+
+  const refNow = new Date(2027, 0, 1, 1, 10, 0, 0).getTime(); // 2027-01-01 01:10 local
+
+  // 1. Exact user scenario: "چای بخورم (۱:۳۲)" strips "(۱:۳۲)" and schedules 01:32 cleanly
+  const faTea = logic.extractScheduleFromTaskTitle('چای بخورم (۱:۳۲)', refNow);
+  assert.ok(faTea);
+  assert.equal(faTea!.cleanTitle, 'چای بخورم');
+  assert.equal(new Date(faTea!.triggerAtMs).getHours(), 1);
+  assert.equal(new Date(faTea!.triggerAtMs).getMinutes(), 32);
+
+  // English equivalent
+  const enTea = logic.extractScheduleFromTaskTitle('Drink tea (1:32 am)', refNow);
+  assert.ok(enTea);
+  assert.equal(enTea!.cleanTitle, 'Drink tea');
+  assert.equal(new Date(enTea!.triggerAtMs).getHours(), 1);
+  assert.equal(new Date(enTea!.triggerAtMs).getMinutes(), 32);
+
+  // Durations stay untimed
+  assert.equal(logic.extractScheduleFromTaskTitle('مطالعه ۲۰ دقیقه', refNow), null);
+  assert.equal(logic.extractScheduleFromTaskTitle('20 min reading', refNow), null);
+  assert.equal(logic.extractScheduleFromTaskTitle('کار با لپ‌تاپ', refNow), null);
+
+  // 2. Wrong-script hallucination guard
+  assert.equal(
+    logic.isWrongScriptHallucinatedTask('Drink tea', 'الان میخوام لپ تاپ کار کنم ۱:۳۲ هم چای بخورم'),
+    true
+  );
+  assert.equal(
+    logic.isWrongScriptHallucinatedTask('فیکس باگ React', 'باگ React رو درست کنم'),
+    false
+  );
+  assert.equal(
+    logic.isWrongScriptHallucinatedTask('Buy bread', 'Buy bread tomorrow'),
+    false
+  );
+
+  // 3. RTL clock isolation in calendar.ts (prevents 32:01 reversal inside Persian/Arabic)
+  assert.equal(cal.formatTimeByClockFormat(1, 32, '24h', 'fa'), '\u2066۰۱:۳۲\u2069');
+  assert.equal(cal.formatTimeByClockFormat(13, 32, '12h', 'fa'), '\u2066۱:۳۲\u2069 ب.ظ');
+  assert.equal(cal.formatTimeByClockFormat(1, 32, '24h', 'en'), '01:32');
+
+  // 4. ReminderDateTimePicker forces dir="ltr" on both 24h and 12h clock rows
+  const pickerSrc = fs.readFileSync(new URL('../components/ReminderDateTimePicker.tsx', import.meta.url), 'utf8');
+  const ltrMatches = pickerSrc.match(/<div dir="ltr" className="flex(?: flex-wrap)? items-center gap-1\.5">/g) ?? [];
+  assert.equal(ltrMatches.length, 2, 'both 24h and 12h time selector rows must use dir="ltr"');
+
+  // 5. boot_up & boot_up_audit support scheduled_reminders & script guard
+  const promptSrc = fs.readFileSync(new URL('./masterPrompt.ts', import.meta.url), 'utf8');
+  assert.ok(promptSrc.includes('"scheduled_reminders":'));
+  assert.ok(promptSrc.includes('already_scheduled_reminders'));
+
+  const storeSrc = fs.readFileSync(new URL('../store/useVoidCatStore.ts', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes('bootScheduledReminders'));
+  assert.ok(storeSrc.includes('extractScheduleFromTaskTitle'));
+  assert.ok(storeSrc.includes('isWrongScriptHallucinatedTask'));
+  assert.ok(storeSrc.includes('createMutCount === 1'));
 });
 
 

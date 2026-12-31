@@ -459,6 +459,13 @@ export interface BootUpTaskPayload {
   is_extrovert_task: boolean;
   project_id: string | null;
   copyable_payload: string | null;
+  defer_until_iso?: string | null;
+}
+
+export interface BootUpScheduledReminderPayload {
+  title: string;
+  defer_until_iso: string;
+  priority?: TaskPriority | null;
 }
 
 export interface BootUpParseResponse {
@@ -474,6 +481,7 @@ export interface BootUpParseResponse {
   };
   primary_task: BootUpTaskPayload | null;
   hidden_queue: BootUpTaskPayload[];
+  scheduled_reminders?: BootUpScheduledReminderPayload[];
   archived_backlog: Array<{
     title: string;
     category: 'growth_skill' | 'mechanical_body';
