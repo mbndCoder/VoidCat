@@ -206,13 +206,29 @@ export async function setImmersiveFullscreen(enabled: boolean): Promise<void> {
 
 const STANDBY_STORAGE_KEY = 'voidcat_standby_ping_schedule_v1';
 const TASK_REMINDERS_STORAGE_KEY = 'voidcat_task_reminders_v1';
+const TIMED_NOTIFS_STORAGE_KEY = 'voidcat_timed_notifs_v1';
 const NOTIF_DEDUP_STORAGE_KEY = 'voidcat_notif_dedup_v1';
 const MAX_TIMEOUT_CHUNK_MS = 6 * 60 * 60 * 1000; // Re-arm in safe 6h chunks so multi-day schedules never overflow 32-bit timer
 
 let standbyTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let standbyListenersAttached = false;
+let notifHeartbeatHandle: ReturnType<typeof setInterval> | null = null;
+let tauriNotifListenerAttached = false;
 const taskReminderHandles = new Map<string, ReturnType<typeof setTimeout>>();
 const timedNotificationHandles = new Map<string, ReturnType<typeof setTimeout>>();
+
+export type NotificationDeliveryChannel =
+  | 'capacitor'
+  | 'tauri'
+  | 'web_direct'
+  | 'web_sw'
+  | 'in_app_only';
+
+export interface NotificationDispatchResult {
+  delivered: boolean;
+  via: NotificationDeliveryChannel;
+  error?: string;
+}
 
 function claimNotificationDispatch(dedupKey: string): boolean {
   if (typeof window === 'undefined') return true;
@@ -503,10 +519,18 @@ export function isEmbeddedIframe(): boolean {
   }
 }
 
+export function isCapacitorNative(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(getCapacitorLocalNotifications());
+}
+
 export function getCurrentNotificationPermission(): VoidNotificationPermissionState {
   if (typeof window === 'undefined') return 'unsupported';
   if (getCapacitorLocalNotifications()) {
     return 'Notification' in window ? Notification.permission : 'default';
+  }
+  if (typeof window.isSecureContext === 'boolean' && !window.isSecureContext) {
+    return 'unsupported';
   }
   if (!('Notification' in window)) {
     return 'unsupported';
@@ -534,6 +558,23 @@ function getTauriNotifInvoker():
   return w.__TAURI__?.core?.invoke ?? w.__TAURI_INTERNALS__?.invoke ?? null;
 }
 
+function getTauriEventListener():
+  | ((event: string, handler: (ev: { payload?: unknown }) => void) => Promise<() => void>)
+  | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    __TAURI__?: {
+      event?: {
+        listen?: (
+          event: string,
+          handler: (ev: { payload?: unknown }) => void
+        ) => Promise<() => void>;
+      };
+    };
+  };
+  return typeof w.__TAURI__?.event?.listen === 'function' ? w.__TAURI__.event.listen : null;
+}
+
 export async function getEffectiveNotificationPermission(): Promise<VoidNotificationPermissionState> {
   if (typeof window === 'undefined') return 'unsupported';
 
@@ -551,6 +592,20 @@ export async function getEffectiveNotificationPermission(): Promise<VoidNotifica
 
   const tauriInvoke = getTauriNotifInvoker();
   if (tauriInvoke && isTauriDesktop()) {
+    try {
+      const status = await tauriInvoke<{
+        supported?: boolean;
+        ok?: boolean;
+        error?: string | null;
+      }>('check_desktop_notification_status');
+      if (status && typeof status.ok === 'boolean') {
+        if (!status.supported) return 'unsupported';
+        if (!status.ok) return 'denied';
+        return 'granted';
+      }
+    } catch {
+      // Older desktop binary without custom command — probe plugin fallback
+    }
     try {
       const granted = await tauriInvoke<boolean | null>('plugin:notification|is_permission_granted');
       if (granted === true) return 'granted';
@@ -596,6 +651,9 @@ export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotif
     }
   }
 
+  if (typeof window.isSecureContext === 'boolean' && !window.isSecureContext) {
+    return 'unsupported';
+  }
   if (!('Notification' in window)) {
     return 'unsupported';
   }
@@ -608,24 +666,43 @@ export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotif
   }
 
   try {
-    // Support both Promise-based and legacy callback-based Notification.requestPermission
+    const embedded = isEmbeddedIframe();
+    // Prefer standard Promise-based Notification.requestPermission() so Chromium/Firefox/Safari
+    // keep transient user activation cleanly without callback/Promise double-settlement bugs.
     const result = await new Promise<NotificationPermission>((resolve) => {
       let settled = false;
+      let timerId: ReturnType<typeof setTimeout> | null = null;
       const done = (p: NotificationPermission) => {
         if (!settled) {
           settled = true;
+          if (timerId) clearTimeout(timerId);
           resolve(p);
         }
       };
-      const maybePromise = Notification.requestPermission((cbPerm) => done(cbPerm));
-      if (maybePromise && typeof (maybePromise as Promise<NotificationPermission>).then === 'function') {
-        (maybePromise as Promise<NotificationPermission>).then(done).catch(() => done('denied'));
+      try {
+        const maybePromise = Notification.requestPermission();
+        if (
+          maybePromise &&
+          typeof (maybePromise as Promise<NotificationPermission>).then === 'function'
+        ) {
+          (maybePromise as Promise<NotificationPermission>)
+            .then(done)
+            .catch(() => done(Notification.permission));
+        } else {
+          Notification.requestPermission((cbPerm) => done(cbPerm));
+        }
+      } catch {
+        // Legacy callback-only browser fallback
+        Notification.requestPermission((cbPerm) => done(cbPerm));
       }
-      // Safety timeout if browser silently suppresses prompt inside a cross-origin iframe
-      setTimeout(() => done(Notification.permission), 3500);
+      // Only short-timeout inside a cross-origin iframe where prompts can be silently dropped;
+      // on normal tabs never abort early while the user is reading the permission dialog.
+      if (embedded) {
+        timerId = setTimeout(() => done(Notification.permission), 3500);
+      }
     });
 
-    if (result === 'default' && isEmbeddedIframe()) {
+    if (result === 'default' && embedded) {
       return 'iframe_blocked';
     }
     return result;
@@ -636,22 +713,26 @@ export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotif
 
 export const requestNotificationPermissionSafe = requestNotificationPermissionIfNeeded;
 
-async function dispatchGentleNotification(
+async function dispatchGentleNotificationDetailed(
   title: string,
   body: string,
   tag: string,
   opts?: { skipInAppChime?: boolean; silentOsOnly?: boolean; allowPermissionPrompt?: boolean }
-): Promise<boolean> {
+): Promise<NotificationDispatchResult> {
   // Always notify any mounted in-app toast listener unless caller explicitly wants background OS-only silent ping
   if (!opts?.silentOsOnly) {
     emitInAppNotification({ title, body, tag });
   }
 
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined') {
+    return { delivered: false, via: 'in_app_only' };
+  }
 
   const isForegroundVisible =
     typeof document !== 'undefined' && document.visibilityState === 'visible';
   let osDelivered = false;
+  let via: NotificationDeliveryChannel = 'in_app_only';
+  let lastError: string | undefined;
 
   // Prefer native Capacitor LocalNotifications immediate dispatch when wrapped natively.
   // Omit `schedule` so Android posts instantaneously via NotificationManager.notify()
@@ -687,35 +768,56 @@ async function dispatchGentleNotification(
           ],
         });
         osDelivered = true;
+        via = 'capacitor';
       }
-    } catch {
-      // fall through to Web Notification API
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
   }
 
-  // Native Tauri desktop notification plugin (Linux notify-rust, Windows toast, macOS UserNotifications)
+  // Native Tauri desktop backend: uses notify-rust directly so real D-Bus/macOS/Windows errors propagate
+  // (unlike tauri-plugin-notification's Linux show_tracked which silently swallows errors).
   if (!osDelivered && isTauriDesktop()) {
     const tauriInvoke = getTauriNotifInvoker();
     if (tauriInvoke) {
       try {
-        let granted = await tauriInvoke<boolean | null>('plugin:notification|is_permission_granted');
-        if (granted !== true && opts?.allowPermissionPrompt) {
-          const perm = await tauriInvoke<string>('plugin:notification|request_permission');
-          granted = perm === 'granted';
+        await tauriInvoke('show_desktop_notification', {
+          title,
+          body,
+          silent: Boolean(opts?.silentOsOnly),
+        });
+        osDelivered = true;
+        via = 'tauri';
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        // Only fall back to plugin:notification|notify if the custom command itself is missing (older binary)
+        const errText = lastError.toLowerCase();
+        const commandMissing =
+          errText.includes('not found') || errText.includes('unknown command');
+        if (commandMissing) {
+          try {
+            let granted = await tauriInvoke<boolean | null>('plugin:notification|is_permission_granted');
+            if (granted !== true && opts?.allowPermissionPrompt) {
+              const perm = await tauriInvoke<string>('plugin:notification|request_permission');
+              granted = perm === 'granted';
+            }
+            if (granted === true) {
+              await tauriInvoke('plugin:notification|notify', {
+                options: { title, body },
+              });
+              osDelivered = true;
+              via = 'tauri';
+              lastError = undefined;
+            }
+          } catch (pluginErr) {
+            lastError = pluginErr instanceof Error ? pluginErr.message : String(pluginErr);
+          }
         }
-        if (granted === true) {
-          await tauriInvoke('plugin:notification|notify', {
-            options: { title, body },
-          });
-          osDelivered = true;
-        }
-      } catch {
-        // fall through to Web Notification API
       }
     }
   }
 
-  if (!osDelivered && 'Notification' in window && Notification.permission === 'granted') {
+  if (!osDelivered && !isTauriDesktop() && 'Notification' in window && Notification.permission === 'granted') {
     const isMobileWeb =
       typeof navigator !== 'undefined' && /android|iphone|ipad|ipod/i.test(navigator.userAgent);
     const notifTag =
@@ -728,38 +830,54 @@ async function dispatchGentleNotification(
       badge: '/cat/voidcat_icon_192.png',
     };
 
-    // On desktop web browsers, direct Notification API pops up immediately and reliably
-    // (never hangs waiting on an unready SW). On Android/mobile browsers, SW showNotification
-    // is required because new Notification(...) throws Illegal constructor.
-    if (!isMobileWeb) {
-      try {
-        new Notification(title, notifOptions);
-        osDelivered = true;
-      } catch {
-        osDelivered = false;
-      }
-    }
-
-    if (!osDelivered && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const trySwNotification = async (): Promise<boolean> => {
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false;
       try {
         const reg =
           (await navigator.serviceWorker.getRegistration()) ??
           (await registerNotificationServiceWorker());
         if (reg && typeof reg.showNotification === 'function') {
           await reg.showNotification(title, notifOptions);
-          osDelivered = true;
+          via = 'web_sw';
+          return true;
         }
-      } catch {
-        // Fallback to direct Notification constructor below
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
       }
-    }
+      return false;
+    };
 
-    if (!osDelivered && isMobileWeb) {
+    const tryDirectNotification = (): boolean => {
       try {
-        new Notification(title, notifOptions);
-        osDelivered = true;
-      } catch {
-        osDelivered = false;
+        const n = new Notification(title, notifOptions);
+        n.onclick = () => {
+          try {
+            window.focus();
+            n.close();
+          } catch {
+            // ignore
+          }
+        };
+        via = 'web_direct';
+        return true;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        return false;
+      }
+    };
+
+    // On mobile web, SW showNotification is required (new Notification throws Illegal constructor).
+    // On backgrounded desktop tabs, prefer SW so OS Notification Center stays persistent & click focuses tab.
+    // On foreground desktop tabs, direct Notification pops up instantly without waiting for SW readiness.
+    if (isMobileWeb || !isForegroundVisible) {
+      osDelivered = await trySwNotification();
+      if (!osDelivered) {
+        osDelivered = tryDirectNotification();
+      }
+    } else {
+      osDelivered = tryDirectNotification();
+      if (!osDelivered) {
+        osDelivered = await trySwNotification();
       }
     }
   }
@@ -770,7 +888,30 @@ async function dispatchGentleNotification(
     playVoidSoundCue(true, 'gentle_ping');
   }
 
-  return osDelivered;
+  return {
+    delivered: osDelivered,
+    via,
+    ...(lastError && !osDelivered ? { error: lastError } : {}),
+  };
+}
+
+async function dispatchGentleNotification(
+  title: string,
+  body: string,
+  tag: string,
+  opts?: { skipInAppChime?: boolean; silentOsOnly?: boolean; allowPermissionPrompt?: boolean }
+): Promise<boolean> {
+  const res = await dispatchGentleNotificationDetailed(title, body, tag, opts);
+  return res.delivered;
+}
+
+export async function sendTestNotificationDetailed(
+  title: string,
+  body: string
+): Promise<NotificationDispatchResult> {
+  return dispatchGentleNotificationDetailed(title, body, 'voidcat-test-notification', {
+    allowPermissionPrompt: true,
+  });
 }
 
 export async function sendTestSilentNotification(title: string, body: string): Promise<boolean> {
@@ -826,7 +967,11 @@ function armStandbyTimerFromStorage(): void {
   const remaining = scheduled.triggerAtMs - Date.now();
   if (remaining <= 0) {
     clearStoredStandby();
-    if (!getCapacitorLocalNotifications() && claimNotificationDispatch(`standby:${scheduled.triggerAtMs}`)) {
+    if (
+      !getCapacitorLocalNotifications() &&
+      !isTauriDesktop() &&
+      claimNotificationDispatch(`standby:${scheduled.triggerAtMs}`)
+    ) {
       void dispatchGentleNotification('VoidCat', scheduled.message, 'voidcat-standby-ping');
     }
     return;
@@ -916,7 +1061,11 @@ function armTaskRemindersFromStorage(): void {
   }
 
   for (const item of dueList) {
-    if (!getCapacitorLocalNotifications() && claimNotificationDispatch(`task:${item.taskId}:${item.triggerAtMs}`)) {
+    if (
+      !getCapacitorLocalNotifications() &&
+      !isTauriDesktop() &&
+      claimNotificationDispatch(`task:${item.taskId}:${item.triggerAtMs}`)
+    ) {
       void dispatchGentleNotification(
         item.title || 'VoidCat',
         item.body,
@@ -937,29 +1086,224 @@ function armTaskRemindersFromStorage(): void {
   }
 }
 
+interface StoredTimedNotif {
+  tag: 'voidcat-break-end' | 'voidcat-pomodoro-end';
+  triggerAtMs: number;
+  title: string;
+  body: string;
+}
+
+function readStoredTimedNotifs(): StoredTimedNotif[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(TIMED_NOTIFS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (r): r is StoredTimedNotif =>
+        r &&
+        (r.tag === 'voidcat-break-end' || r.tag === 'voidcat-pomodoro-end') &&
+        typeof r.triggerAtMs === 'number' &&
+        Number.isFinite(r.triggerAtMs) &&
+        typeof r.body === 'string'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredTimedNotifs(list: StoredTimedNotif[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (list.length === 0) {
+      window.localStorage.removeItem(TIMED_NOTIFS_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(TIMED_NOTIFS_STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function armTimedNotifsFromStorage(): void {
+  timedNotificationHandles.forEach((handle) => clearTimeout(handle));
+  timedNotificationHandles.clear();
+
+  const stored = readStoredTimedNotifs();
+  if (stored.length === 0) return;
+
+  const now = Date.now();
+  const remainingList: StoredTimedNotif[] = [];
+  const dueList: StoredTimedNotif[] = [];
+
+  for (const item of stored) {
+    if (item.triggerAtMs - now <= 0) {
+      dueList.push(item);
+    } else {
+      remainingList.push(item);
+    }
+  }
+
+  if (remainingList.length !== stored.length) {
+    writeStoredTimedNotifs(remainingList);
+  }
+
+  for (const item of dueList) {
+    if (
+      !getCapacitorLocalNotifications() &&
+      !isTauriDesktop() &&
+      claimNotificationDispatch(`timed:${item.tag}:${item.triggerAtMs}`)
+    ) {
+      void dispatchGentleNotification(item.title || 'VoidCat', item.body, item.tag);
+    }
+  }
+  if (getCapacitorLocalNotifications()) return;
+
+  for (const item of remainingList) {
+    const delay = Math.max(500, item.triggerAtMs - now);
+    const chunk = Math.min(delay, MAX_TIMEOUT_CHUNK_MS);
+    const handle = setTimeout(() => {
+      timedNotificationHandles.delete(item.tag);
+      armTimedNotifsFromStorage();
+    }, chunk);
+    timedNotificationHandles.set(item.tag, handle);
+  }
+}
+
+function scheduleTauriDesktopNotif(
+  tag: string,
+  triggerAtMs: number,
+  title: string,
+  body: string,
+  silent = false
+): void {
+  if (!isTauriDesktop()) return;
+  const tauriInvoke = getTauriNotifInvoker();
+  if (!tauriInvoke) return;
+  void tauriInvoke('schedule_desktop_notification', {
+    tag,
+    triggerAtMs,
+    title,
+    body,
+    silent,
+  }).catch(() => undefined);
+}
+
+function cancelTauriDesktopNotif(tag: string): void {
+  if (!isTauriDesktop()) return;
+  const tauriInvoke = getTauriNotifInvoker();
+  if (!tauriInvoke) return;
+  void tauriInvoke('cancel_desktop_notification', { tag }).catch(() => undefined);
+}
+
 function ensureStandbyLifecycleListeners(): void {
   if (standbyListenersAttached || typeof window === 'undefined') return;
   standbyListenersAttached = true;
   const recheck = () => {
-    if (document.visibilityState === 'visible') {
-      armStandbyTimerFromStorage();
-      armTaskRemindersFromStorage();
-    }
-  };
-  document.addEventListener('visibilitychange', recheck);
-  window.addEventListener('focus', () => {
     armStandbyTimerFromStorage();
+    armTimedNotifsFromStorage();
     armTaskRemindersFromStorage();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      recheck();
+    }
   });
+  window.addEventListener('focus', recheck);
+
+  // Wall-clock reconciliation heartbeat so background-throttled tabs/webviews catch up promptly
+  if (!notifHeartbeatHandle) {
+    notifHeartbeatHandle = setInterval(recheck, 10_000);
+  }
+
+  // Subscribe to native Tauri Rust scheduler fired events so in-app toast & gentle chime sync cleanly
+  if (!tauriNotifListenerAttached && isTauriDesktop()) {
+    const listen = getTauriEventListener();
+    if (listen) {
+      tauriNotifListenerAttached = true;
+      void listen('voidcat-desktop-notif-fired', (ev) => {
+        const p = ev.payload as
+          | { tag?: string; title?: string; body?: string; ok?: boolean }
+          | undefined;
+        if (!p?.tag || !p?.body) return;
+        if (p.tag === 'voidcat-standby-ping') {
+          clearStoredStandby();
+        } else if (p.tag === 'voidcat-break-end' || p.tag === 'voidcat-pomodoro-end') {
+          const next = readStoredTimedNotifs().filter((x) => x.tag !== p.tag);
+          writeStoredTimedNotifs(next);
+        } else if (p.tag.startsWith('task-')) {
+          const taskId = p.tag.slice(5);
+          const next = readStoredTaskReminders().filter((x) => x.taskId !== taskId);
+          writeStoredTaskReminders(next);
+        }
+        emitInAppNotification({
+          title: p.title || 'VoidCat',
+          body: p.body,
+          tag: p.tag,
+        });
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          playVoidSoundCue(true, 'gentle_ping');
+        }
+      }).catch(() => {
+        tauriNotifListenerAttached = false;
+      });
+    }
+  }
+}
+
+export function getScheduledRemindersCount(): number {
+  const now = Date.now();
+  let count = 0;
+  const standby = readStoredStandby();
+  if (standby && standby.triggerAtMs > now) count += 1;
+  count += readStoredTimedNotifs().filter((r) => r.triggerAtMs > now).length;
+  count += readStoredTaskReminders().filter((r) => r.triggerAtMs > now).length;
+  return count;
 }
 
 export function cancelStandbyPing(): void {
   clearStoredStandby();
+  cancelTauriDesktopNotif('voidcat-standby-ping');
+  if (typeof window !== 'undefined') {
+    const cap = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalNotifications?: {
+              cancel?: (opts: unknown) => Promise<void>;
+            };
+          };
+        };
+      }
+    ).Capacitor;
+    if (cap?.Plugins?.LocalNotifications?.cancel) {
+      void cap.Plugins.LocalNotifications.cancel({ notifications: [{ id: 7701 }] }).catch(
+        () => undefined
+      );
+    }
+  }
 }
 
 export function resumePersistedStandbyPing(): void {
   ensureStandbyLifecycleListeners();
+  const now = Date.now();
+  const standby = readStoredStandby();
+  if (standby && standby.triggerAtMs > now) {
+    scheduleTauriDesktopNotif('voidcat-standby-ping', standby.triggerAtMs, 'VoidCat', standby.message);
+  }
+  for (const t of readStoredTimedNotifs()) {
+    if (t.triggerAtMs > now) {
+      scheduleTauriDesktopNotif(t.tag, t.triggerAtMs, t.title || 'VoidCat', t.body);
+    }
+  }
+  for (const r of readStoredTaskReminders()) {
+    if (r.triggerAtMs > now) {
+      scheduleTauriDesktopNotif(`task-${r.taskId}`, r.triggerAtMs, r.title || 'VoidCat', r.body);
+    }
+  }
   armStandbyTimerFromStorage();
+  armTimedNotifsFromStorage();
   armTaskRemindersFromStorage();
 }
 
@@ -1044,30 +1388,13 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     }
 
     if (!nativeScheduled) {
+      scheduleTauriDesktopNotif('voidcat-standby-ping', safeTriggerAt, 'VoidCat', body);
       armStandbyTimerFromStorage();
     }
   }
 
   cancelStandbyPing(): void {
-    clearStoredStandby();
-    if (typeof window !== 'undefined') {
-      const cap = (
-        window as unknown as {
-          Capacitor?: {
-            Plugins?: {
-              LocalNotifications?: {
-                cancel?: (opts: unknown) => Promise<void>;
-              };
-            };
-          };
-        }
-      ).Capacitor;
-      if (cap?.Plugins?.LocalNotifications?.cancel) {
-        void cap.Plugins.LocalNotifications.cancel({ notifications: [{ id: 7701 }] }).catch(
-          () => undefined
-        );
-      }
-    }
+    cancelStandbyPing();
   }
 
   async notifyBreakEnded(
@@ -1142,18 +1469,14 @@ class DefaultWebPlatformBridge implements PlatformBridge {
 
     if (nativeScheduled) return;
 
-    // Web/PWA fallback timer: re-arm in safe 6h chunks until triggerAtMs arrives
-    const armChunk = () => {
-      const remaining = triggerAtMs - Date.now();
-      if (remaining <= 0) {
-        timedNotificationHandles.delete(tag);
-        void dispatchGentleNotification(title, body, tag);
-        return;
-      }
-      const handle = setTimeout(armChunk, Math.min(remaining, MAX_TIMEOUT_CHUNK_MS));
-      timedNotificationHandles.set(tag, handle);
-    };
-    armChunk();
+    const nextTimed = [
+      ...readStoredTimedNotifs().filter((x) => x.tag !== tag),
+      { tag, triggerAtMs, title, body },
+    ];
+    writeStoredTimedNotifs(nextTimed);
+    ensureStandbyLifecycleListeners();
+    scheduleTauriDesktopNotif(tag, triggerAtMs, title, body);
+    armTimedNotifsFromStorage();
   }
 
   cancelTimedNotification(tag: 'voidcat-break-end' | 'voidcat-pomodoro-end'): void {
@@ -1162,6 +1485,9 @@ class DefaultWebPlatformBridge implements PlatformBridge {
       clearTimeout(existing);
       timedNotificationHandles.delete(tag);
     }
+    const nextTimed = readStoredTimedNotifs().filter((x) => x.tag !== tag);
+    writeStoredTimedNotifs(nextTimed);
+    cancelTauriDesktopNotif(tag);
     if (typeof window !== 'undefined') {
       const notifId = tag === 'voidcat-break-end' ? 7703 : 7704;
       const cap = (
@@ -1234,6 +1560,12 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     }
 
     if (!nativeScheduled) {
+      scheduleTauriDesktopNotif(
+        `task-${taskId}`,
+        safeTrigger,
+        title || 'VoidCat',
+        cleanBody
+      );
       armTaskRemindersFromStorage();
     }
   }
@@ -1246,6 +1578,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     }
     const nextList = readStoredTaskReminders().filter((r) => r.taskId !== taskId);
     writeStoredTaskReminders(nextList);
+    cancelTauriDesktopNotif(`task-${taskId}`);
 
     if (typeof window !== 'undefined') {
       const cap = (

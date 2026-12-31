@@ -108,14 +108,35 @@ function cacheOneAvatar(src: string): Promise<void> {
 export function preloadVoidCatAvatars(): void {
   if (typeof window === 'undefined' || preloadStarted) return;
   preloadStarted = true;
-  const uniqueSrcs = new Set([
-    ...Object.values(FULL_ASSETS),
-    ...Object.values(ICON_ASSETS),
-    COACH_TALK_ASSET,
-  ]);
-  uniqueSrcs.forEach((src) => {
+  // Load primary visible avatars first, then warm remaining states when idle so first paint
+  // and initial API requests aren't starved on slower connections or low-RAM phones.
+  const prioritySrcs = [FULL_ASSETS.ready, ICON_ASSETS.ready, FULL_ASSETS.thinking];
+  const prioritySet = new Set(prioritySrcs);
+  prioritySrcs.forEach((src) => {
     void cacheOneAvatar(src);
   });
+
+  const warmRest = () => {
+    const restSrcs = new Set([
+      ...Object.values(FULL_ASSETS),
+      ...Object.values(ICON_ASSETS),
+      COACH_TALK_ASSET,
+    ]);
+    restSrcs.forEach((src) => {
+      if (!prioritySet.has(src)) {
+        void cacheOneAvatar(src);
+      }
+    });
+  };
+
+  const w = window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof w.requestIdleCallback === 'function') {
+    w.requestIdleCallback(warmRest, { timeout: 1500 });
+  } else {
+    window.setTimeout(warmRest, 600);
+  }
 }
 
 interface VoidCatAvatarProps {

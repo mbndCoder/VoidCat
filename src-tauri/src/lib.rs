@@ -1,10 +1,14 @@
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(target_os = "linux")]
+use tauri::Manager;
+use tauri::{AppHandle, Emitter, State};
 
 const NATIVE_MIC_CHUNK_SAMPLES: usize = 1280; // 80ms @ 16 kHz = 2,560 bytes raw Int16 LE PCM
 
@@ -98,6 +102,289 @@ fn push_interleaved_to_mono<T: cpal::Sample>(
         }
         mono.push(sum / (frame.len().max(1) as f32));
     }
+}
+
+#[derive(Clone, Debug)]
+struct ScheduledDesktopNotif {
+    tag: String,
+    trigger_at_ms: i64,
+    title: String,
+    body: String,
+    silent: bool,
+}
+
+#[derive(Clone, Default)]
+struct DesktopNotifScheduler {
+    inner: Arc<(Mutex<HashMap<String, ScheduledDesktopNotif>>, Condvar)>,
+    started: Arc<AtomicBool>,
+}
+
+#[derive(Serialize)]
+struct DesktopNotifStatus {
+    supported: bool,
+    ok: bool,
+    backend: &'static str,
+    error: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct DesktopNotifFiredPayload {
+    tag: String,
+    title: String,
+    body: String,
+    ok: bool,
+    error: Option<String>,
+}
+
+fn now_epoch_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn send_native_desktop_notification(
+    title: &str,
+    body: &str,
+    silent: bool,
+) -> Result<(), String> {
+    let mut n = notify_rust::Notification::new();
+    n.summary(title).body(body);
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        n.appname("VoidCat").auto_icon();
+        if silent {
+            n.hint(notify_rust::Hint::SuppressSound(true));
+        }
+        return n
+            .show()
+            .map(|_| ())
+            .map_err(|e| format!("DBUS_NOTIFY_FAILED: {e}"));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = silent;
+        let _ = notify_rust::set_application(if tauri::is_dev() {
+            "com.apple.Terminal"
+        } else {
+            "app.voidcat.desktop"
+        });
+        return n
+            .show()
+            .map(|_| ())
+            .map_err(|e| format!("MACOS_NOTIFY_FAILED: {e}"));
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let _ = silent;
+        n.appname("VoidCat");
+        if let Ok(exe) = tauri::utils::platform::current_exe() {
+            if let Some(exe_dir) = exe.parent() {
+                let curr_dir = exe_dir.display().to_string();
+                let sep = std::path::MAIN_SEPARATOR;
+                if !(curr_dir.ends_with(&format!("{sep}target{sep}debug"))
+                    || curr_dir.ends_with(&format!("{sep}target{sep}release")))
+                {
+                    n.app_id("app.voidcat.desktop");
+                }
+            }
+        }
+        return n
+            .show()
+            .map(|_| ())
+            .map_err(|e| format!("WINDOWS_NOTIFY_FAILED: {e}"));
+    }
+
+    #[cfg(not(any(unix, target_os = "windows", target_os = "macos")))]
+    {
+        let _ = silent;
+        Err("UNSUPPORTED_DESKTOP_PLATFORM".to_string())
+    }
+}
+
+fn ensure_scheduler_thread(scheduler: &DesktopNotifScheduler, app: &AppHandle) {
+    if scheduler
+        .started
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let shared = Arc::clone(&scheduler.inner);
+    let app_handle = app.clone();
+    std::thread::Builder::new()
+        .name("voidcat-notif-scheduler".into())
+        .spawn(move || {
+            let (lock, cvar) = &*shared;
+            loop {
+                let mut due: Vec<ScheduledDesktopNotif> = Vec::new();
+                {
+                    let mut map = match lock.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
+                    };
+                    loop {
+                        let now = now_epoch_ms();
+                        let mut next_due_ms: Option<i64> = None;
+                        let mut due_keys: Vec<String> = Vec::new();
+                        for (k, entry) in map.iter() {
+                            if entry.trigger_at_ms <= now {
+                                due_keys.push(k.clone());
+                            } else {
+                                next_due_ms = Some(match next_due_ms {
+                                    Some(prev) => prev.min(entry.trigger_at_ms),
+                                    None => entry.trigger_at_ms,
+                                });
+                            }
+                        }
+                        if !due_keys.is_empty() {
+                            for k in due_keys {
+                                if let Some(entry) = map.remove(&k) {
+                                    due.push(entry);
+                                }
+                            }
+                            break;
+                        }
+                        let wait_dur = match next_due_ms {
+                            Some(t) => {
+                                let diff = (t - now).max(250).min(30_000) as u64;
+                                Duration::from_millis(diff)
+                            }
+                            None => Duration::from_secs(30),
+                        };
+                        let res = match cvar.wait_timeout(map, wait_dur) {
+                            Ok((g, _)) => g,
+                            Err(e) => e.into_inner().0,
+                        };
+                        map = res;
+                    }
+                }
+                for entry in due {
+                    let res = send_native_desktop_notification(
+                        &entry.title,
+                        &entry.body,
+                        entry.silent,
+                    );
+                    let (ok, error) = match res {
+                        Ok(()) => (true, None),
+                        Err(err) => (false, Some(err)),
+                    };
+                    let _ = app_handle.emit(
+                        "voidcat-desktop-notif-fired",
+                        DesktopNotifFiredPayload {
+                            tag: entry.tag,
+                            title: entry.title,
+                            body: entry.body,
+                            ok,
+                            error,
+                        },
+                    );
+                }
+            }
+        })
+        .ok();
+}
+
+#[tauri::command]
+fn check_desktop_notification_status() -> DesktopNotifStatus {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        return match notify_rust::get_capabilities() {
+            Ok(_) => DesktopNotifStatus {
+                supported: true,
+                ok: true,
+                backend: "xdg_dbus",
+                error: None,
+            },
+            Err(e) => DesktopNotifStatus {
+                supported: true,
+                ok: false,
+                backend: "xdg_dbus",
+                error: Some(format!("DBUS_UNAVAILABLE: {e}")),
+            },
+        };
+    }
+    #[cfg(target_os = "macos")]
+    {
+        DesktopNotifStatus {
+            supported: true,
+            ok: true,
+            backend: "macos",
+            error: None,
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        DesktopNotifStatus {
+            supported: true,
+            ok: true,
+            backend: "windows",
+            error: None,
+        }
+    }
+    #[cfg(not(any(unix, target_os = "windows", target_os = "macos")))]
+    {
+        DesktopNotifStatus {
+            supported: false,
+            ok: false,
+            backend: "unsupported",
+            error: Some("UNSUPPORTED_DESKTOP_PLATFORM".to_string()),
+        }
+    }
+}
+
+#[tauri::command]
+fn show_desktop_notification(
+    title: String,
+    body: String,
+    silent: Option<bool>,
+) -> Result<(), String> {
+    send_native_desktop_notification(&title, &body, silent.unwrap_or(false))
+}
+
+#[tauri::command]
+fn schedule_desktop_notification(
+    app: AppHandle,
+    scheduler: State<'_, DesktopNotifScheduler>,
+    tag: String,
+    trigger_at_ms: f64,
+    title: String,
+    body: String,
+    silent: Option<bool>,
+) -> Result<(), String> {
+    if !trigger_at_ms.is_finite() {
+        return Err("INVALID_TRIGGER_TIME".to_string());
+    }
+    ensure_scheduler_thread(&scheduler, &app);
+    let (lock, cvar) = &*scheduler.inner;
+    let mut map = lock.lock().map_err(|_| "SCHEDULER_LOCK_POISONED".to_string())?;
+    map.insert(
+        tag.clone(),
+        ScheduledDesktopNotif {
+            tag,
+            trigger_at_ms: trigger_at_ms as i64,
+            title,
+            body,
+            silent: silent.unwrap_or(false),
+        },
+    );
+    cvar.notify_all();
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_desktop_notification(
+    scheduler: State<'_, DesktopNotifScheduler>,
+    tag: String,
+) -> Result<(), String> {
+    let (lock, cvar) = &*scheduler.inner;
+    let mut map = lock.lock().map_err(|_| "SCHEDULER_LOCK_POISONED".to_string())?;
+    map.remove(&tag);
+    cvar.notify_all();
+    Ok(())
 }
 
 #[tauri::command]
@@ -279,6 +566,7 @@ fn start_native_mic(
 pub fn run() {
     tauri::Builder::default()
         .manage(NativeMicState::default())
+        .manage(DesktopNotifScheduler::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -332,7 +620,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sync_voidcat_widget,
             start_native_mic,
-            stop_native_mic
+            stop_native_mic,
+            check_desktop_notification_status,
+            show_desktop_notification,
+            schedule_desktop_notification,
+            cancel_desktop_notification
         ])
         .run(tauri::generate_context!())
         .expect("error while running VoidCat");

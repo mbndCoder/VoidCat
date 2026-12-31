@@ -1509,9 +1509,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           })
           .catch(() => undefined);
 
-        if (settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) {
-          resumePersistedStandbyPing();
-        }
+        resumePersistedStandbyPing();
         if (!settings.silentStandbyPingEnabled) {
           cancelStandbyPing();
         }
@@ -1519,6 +1517,26 @@ export const useVoidCatStore = create<VoidCatStore>()(
         // Promote any scheduled/deferred tasks whose reminder timestamp has already arrived
         await get().checkDueScheduledTasks();
         syncMemoryRemindersToPlatform(hydratedMemory.coreMemoryText, now);
+        if (settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) {
+          for (const dt of get().tasks) {
+            if (
+              dt.status === 'deferred' &&
+              typeof dt.deferralUntil === 'number' &&
+              dt.deferralUntil > now
+            ) {
+              const leadMs =
+                dt.priority === 'CRITICAL' && dt.deferralUntil - now >= 60 * 60_000
+                  ? 15 * 60_000
+                  : 0;
+              void platformBridge.scheduleTaskReminder?.(
+                dt.id,
+                Math.max(now + 5000, dt.deferralUntil - leadMs),
+                'VoidCat',
+                dt.title
+              );
+            }
+          }
+        }
 
         await platformBridge.syncWidgetState(
           nextStation === 'hibernation'
@@ -1831,6 +1849,34 @@ export const useVoidCatStore = create<VoidCatStore>()(
         if (patch.breakEndNudgeEnabled === false) {
           platformBridge.cancelTimedNotification?.('voidcat-break-end');
           platformBridge.cancelTimedNotification?.('voidcat-pomodoro-end');
+        } else if (patch.breakEndNudgeEnabled === true) {
+          const curState = get();
+          const nowMs = Date.now();
+          if (curState.activeTimerId) {
+            syncPomodoroEndNotification(curState, nowMs);
+          }
+          if (curState.activeRestTimerId) {
+            const activeRest = curState.timerSessions.find(
+              (ts) => ts.id === curState.activeRestTimerId
+            );
+            const restMinutes = activeRest?.restAgreedMinutes ?? 0;
+            if (activeRest?.restStartedAt && restMinutes > 0) {
+              const restEndMs = activeRest.restStartedAt + restMinutes * 60_000;
+              if (restEndMs > nowMs) {
+                void platformBridge.scheduleTimedNotification?.(
+                  'voidcat-break-end',
+                  restEndMs,
+                  'VoidCat',
+                  buildDynamicNotificationBody({
+                    kind: 'break_ended',
+                    lang: next.uiLanguage,
+                    taskTitle: curState.getActiveTask()?.title,
+                    minutes: restMinutes,
+                  })
+                );
+              }
+            }
+          }
         }
         broadcastChange('settings');
       },

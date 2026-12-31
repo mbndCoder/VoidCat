@@ -334,15 +334,16 @@ export const ZenTunnelView: React.FC = () => {
     return () => window.removeEventListener('keydown', onEsc);
   }, [pendingTimerCheck, dismissTimerCheck]);
 
-  // Timestamp-backed live tick (sleep-safe, 500ms edge alignment + immediate wakeup on tab focus)
+  // Timestamp-backed live tick (sleep-safe, runs ONLY when actively ticking to save CPU & battery)
   useEffect(() => {
     const syncNow = () => setNowMs(Date.now());
     syncNow();
-    const id = setInterval(syncNow, 500);
+    const isRunning = Boolean(activeTimer && !isTimerPaused);
+    const id = isRunning ? setInterval(syncNow, 1000) : null;
     window.addEventListener('focus', syncNow);
     document.addEventListener('visibilitychange', syncNow);
     return () => {
-      clearInterval(id);
+      if (id) clearInterval(id);
       window.removeEventListener('focus', syncNow);
       document.removeEventListener('visibilitychange', syncNow);
     };
@@ -843,7 +844,7 @@ export const ZenTunnelView: React.FC = () => {
         {showSoftOverrunNudge && activeTask && !stealth && (
           <div
             data-testid="timer-overrun-nudge"
-            className="mt-2.5 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--vc-amber)]"
+            className="mt-2 inline-flex items-center gap-1.5 text-xs text-[var(--vc-amber)]/90"
           >
             <span>
               {translate(lang, 'tunnel.overrunHint', {
@@ -853,19 +854,13 @@ export const ZenTunnelView: React.FC = () => {
             </span>
             <button
               type="button"
-              data-testid="timer-overrun-continue-btn"
-              onClick={() => setOverrunSnoozeExtraMin((v) => v + 10)}
-              className="rounded-lg border border-[var(--vc-amber)]/45 px-2.5 py-1 text-xs hover:bg-[var(--vc-amber)]/10 transition-colors"
+              data-testid="timer-overrun-dismiss-btn"
+              onClick={() => setOverrunSnoozeExtraMin((v) => v + 15)}
+              aria-label={translate(lang, 'hud.close')}
+              title={translate(lang, 'hud.close')}
+              className="min-h-[24px] min-w-[24px] inline-flex items-center justify-center rounded-md text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-colors"
             >
-              {translate(lang, 'tunnel.overrunContinue')}
-            </button>
-            <button
-              type="button"
-              data-testid="timer-overrun-stop-btn"
-              onClick={() => void stopAndLogWorkTimer()}
-              className="rounded-lg border border-[var(--vc-border)] px-2.5 py-1 text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] transition-colors"
-            >
-              {translate(lang, 'tunnel.overrunStop')}
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -1823,17 +1818,26 @@ export const UrgeSurfingView: React.FC = () => {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const sync = () => setNowMs(Date.now());
-    sync();
-    const id = setInterval(sync, 500);
+    let id: ReturnType<typeof setInterval> | undefined;
+    const sync = () => {
+      const now = Date.now();
+      setNowMs(now);
+      if (id && urgeStartedAt && now - urgeStartedAt >= urgeDurationMs) {
+        clearInterval(id);
+        id = undefined;
+      }
+    };
+    const isActive = Boolean(urgeStartedAt && Date.now() - urgeStartedAt < urgeDurationMs);
+    setNowMs(Date.now());
+    id = isActive ? setInterval(sync, 1000) : undefined;
     window.addEventListener('focus', sync);
     document.addEventListener('visibilitychange', sync);
     return () => {
-      clearInterval(id);
+      if (id) clearInterval(id);
       window.removeEventListener('focus', sync);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, [urgeStartedAt]);
+  }, [urgeStartedAt, urgeDurationMs]);
 
   const elapsed = urgeStartedAt ? calcElapsedMs(urgeStartedAt, nowMs) : 0;
   const remaining = Math.max(0, urgeDurationMs - elapsed);

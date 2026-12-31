@@ -55,6 +55,30 @@ export const BootDumpView: React.FC = () => {
     nowMs,
   });
   const [backupDismissedLocal, setBackupDismissedLocal] = useState(false);
+  const [demoExampleUsed, setDemoExampleUsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('voidcat_demo_example_used') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const markDemoExampleUsed = () => {
+    setDemoExampleUsed(true);
+    try {
+      window.localStorage.setItem('voidcat_demo_example_used', '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+  const showFirstTimeDemoExample =
+    Boolean(settings.useDemoMode) &&
+    !isOfflineDumbMode &&
+    !demoExampleUsed &&
+    !bootDumpDraft.trim() &&
+    tasks.length === 0 &&
+    constellation.length === 0 &&
+    !currentSession;
   const backupMeta = readBackupReminderTimestamps();
   const showBackupReminder =
     !backupDismissedLocal &&
@@ -239,6 +263,7 @@ export const BootDumpView: React.FC = () => {
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               e.preventDefault();
+              markDemoExampleUsed();
               voiceStt.cancel?.();
               setListening(false);
               setVoiceLevel(0);
@@ -254,11 +279,14 @@ export const BootDumpView: React.FC = () => {
           <p className="text-xs text-[var(--vc-text-faint)] leading-5">
             {translate(lang, 'bootDump.preAppHint')}
           </p>
-          {!bootDumpDraft.trim() && tasks.length === 0 && (
+          {showFirstTimeDemoExample && (
             <button
               type="button"
               data-testid="boot-fill-example-btn"
-              onClick={() => setBootDumpDraft(translate(lang, 'bootDump.exampleText'))}
+              onClick={() => {
+                markDemoExampleUsed();
+                setBootDumpDraft(translate(lang, 'bootDump.exampleText'));
+              }}
               className="text-xs text-[var(--vc-amber)] hover:underline shrink-0 min-h-[32px] px-1"
             >
               {translate(lang, 'bootDump.fillExample')}
@@ -313,6 +341,7 @@ export const BootDumpView: React.FC = () => {
             type="button"
             data-testid="boot-dump-proceed-btn"
             onClick={() => {
+              markDemoExampleUsed();
               voiceStt.cancel?.();
               setListening(false);
               setVoiceLevel(0);

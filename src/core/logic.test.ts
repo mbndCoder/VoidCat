@@ -7487,7 +7487,7 @@ test('v1.0.12 regressions: macOS DMG hdiutil retry, above-modal notification toa
   const bridgeSrc = fs.readFileSync(new URL('../services/platformBridge.ts', import.meta.url), 'utf8');
   assert.ok(bridgeSrc.includes('export async function getEffectiveNotificationPermission'));
   assert.ok(bridgeSrc.includes('granted === true'));
-  assert.ok(bridgeSrc.includes('!isMobileWeb'));
+  assert.ok(bridgeSrc.includes('isMobileWeb || !isForegroundVisible'));
   assert.ok(bridgeSrc.includes('`${tag}-${Date.now()}`'));
 
   const tutorialSrc = fs.readFileSync(new URL('../components/InteractiveTutorial.tsx', import.meta.url), 'utf8');
@@ -7495,6 +7495,64 @@ test('v1.0.12 regressions: macOS DMG hdiutil retry, above-modal notification toa
   assert.ok(tutorialSrc.includes('justOpened'));
   assert.ok(tutorialSrc.includes("prevViewKeyRef.current = ''"));
   assert.ok(tutorialSrc.includes('document.querySelector(\'[data-testid="settings-modal"]\')'));
+});
+
+test('first-time demo example chip gating + real Tauri Rust notification scheduler + persisted timed notifications & 10s reconciliation', () => {
+  const bootSrc = fs.readFileSync(new URL('../components/BootUpViews.tsx', import.meta.url), 'utf8');
+  assert.ok(bootSrc.includes('showFirstTimeDemoExample'));
+  assert.ok(bootSrc.includes('Boolean(settings.useDemoMode)'));
+  assert.ok(bootSrc.includes('voidcat_demo_example_used'));
+  assert.ok(bootSrc.includes('constellation.length === 0'));
+  assert.ok(bootSrc.includes('!currentSession'));
+
+  const rustSrc = fs.readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.ok(rustSrc.includes('fn check_desktop_notification_status()'));
+  assert.ok(rustSrc.includes('fn show_desktop_notification('));
+  assert.ok(rustSrc.includes('fn schedule_desktop_notification('));
+  assert.ok(rustSrc.includes('fn cancel_desktop_notification('));
+  assert.ok(rustSrc.includes('voidcat-desktop-notif-fired'));
+  assert.ok(rustSrc.includes('notify_rust::get_capabilities()'));
+
+  const bridgeSrc = fs.readFileSync(new URL('../services/platformBridge.ts', import.meta.url), 'utf8');
+  assert.ok(bridgeSrc.includes("const TIMED_NOTIFS_STORAGE_KEY = 'voidcat_timed_notifs_v1'"));
+  assert.ok(bridgeSrc.includes('export async function sendTestNotificationDetailed'));
+  assert.ok(bridgeSrc.includes('export function getScheduledRemindersCount'));
+  assert.ok(bridgeSrc.includes('setInterval(recheck, 10_000)'));
+  assert.ok(bridgeSrc.includes('voidcat-desktop-notif-fired'));
+  assert.ok(bridgeSrc.includes('cancelTauriDesktopNotif'));
+  assert.ok(bridgeSrc.includes('!isTauriDesktop()'));
+
+  const storeSrc = fs.readFileSync(new URL('../store/useVoidCatStore.ts', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes('if (patch.breakEndNudgeEnabled === true)'));
+  assert.ok(storeSrc.includes('resumePersistedStandbyPing();'));
+
+  const settingsSrc = fs.readFileSync(new URL('../components/SettingsModal.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSrc.includes('sendTestNotificationDetailed'));
+  assert.ok(settingsSrc.includes('settings-notif-error-detail'));
+  assert.ok(settingsSrc.includes('settings-scheduled-reminders-count'));
+});
+
+test('v1.0.13 deep fixes: calm overrun whisper, idle-zero timer intervals, sync web notif gesture, and deferred cat preload', () => {
+  const tunnelSrc = fs.readFileSync(new URL('../components/ZenTunnelView.tsx', import.meta.url), 'utf8');
+  assert.ok(tunnelSrc.includes('timer-overrun-nudge'));
+  assert.ok(tunnelSrc.includes('timer-overrun-dismiss-btn'));
+  assert.equal(tunnelSrc.includes('timer-overrun-continue-btn'), false, 'noisy +10m button must be removed');
+  assert.equal(tunnelSrc.includes('timer-overrun-stop-btn'), false, 'duplicate stop button must be removed');
+  assert.ok(tunnelSrc.includes('const isRunning = Boolean(activeTimer && !isTimerPaused)'));
+  assert.equal(tunnelSrc.includes('setInterval(syncNow, 500)'), false, 'ZenTunnelView must not poll at 500ms');
+
+  const settingsSrc = fs.readFileSync(new URL('../components/SettingsModal.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSrc.includes('if (!isTauriDesktop() && !isCapacitorNative())'));
+  assert.ok(settingsSrc.includes('const syncPerm = getCurrentNotificationPermission()'));
+
+  const bridgeSrc = fs.readFileSync(new URL('../services/platformBridge.ts', import.meta.url), 'utf8');
+  assert.ok(bridgeSrc.includes('export function isCapacitorNative()'));
+  assert.ok(bridgeSrc.includes('window.isSecureContext'));
+  assert.ok(bridgeSrc.includes('if (embedded) {'));
+
+  const avatarSrc = fs.readFileSync(new URL('../components/VoidCatAvatar.tsx', import.meta.url), 'utf8');
+  assert.ok(avatarSrc.includes('requestIdleCallback'));
+  assert.ok(avatarSrc.includes('prioritySrcs'));
 });
 
 

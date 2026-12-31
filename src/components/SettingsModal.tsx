@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import {
+  Bell,
   Check,
   ChevronDown,
   Coffee,
@@ -60,10 +61,13 @@ import { exportFullBackup, importFullBackup } from '../db/dexieDb';
 import {
   getCurrentNotificationPermission,
   getEffectiveNotificationPermission,
+  getScheduledRemindersCount,
   hashPasscode,
+  isCapacitorNative,
+  isTauriDesktop,
   openExternalUrlIfNative,
   requestNotificationPermissionSafe,
-  sendTestSilentNotification,
+  sendTestNotificationDetailed,
   type VoidNotificationPermissionState,
 } from '../services/platformBridge';
 import {
@@ -219,7 +223,9 @@ export const SettingsModal: React.FC = () => {
   const [bioAvail, setBioAvail] = useState<BiometricAvailability | null>(null);
   const [biometricStatus, setBiometricStatus] = useState<string | null>(null);
   const [notifStatus, setNotifStatus] = useState<string | null>(null);
+  const [notifErrorDetail, setNotifErrorDetail] = useState<string | null>(null);
   const [notifPermState, setNotifPermState] = useState<VoidNotificationPermissionState | null>(null);
+  const [scheduledRemindersCount, setScheduledRemindersCount] = useState<number>(0);
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -629,26 +635,51 @@ export const SettingsModal: React.FC = () => {
   useEffect(() => {
     if (!open || tab !== 'timer') return;
     let alive = true;
+    setScheduledRemindersCount(getScheduledRemindersCount());
     void getEffectiveNotificationPermission().then((p) => {
       if (alive) setNotifPermState(p);
     });
     return () => {
       alive = false;
     };
-  }, [open, tab]);
+  }, [open, tab, settings.silentStandbyPingEnabled, settings.breakEndNudgeEnabled]);
 
   const handleSendTestNotification = async () => {
-    const current = await getEffectiveNotificationPermission();
-    const perm = current === 'granted' ? 'granted' : await requestNotificationPermissionSafe();
+    setNotifErrorDetail(null);
+    // CRITICAL: Preserve synchronous user activation on Web!
+    // Never `await` an async permission check before calling Notification.requestPermission().
+    let perm: VoidNotificationPermissionState;
+    if (!isTauriDesktop() && !isCapacitorNative()) {
+      const syncPerm = getCurrentNotificationPermission();
+      perm =
+        syncPerm === 'default'
+          ? await requestNotificationPermissionSafe()
+          : syncPerm;
+    } else {
+      const current = await getEffectiveNotificationPermission();
+      perm = current === 'granted' ? 'granted' : await requestNotificationPermissionSafe();
+    }
     applyNotifPermFeedback(perm);
-    const delivered = await sendTestSilentNotification(
+    const result = await sendTestNotificationDetailed(
       'VoidCat',
       translate(lang, 'notifications.standbyPing')
     );
-    if (perm === 'granted' && delivered) {
+    setScheduledRemindersCount(getScheduledRemindersCount());
+    if (result.delivered) {
       setNotifStatus(translate(lang, 'settings.notifTestSent'));
-    } else if (perm === 'granted' && !delivered) {
+      setNotifErrorDetail(null);
+    } else if (perm === 'denied') {
+      setNotifStatus(translate(lang, 'settings.notifDenied'));
+      setNotifErrorDetail(result.error ?? null);
+    } else if (perm === 'unsupported') {
+      setNotifStatus(translate(lang, 'settings.notifUnsupported'));
+      setNotifErrorDetail(result.error ?? null);
+    } else if (perm === 'iframe_blocked') {
+      setNotifStatus(translate(lang, 'settings.notifIframeBlocked'));
+      setNotifErrorDetail(result.error ?? null);
+    } else {
       setNotifStatus(translate(lang, 'settings.notifWebNote'));
+      setNotifErrorDetail(result.error ?? null);
     }
   };
 
@@ -1581,42 +1612,63 @@ export const SettingsModal: React.FC = () => {
 
                 <TinyAsrSettingsCard highlighted={highlightedTarget === 'stt'} />
 
-                {(notifStatus || settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) && (
-                  <div
-                    data-testid="settings-notif-status"
-                    className="rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs text-[var(--vc-text-muted)] leading-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
-                  >
-                    <p className="w-full sm:w-auto sm:flex-1 min-w-0 break-words">
+                <div
+                  data-testid="settings-notif-status"
+                  className="rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs text-[var(--vc-text-muted)] leading-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
+                >
+                  <div className="w-full sm:w-auto sm:flex-1 min-w-0 space-y-1">
+                    <p className="break-words">
                       {notifStatus ||
                         ((notifPermState ?? getCurrentNotificationPermission()) === 'denied'
                           ? translate(lang, 'settings.notifDenied')
-                          : translate(lang, 'settings.notifWebNote'))}
+                          : (notifPermState ?? getCurrentNotificationPermission()) === 'unsupported'
+                            ? translate(lang, 'settings.notifUnsupported')
+                            : translate(lang, 'settings.notifWebNote'))}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {notifPermState !== 'denied' &&
-                        (notifPermState === 'default' ||
-                          notifPermState === 'iframe_blocked' ||
-                          (!notifPermState && getCurrentNotificationPermission() === 'default')) && (
-                        <button
-                          type="button"
-                          data-testid="settings-notif-retry-btn"
-                          onClick={() => void handleRetryNotificationPermission()}
-                          className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
-                        >
-                          {translate(lang, 'settings.notifRetryBtn')}
-                        </button>
-                      )}
+                    {scheduledRemindersCount > 0 && (
+                      <p
+                        dir="ltr"
+                        data-testid="settings-scheduled-reminders-count"
+                        className="text-xs font-timer text-[var(--vc-text-faint)] inline-flex items-center gap-1"
+                      >
+                        <Bell className="w-3 h-3 shrink-0" />
+                        <span>{scheduledRemindersCount}</span>
+                      </p>
+                    )}
+                    {notifErrorDetail && (
+                      <p
+                        dir="ltr"
+                        data-testid="settings-notif-error-detail"
+                        className="text-xs font-mono text-[var(--vc-redline)] break-all"
+                      >
+                        {notifErrorDetail}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {notifPermState !== 'denied' &&
+                      (notifPermState === 'default' ||
+                        notifPermState === 'iframe_blocked' ||
+                        (!notifPermState && getCurrentNotificationPermission() === 'default')) && (
                       <button
                         type="button"
-                        data-testid="settings-notif-test-btn"
-                        onClick={() => void handleSendTestNotification()}
+                        data-testid="settings-notif-retry-btn"
+                        onClick={() => void handleRetryNotificationPermission()}
                         className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
                       >
-                        {translate(lang, 'settings.notifTestBtn')}
+                        {translate(lang, 'settings.notifRetryBtn')}
                       </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="settings-notif-test-btn"
+                      onClick={() => void handleSendTestNotification()}
+                      className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
+                    >
+                      {translate(lang, 'settings.notifTestBtn')}
+                    </button>
                   </div>
-                )}
+                </div>
               </section>
             </>
           )}

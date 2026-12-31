@@ -2,6 +2,15 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.0.13` (2026-12-31)
+
+### Fixed & Improved
+- **Real Tauri desktop notification backend & Rust wall-clock scheduler**: added native `notify-rust` commands (`check_desktop_notification_status`, `show_desktop_notification`, `schedule_desktop_notification`, `cancel_desktop_notification`) so Linux/macOS/Windows report real OS/D-Bus errors instead of swallowing them and scheduled alerts fire cleanly on time even when the WebView is throttled.
+- **Persistent Web/Desktop timed reminders & 10s reconciliation**: persisted break/Pomodoro end notifications (`voidcat_timed_notifs_v1`), resumed task/memory/deferred reminders on every hydrate, armed active timers when turning nudges ON mid-session, and kept the notification status + Allow + Test panel always visible in Settings.
+- **Web notification permission prompt fix**: preserved synchronous transient user activation in `handleSendTestNotification` (no `await` before `Notification.requestPermission()`), switched to standard Promise-first permission request, checked `window.isSecureContext`, and removed the premature 3.5s dialog timeout on normal browser tabs.
+- **First-time Demo example gating**: restricted the `Try an example` button strictly to first-time Demo mode before the first brain dump.
+- **Calm overrun notice & performance cleanup**: replaced the noisy `+10m` overrun row and duplicate `Stop & check` button with a single quiet whisper line + dismiss button, stopped idle 500ms timer polling in `ZenTunnelView` / `UrgeSurfingView`, and deferred non-primary cat avatar preloading until idle.
+
 ## `v1.0.12` (2026-12-31)
 
 ### Fixed
