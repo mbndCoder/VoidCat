@@ -2,6 +2,14 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.0.11` (2026-12-31)
+
+### Improved & Fixed
+- **Smooth spotlight tutorial fade-in**: measures targets silently before fading the ring in (eliminates the highlight box jumping/flying from the top-left corner on mount and station changes), gliding smoothly only within the same view.
+- **Calmer, eye-friendly motion curves**: softened station transitions (`0.24s`), theme fades (`0.30s`), button/card/tab/menu curves (`240–360ms cubic-bezier(0.22, 1, 0.36, 1)`).
+- **Live elapsed timer during AI waits** (`FixedHud`, `CatPopup`): displays ticking seconds (`12s` / `1:14`) while connecting so long free-tier Demo waits feel clearly alive.
+- **Extended Demo AI timeouts (`120s` worker / `130s` client)** and honest 1–2 minute wait note across all 13 locales and READMEs.
+
 ## `v1.0.10` (2026-12-31)
 
 ### Added

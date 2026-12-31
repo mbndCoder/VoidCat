@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Clock, Loader2, Mic, PauseCircle, Plus, Scissors, Send, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
+import { useElapsedSeconds, formatElapsedCompact } from '../hooks/useElapsedSeconds';
 import { translate } from '../locales';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { VoiceWaveIcon } from './VoiceWaveIcon';
@@ -23,6 +24,7 @@ export const CatPopup: React.FC = () => {
   const currentStation = useVoidCatStore((s) => s.currentStation);
   const activeSessionId = useVoidCatStore((s) => s.activeSessionId);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
+  const busyElapsedSec = useElapsedSeconds(isAiBusy);
   const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
   const lastAiErrorKind = useVoidCatStore((s) => s.lastAiErrorKind);
   const lastAiErrorMessage = useVoidCatStore((s) => s.lastAiErrorMessage);
@@ -430,8 +432,13 @@ export const CatPopup: React.FC = () => {
               {isAiBusy && (
                 <div className="flex items-start">
                   <div className="rounded-2xl px-4 py-2.5 bg-[var(--vc-surface)] border border-[var(--vc-border)] text-xs text-[var(--vc-text-muted)] flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--vc-amber)]" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--vc-amber)] shrink-0" />
                     <span>{translate(lang, 'hud.aiConnecting')}</span>
+                    {busyElapsedSec >= 2 && (
+                      <span dir="ltr" className="font-timer text-[var(--vc-text-faint)] shrink-0">
+                        {formatElapsedCompact(busyElapsedSec)}
+                      </span>
+                    )}
                   </div>
                 </div>
               )}

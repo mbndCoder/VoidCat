@@ -7,14 +7,15 @@ import {
   subscribeInAppNotifications,
   type InAppNotificationPayload,
 } from '../services/platformBridge';
+import { formatElapsedCompact, useElapsedSeconds } from '../hooks/useElapsedSeconds';
 
 /**
  * Permanent physical HUD corners + Global Top-Center Toast Slot (below notch/status bar):
  * - Physical Top-Left: Settings
  * - Top-Center (ephemeral, safe-area aware, visible across ALL stations/tabs):
- *     1) Global Undo Banner (4.5s, survives station changes!)
- *     2) Auto-dismissing Localized AI Error Banner (4.5s) with direct Fix jump button
- *     3) Calm AI Busy Indicator
+ *     1) Global Undo Banner (survives station changes)
+ *     2) Auto-dismissing Localized AI Error Banner (10s) with direct Fix jump button
+ *     3) Calm AI Busy Indicator with live elapsed counter
  *     4) Quiet In-App Notification Cue (Break-End / Standby Ping fallback)
  * - Physical Top-Right: Shutdown / Power
  */
@@ -33,6 +34,7 @@ export const FixedHud: React.FC = () => {
   const initiateShutdown = useVoidCatStore((s) => s.initiateShutdown);
 
   const [inAppNotice, setInAppNotice] = useState<InAppNotificationPayload | null>(null);
+  const busyElapsedSec = useElapsedSeconds(isAiBusy);
 
   useEffect(() => {
     let dismissTimer: ReturnType<typeof setTimeout> | null = null;
@@ -174,6 +176,15 @@ export const FixedHud: React.FC = () => {
           >
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--vc-amber)] shrink-0" />
             <span className="truncate">{translate(lang, 'hud.aiConnecting')}</span>
+            {busyElapsedSec >= 2 && (
+              <span
+                dir="ltr"
+                data-testid="hud-ai-elapsed"
+                className="font-timer text-[var(--vc-text-faint)] shrink-0"
+              >
+                {formatElapsedCompact(busyElapsedSec)}
+              </span>
+            )}
             <button
               type="button"
               data-testid="hud-ai-cancel-btn"

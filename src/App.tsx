@@ -239,7 +239,7 @@ export default function App() {
       <AppErrorBoundary>
         <div
           data-station={currentStation}
-          className="vc-app-fade-in min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-200"
+          className="vc-app-fade-in min-h-[100dvh] w-full bg-[var(--vc-bg)] text-[var(--vc-text)] transition-colors duration-300"
         >
           <FixedHud />
 
@@ -249,7 +249,7 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.12, ease: 'easeOut' }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               className="w-full min-h-[100dvh] overflow-x-clip"
             >
               {currentStation === 'privacy_lock' && <PrivacyLockView />}
