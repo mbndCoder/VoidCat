@@ -2,7 +2,7 @@
 
 All notable changes to VoidCat are recorded here.
 
-## Unreleased (post-`v1.0.9`)
+## `v1.0.10` (2026-12-31)
 
 ### Added
 - **Multi-provider Cloudflare Daily-Quota Demo Worker** (`worker/index.ts`, `worker/quota.ts`, `wrangler.jsonc`): supports built-in Cloudflare Workers AI (`env.AI`, 10,000 free Neurons/day, default `@cf/google/gemma-4-26b-a4b-it`), any OpenAI-compatible URL (Groq, OpenRouter, DeepSeek, Cerebras, etc.), Gemini, and Anthropic with hashed-IP daily quotas (`DEMO_QUOTA_KV`, optimized to 1 KV write per request), fair quota refunds on upstream errors, CORS allowlisting for Web/Capacitor/Tauri, and automatic failover between `voidcat.mbnd-coder.workers.dev` and `voidcat.mbnd.ir`.

@@ -63,7 +63,7 @@ export function buildSafeDebugReport(input: SafeDebugReportInput): string {
 
   const lines = [
     `VoidCat Debug Report (no keys / no task content)`,
-    `- version: ${input.appVersion ?? '1.0.9'}`,
+    `- version: ${input.appVersion ?? '1.0.10'}`,
     `- platform: ${platform} (${summarizeUaFamily(ua)} / ${summarizeBrowserFamily(ua)})`,
     `- language: ${input.settings.uiLanguage} | theme: ${input.settings.theme} | scale: ${input.settings.uiScale ?? 'normal'}`,
     `- mode: ${mode} | adapter: ${input.settings.aiAdapter} | has_api_key: ${hasApiKey} | model: ${safeModel}`,
