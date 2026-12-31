@@ -1,4 +1,5 @@
 import { translate } from '../locales';
+import { formatDateWithPreferences, gregorianToJalaliYMD } from './calendar';
 import type {
   AITaskMutation,
   AITaskMutationOp,
@@ -7,6 +8,8 @@ import type {
   AppSettings,
   AppStation,
   ArchiveBacklogItem,
+  CalendarSystem,
+  ClockFormat,
   CompactedStateMemory,
   ConstellationPoint,
   CoreMemoryUpdateOp,
@@ -2184,6 +2187,7 @@ export function validateBackupPayload(raw: unknown): raw is VoidCatBackupPayload
     'strikeCounters',
     'negotiateTrackers',
     'dailySessions',
+    'reminders',
     'dailyAutopsyLogs',
     'ghostSyncEvents',
   ];
@@ -3786,9 +3790,9 @@ function getLocaleCandidatesForCalendar(uiLanguage: string): string[] {
   const code = (uiLanguage || 'en').toLowerCase().split('-')[0];
   switch (code) {
     case 'fa':
-      return ['fa-IR-u-ca-persian', 'fa-u-ca-persian', 'fa-IR'];
+      return ['fa-IR-u-ca-persian', 'fa-u-ca-persian'];
     case 'ar':
-      return ['ar-SA', 'ar'];
+      return ['ar-SA-u-ca-islamic-umalqura', 'ar-u-ca-islamic', 'ar-SA', 'ar'];
     case 'es':
       return ['es-ES', 'es'];
     case 'fr':
@@ -3814,21 +3818,83 @@ function getLocaleCandidatesForCalendar(uiLanguage: string): string[] {
   }
 }
 
+export function gregorianToJalali(gy: number, gm: number, gd: number): { jy: number; jm: number; jd: number } {
+  const r = gregorianToJalaliYMD(gy, gm, gd);
+  return { jy: r.year, jm: r.month, jd: r.day };
+}
+
 export function formatLocalDateForDisplay(
   isoDate: string,
   uiLanguage: string,
-  time24h?: string | null
+  time24h?: string | null,
+  prefs?: { calendarSystem?: CalendarSystem; clockFormat?: ClockFormat }
 ): string {
-  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return time24h ? `${isoDate} ${time24h}` : isoDate;
-  const localNoon = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
-  const formattedDate =
-    safeFormatCalendar(localNoon, getLocaleCandidatesForCalendar(uiLanguage), {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    }) || isoDate;
-  return time24h ? `${formattedDate} · ${time24h}` : formattedDate;
+  const code = (uiLanguage || 'en').toLowerCase().split('-')[0];
+  // Honor explicit user setting; when called without prefs, default Persian to Jalali and Arabic to Hijri for clean localization.
+  const calendarSystem: CalendarSystem =
+    prefs?.calendarSystem ?? (code === 'fa' ? 'jalali' : code === 'ar' ? 'hijri' : 'gregorian');
+  const clockFormat: ClockFormat = prefs?.clockFormat ?? '24h';
+  return formatDateWithPreferences(isoDate, uiLanguage, {
+    calendarSystem,
+    clockFormat,
+    time24h,
+  });
+}
+
+export interface ExtractedRemindersResult {
+  reminders: Array<{
+    id: string;
+    text: string;
+    triggerAtMs: number;
+    isoDate: string;
+    time24h: string | null;
+    createdAt: number;
+  }>;
+  cleanText: string;
+}
+
+/**
+ * Extracts all dated [REMIND:YYYY-MM-DD(THH:mm)] lines cleanly out of memory text
+ * so transient reminders live in their own dedicated Reminders store and never bloat memory.
+ */
+export function extractReminderLinesFromText(
+  rawText: string | undefined,
+  nowMs: number = Date.now()
+): ExtractedRemindersResult {
+  const base = (rawText ?? '').trim();
+  if (!base) return { reminders: [], cleanText: '' };
+  const reminders: ExtractedRemindersResult['reminders'] = [];
+  const keptLines: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of base.split('\n')) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const parsed = parseDatedReminderLine(trimmed);
+    if (!parsed) {
+      keptLines.push(trimmed);
+      continue;
+    }
+    const triggerAtMs = localDateTimeToMs(parsed.isoDate, parsed.time24h ?? null);
+    if (triggerAtMs !== null && triggerAtMs > nowMs) {
+      const id = `rem_${stableShortHash(`${parsed.isoDate}|${parsed.time24h ?? ''}|${parsed.text}`)}`;
+      if (!seen.has(id)) {
+        seen.add(id);
+        reminders.push({
+          id,
+          text: stripInternalMemoryTags(parsed.text) || parsed.text,
+          triggerAtMs,
+          isoDate: parsed.isoDate,
+          time24h: parsed.time24h ?? null,
+          createdAt: nowMs,
+        });
+      }
+    }
+    if (parsed.isPermanent) {
+      const cleanPermanent = stripInternalMemoryTags(parsed.text);
+      if (cleanPermanent) keptLines.push(cleanPermanent);
+    }
+  }
+  return { reminders, cleanText: keptLines.join('\n') };
 }
 
 export function formatScheduledTimeForDisplay(timestampMs: number, uiLanguage: string): string {
@@ -5445,6 +5511,7 @@ export function computeAdaptiveDayCutoffHour(
   }
   const closeHours = closedSessions
     .filter((s) => s.pauseMode === 'clean_end_day' && typeof s.endedAt === 'number' && Number.isFinite(s.endedAt))
+    .sort((a, b) => (a.endedAt as number) - (b.endedAt as number))
     .slice(-7)
     .map((s) => {
       const d = new Date(s.endedAt as number);

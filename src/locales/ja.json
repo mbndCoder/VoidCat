@@ -639,5 +639,18 @@
   "bootDump.backupLater": "あとで",
   "bootDump.fillExample": "例を試す",
   "bootDump.exampleText": "17時までに資料の構成を終える、買い物、明日の件で連絡する、10ページ読む、ダウンロードフォルダを整理する",
-  "settings.demoQualityNote": "デモは軽量の無料モデルで動作します。応答に 1〜2 分かかる場合があるため、アプリを閉じずにお待ちください。高性能な個人キーならさらに高速で正確です。"
+  "settings.demoQualityNote": "デモは軽量の無料モデルで動作します。応答に 1〜2 分かかる場合があるため、アプリを閉じずにお待ちください。高性能な個人キーならさらに高速で正確です。",
+  "settings.tab.reminders": "リマインダー",
+  "reminders.title": "予定のリマインダー",
+  "reminders.empty": "アクティブなリマインダーはありません。",
+  "reminders.addPlaceholder": "リマインダー内容...",
+  "reminders.addBtn": "追加",
+  "errors.demoQuotaGlobal": "本日の共有デモ枠が上限に達しました。設定で無料APIキーを追加してください。",
+  "settings.calendarSystem": "カレンダー",
+  "settings.calendarGregorian": "西暦",
+  "settings.calendarJalali": "イラン暦",
+  "settings.calendarHijri": "イスラム暦",
+  "settings.clockFormat": "時刻",
+  "catPopup.offlineReminderTool": "リマインダー設定",
+  "catPopup.offlineReminderDesc": "予定時刻になるとカードが作成されます。"
 }

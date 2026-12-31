@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Later",
   "bootDump.fillExample": "Try an example",
   "bootDump.exampleText": "Finish presentation outline before 5pm, buy groceries, message Alex about tomorrow, read 10 pages, and tidy the downloads folder",
-  "settings.demoQualityNote": "Demo uses a lightweight free model: replies may take 1 to 2 minutes (sometimes faster), so please keep the app open. A stronger personal API key is faster and more accurate."
+  "settings.demoQualityNote": "Demo uses a lightweight free model: replies may take 1 to 2 minutes (sometimes faster), so please keep the app open. A stronger personal API key is faster and more accurate.",
+  "settings.tab.reminders": "Reminders",
+  "reminders.title": "Scheduled Reminders",
+  "reminders.empty": "No active reminders.",
+  "reminders.addPlaceholder": "Reminder text...",
+  "reminders.addBtn": "Add reminder",
+  "errors.demoQuotaGlobal": "Today’s shared demo quota is full. Add your own free API key in Settings to keep going.",
+  "settings.calendarSystem": "Calendar",
+  "settings.calendarGregorian": "Gregorian",
+  "settings.calendarJalali": "Jalali",
+  "settings.calendarHijri": "Hijri",
+  "settings.clockFormat": "Clock",
+  "catPopup.offlineReminderTool": "Set reminder",
+  "catPopup.offlineReminderDesc": "Schedule a reminder; its card appears when due."
 }

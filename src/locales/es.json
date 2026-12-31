@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Luego",
   "bootDump.fillExample": "Probar un ejemplo",
   "bootDump.exampleText": "Terminar la presentación antes de las 5, comprar comida, escribir a Sam por mañana, leer 10 páginas y ordenar descargas",
-  "settings.demoQualityNote": "La demo usa un modelo gratuito ligero: las respuestas pueden tardar de 1 a 2 minutos (a veces menos), no cierres la app. Una clave personal más potente es más rápida y precisa."
+  "settings.demoQualityNote": "La demo usa un modelo gratuito ligero: las respuestas pueden tardar de 1 a 2 minutos (a veces menos), no cierres la app. Una clave personal más potente es más rápida y precisa.",
+  "settings.tab.reminders": "Recordatorios",
+  "reminders.title": "Recordatorios programados",
+  "reminders.empty": "Sin recordatorios activos.",
+  "reminders.addPlaceholder": "Texto del recordatorio...",
+  "reminders.addBtn": "Añadir",
+  "errors.demoQuotaGlobal": "La cuota diaria compartida de demo se agotó. Añade tu propia clave API gratuita en Ajustes.",
+  "settings.calendarSystem": "Calendario",
+  "settings.calendarGregorian": "Gregoriano",
+  "settings.calendarJalali": "Jalali",
+  "settings.calendarHijri": "Hiyri",
+  "settings.clockFormat": "Hora",
+  "catPopup.offlineReminderTool": "Programar recordatorio",
+  "catPopup.offlineReminderDesc": "Programa un recordatorio; su tarjeta aparece a su hora."
 }

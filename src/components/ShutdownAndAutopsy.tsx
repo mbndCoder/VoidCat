@@ -356,12 +356,16 @@ export const SocraticAutopsyView: React.FC = () => {
               <p className="text-sm text-[var(--vc-text)] leading-7 break-words [overflow-wrap:anywhere]">
                 {autopsyState.question}
               </p>
-              <div className="flex items-end gap-2">
+              <div className="space-y-2.5">
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={reply}
                   aria-label={translate(lang, 'autopsy.replyPlaceholder')}
-                  onChange={(e) => setReply(e.target.value)}
+                  onChange={(e) => {
+                    setReply(e.target.value);
+                    e.target.style.height = 'auto';
+                    e.target.style.height = `${Math.min(200, Math.max(88, e.target.scrollHeight))}px`;
+                  }}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing) return;
                     if (e.key === 'Enter' && !e.shiftKey) {
@@ -370,18 +374,28 @@ export const SocraticAutopsyView: React.FC = () => {
                     }
                   }}
                   placeholder={translate(lang, 'autopsy.replyPlaceholder')}
-                  className="flex-1 min-w-0 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3 text-sm text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]"
+                  className="w-full min-h-[88px] max-h-52 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-4 py-3 text-sm leading-6 text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] resize-none overflow-y-auto"
                 />
-                <button
-                  type="button"
-                  onClick={toggleVoice}
-                  aria-label={translate(lang, listening ? 'bootDump.micStop' : 'bootDump.micStart')}
-                  className={`vc-btn min-h-[46px] min-w-[46px] rounded-xl flex items-center justify-center ${
-                    listening ? 'border-[var(--vc-amber)] bg-[var(--vc-amber-subtle)] text-[var(--vc-amber)]' : ''
-                  }`}
-                >
-                  {listening ? <VoiceWaveIcon level={voiceLevel} className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    aria-label={translate(lang, listening ? 'bootDump.micStop' : 'bootDump.micStart')}
+                    className={`vc-btn min-h-[46px] min-w-[46px] rounded-xl flex items-center justify-center shrink-0 ${
+                      listening ? 'border-[var(--vc-amber)] bg-[var(--vc-amber-subtle)] text-[var(--vc-amber)]' : ''
+                    }`}
+                  >
+                    {listening ? <VoiceWaveIcon level={voiceLevel} className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isAiBusy || !reply.trim()}
+                    onClick={() => void handleSendReply()}
+                    className="vc-btn vc-btn-primary flex-1 min-h-[46px] rounded-xl text-sm font-medium disabled:opacity-50"
+                  >
+                    {translate(lang, 'autopsy.sendReply')}
+                  </button>
+                </div>
               </div>
               {sttError && (
                 <ErrorActionBanner
@@ -393,14 +407,6 @@ export const SocraticAutopsyView: React.FC = () => {
                   testId="autopsy-stt-error"
                 />
               )}
-              <button
-                type="button"
-                disabled={isAiBusy || !reply.trim()}
-                onClick={() => void handleSendReply()}
-                className="vc-btn vc-btn-primary w-full min-h-[46px] rounded-xl text-sm font-medium disabled:opacity-50"
-              >
-                {translate(lang, 'autopsy.sendReply')}
-              </button>
             </div>
           )}
         </div>

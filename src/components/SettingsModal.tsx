@@ -5,8 +5,10 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import {
   Bell,
+  Calendar,
   Check,
   ChevronDown,
+  Clock,
   Coffee,
   Copy,
   Download,
@@ -19,6 +21,7 @@ import {
   Moon,
   Pencil,
   Play,
+  Plus,
   RotateCcw,
   Shield,
   ShieldCheck,
@@ -41,8 +44,10 @@ import {
   fetchDemoStatus,
   formatDemoResetLocalTime,
   getLastDemoQuotaResetIso,
+  getLastDemoQuotaScope,
   isNativeOrEmbeddedClient,
   pingAIProvider,
+  shouldUseDemoMode,
   type DemoStatusPayload,
 } from '../services/aiAdapter';
 import { recordBackupExported } from '../core/backupReminder';
@@ -51,6 +56,7 @@ import { isTinyAsrSupported } from '../services/tinyAsr';
 import {
   VOIDCAT_COFFEE_URL,
   VOIDCAT_GITHUB_URL,
+  formatLocalDateForDisplay,
   formatMemoryLineForDisplay,
   resolveAiErrorTranslationKey,
   resolveDumbModeRecoveryStation,
@@ -78,6 +84,8 @@ import {
 } from '../services/biometricService';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { NumericStepper } from './NumericStepper';
+import { ReminderDateTimePicker } from './ReminderDateTimePicker';
+import { formatDateWithPreferences } from '../core/calendar';
 import { ErrorActionBanner } from './ErrorActionBanner';
 import { TinyAsrSettingsCard } from './TinyAsrSettingsCard';
 import { playVoidSoundCue } from '../services/soundEffects';
@@ -150,9 +158,13 @@ export const SettingsModal: React.FC = () => {
   const setPrivacyModalOpen = useVoidCatStore((s) => s.setPrivacyModalOpen);
   const settings = useVoidCatStore((s) => s.settings);
   const memory = useVoidCatStore((s) => s.memory);
+  const reminders = useVoidCatStore((s) => s.reminders);
+  const addReminder = useVoidCatStore((s) => s.addReminder);
+  const deleteReminder = useVoidCatStore((s) => s.deleteReminder);
   const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
   const switchToOfflineMode = useVoidCatStore((s) => s.switchToOfflineMode);
+  const switchToOnlineMode = useVoidCatStore((s) => s.switchToOnlineMode);
   const reconnectAI = useVoidCatStore((s) => s.reconnectAI);
   const updateSettings = useVoidCatStore((s) => s.updateSettings);
   const updateCoreMemoryText = useVoidCatStore((s) => s.updateCoreMemoryText);
@@ -226,6 +238,12 @@ export const SettingsModal: React.FC = () => {
   const [notifErrorDetail, setNotifErrorDetail] = useState<string | null>(null);
   const [notifPermState, setNotifPermState] = useState<VoidNotificationPermissionState | null>(null);
   const [scheduledRemindersCount, setScheduledRemindersCount] = useState<number>(0);
+  const [remTextDraft, setRemTextDraft] = useState('');
+  const [remTriggerMs, setRemTriggerMs] = useState<number>(() => {
+    const d = new Date(Date.now() + 60 * 60_000);
+    d.setSeconds(0, 0);
+    return d.getTime();
+  });
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -633,7 +651,7 @@ export const SettingsModal: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!open || tab !== 'timer') return;
+    if (!open || (tab !== 'timer' && tab !== 'reminders')) return;
     let alive = true;
     setScheduledRemindersCount(getScheduledRemindersCount());
     void getEffectiveNotificationPermission().then((p) => {
@@ -642,7 +660,23 @@ export const SettingsModal: React.FC = () => {
     return () => {
       alive = false;
     };
-  }, [open, tab, settings.silentStandbyPingEnabled, settings.breakEndNudgeEnabled]);
+  }, [open, tab, settings.silentStandbyPingEnabled, settings.breakEndNudgeEnabled, reminders.length]);
+
+  const handleAddManualReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = remTextDraft.trim();
+    if (!clean) return;
+    // Preserve synchronous user gesture on Web when asking for notification permission!
+    if (!isTauriDesktop() && !isCapacitorNative() && getCurrentNotificationPermission() === 'default') {
+      void requestNotificationPermissionSafe().then(applyNotifPermFeedback);
+    }
+    if (!Number.isFinite(remTriggerMs) || remTriggerMs <= Date.now()) return;
+    const saved = await addReminder({ text: clean, triggerAtMs: remTriggerMs });
+    if (saved) {
+      setRemTextDraft('');
+      setScheduledRemindersCount(getScheduledRemindersCount());
+    }
+  };
 
   const handleSendTestNotification = async () => {
     setNotifErrorDetail(null);
@@ -696,6 +730,7 @@ export const SettingsModal: React.FC = () => {
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'ai', label: translate(lang, 'settings.tab.ai') },
     { id: 'timer', label: translate(lang, 'settings.tab.timer') },
+    { id: 'reminders', label: translate(lang, 'settings.tab.reminders') },
     { id: 'memory', label: translate(lang, 'settings.tab.data') },
     { id: 'appearance', label: translate(lang, 'settings.tab.appearance') },
   ];
@@ -753,10 +788,10 @@ export const SettingsModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Clean 4-Tab Bar */}
+        {/* Clean 5-Tab Bar (zero truncation on narrow phones) */}
         <div
           role="tablist"
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 px-4 py-2.5 [@media(max-height:500px)]:py-1.5 border-b border-[var(--vc-border)] shrink-0"
+          className="flex flex-wrap justify-center sm:grid sm:grid-cols-5 gap-1.5 px-3 sm:px-4 py-2.5 [@media(max-height:500px)]:py-1.5 border-b border-[var(--vc-border)] shrink-0"
         >
           {tabs.map((item) => (
             <button
@@ -766,7 +801,7 @@ export const SettingsModal: React.FC = () => {
               aria-selected={tab === item.id}
               data-testid={`settings-tab-${item.id}`}
               onClick={() => setTab(item.id)}
-              className={`min-h-[44px] [@media(max-height:500px)]:min-h-[38px] px-2.5 rounded-lg text-xs text-center truncate transition-all duration-150 ${
+              className={`min-h-[40px] sm:min-h-[44px] [@media(max-height:500px)]:min-h-[38px] px-2.5 rounded-lg text-xs text-center whitespace-nowrap sm:truncate transition-all duration-150 ${
                 tab === item.id
                   ? 'bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium border border-[var(--vc-amber)]'
                   : 'text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] hover:bg-[var(--vc-bg)]/50 border border-transparent'
@@ -780,7 +815,7 @@ export const SettingsModal: React.FC = () => {
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-sm min-w-0">
           <div key={tab} className="vc-tab-enter space-y-6">
-          {/* TAB 1: AI Provider & Connection */}
+          {/* TAB 1: AI Provider & Connection (BYOK + Auto-Demo below keys) */}
           {tab === 'ai' && (
             <section className="space-y-4">
               {/* Concise 4-Mode Provider Dropdown */}
@@ -1071,7 +1106,11 @@ export const SettingsModal: React.FC = () => {
                                     demoStatus?.resetsAtUtc ?? getLastDemoQuotaResetIso(),
                                     lang
                                   );
-                                  const base = translate(lang, 'errors.demoQuotaExceeded');
+                                  const key =
+                                    getLastDemoQuotaScope() === 'global'
+                                      ? 'errors.demoQuotaGlobal'
+                                      : 'errors.demoQuotaExceeded';
+                                  const base = translate(lang, key);
                                   return t
                                     ? `${base} ${translate(lang, 'errors.demoResetTime', { time: t })}`
                                     : base;
@@ -1100,53 +1139,50 @@ export const SettingsModal: React.FC = () => {
                 })()}
               </div>
 
-              {/* Opt-in Daily-Quota Demo AI Card (visible even if a stale API key sits in the field) */}
-              {(isNativeOrEmbeddedClient() || demoStatus?.enabled || settings.useDemoMode) && (
-                <div className="pt-3 border-t border-[var(--vc-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <span className="block text-xs font-medium text-[var(--vc-text)]">
+              {/* Compact Automatic Demo Status Card (placed below API key fields; shows remaining / limit + reset time) */}
+              {shouldUseDemoMode(settings) && (
+                <div
+                  data-testid="settings-auto-demo-card"
+                  className="rounded-xl border border-[var(--vc-amber)]/35 bg-[var(--vc-bg)] px-3.5 py-3 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[var(--vc-text)]">
                       {translate(lang, 'settings.demoTitle')}
-                      {demoStatus?.provider && (
-                        <span dir="ltr" className="ms-1.5 font-timer text-[var(--vc-text-faint)] font-normal">
-                          ({demoStatus.provider === 'cloudflare_ai' ? 'Cloudflare AI' : demoStatus.provider})
-                        </span>
-                      )}
                     </span>
-                    <p className="text-xs text-[var(--vc-text-muted)] leading-5">
-                      {translate(lang, 'settings.demoDesc', {
-                        remaining: demoStatus?.userRemaining ?? 0,
-                        limit: demoStatus?.userLimit ?? 8,
-                      })}
-                    </p>
-                    <p
-                      data-testid="settings-demo-quality-note"
-                      className="text-xs text-[var(--vc-text-faint)] leading-5"
-                    >
+                    <span dir="ltr" className="font-timer text-[var(--vc-amber)]">
+                      {demoStatus
+                        ? `${demoStatus.userRemaining} / ${demoStatus.userLimit}`
+                        : isNativeOrEmbeddedClient()
+                          ? 'Cloud'
+                          : '—'}
+                    </span>
+                  </div>
+                  {demoStatus && demoStatus.userLimit > 0 && (
+                    <div className="h-1.5 w-full rounded-full bg-[var(--vc-surface-elevated)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--vc-amber)] transition-all duration-300"
+                        style={{
+                          width: `${Math.min(100, Math.round((demoStatus.userRemaining / demoStatus.userLimit) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--vc-text-faint)]">
+                    <p data-testid="settings-demo-quality-note" className="leading-5">
                       {translate(lang, 'settings.demoQualityNote')}
                     </p>
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="settings-demo-toggle-btn"
-                    onClick={() => {
-                      setPingResult(null);
-                      const enabling = !settings.useDemoMode;
-                      void updateSettings(
-                        enabling
-                          ? { useDemoMode: true, baseUrl: '', apiKey: '', customModelId: '' }
-                          : { useDemoMode: false }
+                    {(() => {
+                      const resetTime = formatDemoResetLocalTime(
+                        demoStatus?.resetsAtUtc ?? getLastDemoQuotaResetIso(),
+                        lang
                       );
-                    }}
-                    className={`min-h-[40px] px-4 rounded-xl text-xs font-medium shrink-0 border transition-colors ${
-                      settings.useDemoMode
-                        ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/15 text-[var(--vc-amber)]'
-                        : 'vc-btn'
-                    }`}
-                  >
-                    {settings.useDemoMode
-                      ? translate(lang, 'settings.demoOn')
-                      : translate(lang, 'settings.demoOff')}
-                  </button>
+                      return resetTime ? (
+                        <span data-testid="settings-demo-reset-time" className="font-timer text-[var(--vc-text-muted)] shrink-0">
+                          {translate(lang, 'errors.demoResetTime', { time: resetTime })}
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                 </div>
               )}
 
@@ -1199,33 +1235,13 @@ export const SettingsModal: React.FC = () => {
                         cancelActivePing();
                         setPingResult(null);
                         if (isOfflineDumbMode) {
-                          if (useVoidCatStore.getState().isAiBusy) {
-                            cancelActiveAiRequests();
-                          }
-                          const reqId = ++toggleReqIdRef.current;
-                          togglingConnectionRef.current = true;
-                          setTogglingConnection(true);
-                          try {
-                            const ok = await reconnectAI({ viaSettings: true });
-                            if (reqId !== toggleReqIdRef.current) return;
-                            if (!ok) {
-                              const st = useVoidCatStore.getState();
-                              if (st.lastAiErrorKind !== 'cancelled') {
-                                const msg = translate(
-                                  lang,
-                                  resolveAiErrorTranslationKey(st.lastAiErrorKind ?? 'network_timeout')
-                                );
-                                setModeFeedback({ ok: false, msg });
-                              }
-                            } else {
-                              setOpen(false);
-                            }
-                          } finally {
-                            if (reqId === toggleReqIdRef.current) {
-                              togglingConnectionRef.current = false;
-                              setTogglingConnection(false);
-                            }
-                          }
+                          // Switch back to Online INSTANTLY without blocking on pingAIProvider
+                          // (so Demo users without an API key are never trapped offline!).
+                          toggleReqIdRef.current += 1;
+                          togglingConnectionRef.current = false;
+                          setTogglingConnection(false);
+                          switchToOnlineMode();
+                          setOpen(false);
                         } else {
                           toggleReqIdRef.current += 1;
                           togglingConnectionRef.current = false;
@@ -1673,7 +1689,194 @@ export const SettingsModal: React.FC = () => {
             </>
           )}
 
-          {/* TAB 3: Living Void Memory (Read-Only + Pencil Edit + 2-Step Delete) & Backup */}
+          {/* TAB 3: Dedicated Scheduled Reminders (Completely Separate from Void Memory) */}
+          {tab === 'reminders' && (
+            <section className="space-y-4 text-xs" data-testid="settings-reminders-section">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-medium text-[var(--vc-text)] inline-flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[var(--vc-amber)]" />
+                  <span>{translate(lang, 'reminders.title')}</span>
+                </h3>
+                {reminders.length > 0 && (
+                  <span dir="ltr" className="font-timer text-xs text-[var(--vc-text-faint)]">
+                    {reminders.length}
+                  </span>
+                )}
+              </div>
+
+              {/* Compact Calendar & Clock Format Toggles (Gregorian default / Jalali / Hijri + 24h / 12h AM-PM) */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3 py-2.5">
+                <div className="space-y-1.5 sm:space-y-0 sm:flex sm:items-center sm:gap-1.5">
+                  <span className="block text-xs text-[var(--vc-text-faint)] sm:me-1">
+                    {translate(lang, 'settings.calendarSystem')}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {(['gregorian', 'jalali', 'hijri'] as const).map((cal) => {
+                      const active = (settings.calendarSystem ?? 'gregorian') === cal;
+                      const labelKey =
+                        cal === 'jalali'
+                          ? 'settings.calendarJalali'
+                          : cal === 'hijri'
+                            ? 'settings.calendarHijri'
+                            : 'settings.calendarGregorian';
+                      return (
+                        <button
+                          key={cal}
+                          type="button"
+                          data-testid={`settings-calendar-${cal}`}
+                          onClick={() => void updateSettings({ calendarSystem: cal })}
+                          className={`min-h-[30px] px-2.5 rounded-lg text-xs border whitespace-nowrap transition-colors ${
+                            active
+                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
+                              : 'border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]'
+                          }`}
+                        >
+                          {translate(lang, labelKey)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-[var(--vc-text-faint)] me-1">
+                    {translate(lang, 'settings.clockFormat')}
+                  </span>
+                  {(['24h', '12h'] as const).map((fmt) => {
+                    const active = (settings.clockFormat ?? '24h') === fmt;
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        data-testid={`settings-clock-${fmt}`}
+                        onClick={() => void updateSettings({ clockFormat: fmt })}
+                        className={`min-h-[30px] px-2.5 rounded-lg text-xs font-timer border whitespace-nowrap transition-colors ${
+                          active
+                            ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
+                            : 'border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]'
+                        }`}
+                      >
+                        {fmt === '24h' ? '24h' : 'AM/PM'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Inline Add Reminder Card with Reusable Gregorian/Jalali/Hijri & 12h/24h Picker */}
+              <form
+                onSubmit={(e) => void handleAddManualReminder(e)}
+                className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3 space-y-2.5"
+              >
+                <input
+                  type="text"
+                  data-testid="reminder-text-input"
+                  value={remTextDraft}
+                  onChange={(e) => setRemTextDraft(e.target.value)}
+                  placeholder={translate(lang, 'reminders.addPlaceholder')}
+                  className="w-full min-h-[40px] px-3 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)]"
+                />
+                <ReminderDateTimePicker
+                  valueMs={remTriggerMs}
+                  onChangeMs={setRemTriggerMs}
+                  calendarSystem={settings.calendarSystem ?? 'gregorian'}
+                  clockFormat={settings.clockFormat ?? '24h'}
+                  uiLanguage={lang}
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    data-testid="reminder-add-btn"
+                    disabled={!remTextDraft.trim()}
+                    className="vc-btn vc-btn-primary min-h-[38px] px-4 rounded-lg text-xs inline-flex items-center gap-1 disabled:opacity-40"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{translate(lang, 'reminders.addBtn')}</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Clean Localized Reminder Cards (Honors user's Calendar & Clock Preference) */}
+              {reminders.length === 0 ? (
+                <p
+                  data-testid="reminders-empty-state"
+                  className="text-xs text-[var(--vc-text-faint)] py-4 text-center"
+                >
+                  {translate(lang, 'reminders.empty')}
+                </p>
+              ) : (
+                <ul className="space-y-2" data-testid="reminders-list">
+                  {reminders.map((rem) => (
+                    <li
+                      key={rem.id}
+                      data-testid="reminder-card"
+                      className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3.5 py-2.5 flex items-start justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--vc-amber)]">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {formatDateWithPreferences(rem.isoDate, lang, {
+                              calendarSystem: settings.calendarSystem ?? 'gregorian',
+                              clockFormat: settings.clockFormat ?? '24h',
+                              time24h: rem.time24h,
+                            })}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[var(--vc-text)] leading-5 break-words [overflow-wrap:anywhere]">
+                          {rem.text}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`reminder-delete-${rem.id}`}
+                        onClick={() => void deleteReminder(rem.id)}
+                        aria-label={translate(lang, 'hud.close')}
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {/* Quick OS Notification Status Strip */}
+              <div className="pt-3 border-t border-[var(--vc-border)]/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <p className="text-xs text-[var(--vc-text-muted)] leading-5 min-w-0 flex-1 break-words">
+                  {notifStatus ||
+                    ((notifPermState ?? getCurrentNotificationPermission()) === 'denied'
+                      ? translate(lang, 'settings.notifDenied')
+                      : (notifPermState ?? getCurrentNotificationPermission()) === 'unsupported'
+                        ? translate(lang, 'settings.notifUnsupported')
+                        : translate(lang, 'settings.notifWebNote'))}
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  {notifPermState !== 'denied' &&
+                    (notifPermState === 'default' ||
+                      notifPermState === 'iframe_blocked' ||
+                      (!notifPermState && getCurrentNotificationPermission() === 'default')) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryNotificationPermission()}
+                        className="vc-btn min-h-[34px] px-3 rounded-lg text-xs"
+                      >
+                        {translate(lang, 'settings.notifRetryBtn')}
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    data-testid="settings-reminders-notif-test-btn"
+                    onClick={() => void handleSendTestNotification()}
+                    className="vc-btn min-h-[34px] px-3 rounded-lg text-xs"
+                  >
+                    {translate(lang, 'settings.notifTestBtn')}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* TAB 4: Living Void Memory (Read-Only + Pencil Edit + 2-Step Delete) & Backup */}
           {tab === 'memory' && (
             <>
               {/* Permanent Living Core Memory ONLY (7-day buffer stays internal in backend) */}

@@ -32,6 +32,7 @@ import {
   detectSleepOrNapIntent,
   detectSuspectFakeSwipe,
   evaluateNextTaskContext,
+  extractReminderLinesFromText,
   extractSafeAiDialogue,
   filterHallucinatedSuggestedActions,
   filterUnsolicitedChatMutations,
@@ -47,7 +48,6 @@ import {
   isMetaPlaceholderTaskTitle,
   isSameLocalCalendarDayOrWithin24h,
   isZombieTimer,
-  listScheduledMemoryReminders,
   mergeConstellationEchoLines,
   normalizeTaskKey,
   parseBrainDumpToDrafts,
@@ -129,6 +129,7 @@ import {
   resumePersistedStandbyPing,
   startLiveForegroundTimer,
   stopForegroundTimer,
+  subscribeReminderFired,
 } from '../services/platformBridge';
 import { playVoidSoundCue } from '../services/soundEffects';
 import { configureVoiceStt } from '../services/stt';
@@ -158,6 +159,7 @@ import type {
   QuickSwipeEvalResponse,
   ReEntryRecalibrationResponse,
   RestOvertimeEvalResponse,
+  ScheduledReminder,
   SettingsFocusTarget,
   SettingsTab,
   SuggestedVoidAction,
@@ -431,6 +433,7 @@ export interface VoidCatStore {
   archiveBacklog: ArchiveBacklogItem[];
   tasks: TaskItem[];
   timerSessions: TimerSession[];
+  reminders: ScheduledReminder[];
   constellationPoints: ConstellationPoint[];
   currentSession: DailySession | null;
   lastClosedSession: DailySession | null;
@@ -487,6 +490,7 @@ export interface VoidCatStore {
   touchInteraction: () => void;
   reconnectAI: (opts?: { viaSettings?: boolean }) => Promise<boolean>;
   switchToOfflineMode: () => void;
+  switchToOnlineMode: () => void;
   cancelActiveAiOperation: () => void;
   clearLastAiError: () => void;
   setSettingsOpen: (open: boolean) => void;
@@ -588,6 +592,9 @@ export interface VoidCatStore {
     option: '+4_hours' | 'next_wake_up' | number | { untilMs: number }
   ) => Promise<void>;
   checkDueScheduledTasks: () => Promise<number>;
+  addReminder: (input: { text: string; triggerAtMs: number }) => Promise<ScheduledReminder | null>;
+  deleteReminder: (id: string) => Promise<void>;
+  fireDueReminders: (nowMs?: number, firedId?: string) => Promise<number>;
   addMidDayThought: (
     title: string,
     priority?: TaskPriority,
@@ -848,19 +855,48 @@ function applyMemoryUpdatesToMemory(
   };
 }
 
+let reminderListenerAttached = false;
+
+function syncRemindersListToPlatform(reminders: ScheduledReminder[]): void {
+  const now = Date.now();
+  const future = reminders.filter((r) => r.triggerAtMs > now);
+  void platformBridge.syncMemoryReminders?.(
+    future.map((r) => ({
+      id: r.id,
+      triggerAtMs: r.triggerAtMs,
+      title: 'VoidCat',
+      body: r.text,
+    }))
+  );
+}
+
+function toIsoDateAndTime24(tsMs: number): { isoDate: string; time24h: string } {
+  const d = new Date(tsMs);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    isoDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    time24h: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  };
+}
+
 function syncMemoryRemindersToPlatform(
   coreMemoryText: string | undefined,
   nowMs: number = Date.now()
 ): void {
-  const scheduled = listScheduledMemoryReminders(coreMemoryText, nowMs);
-  void platformBridge.syncMemoryReminders?.(
-    scheduled.map((r) => ({
-      id: r.id,
-      triggerAtMs: r.triggerAtMs,
-      title: 'VoidCat',
-      body: r.body,
-    }))
-  );
+  // Keep dedicated `reminders` store in sync with OS schedulers; also capture any legacy inline [REMIND:...] safely.
+  const extracted = extractReminderLinesFromText(coreMemoryText, nowMs);
+  const storeReminders = useVoidCatStore.getState?.()?.reminders ?? [];
+  const combined = [...storeReminders];
+  const seen = new Set(combined.map((r) => r.id));
+  for (const r of extracted.reminders) {
+    if (!seen.has(r.id)) {
+      seen.add(r.id);
+      combined.push(r);
+    }
+  }
+  if (combined.length > 0 || storeReminders.length === 0) {
+    syncRemindersListToPlatform(combined);
+  }
 }
 
 function applyAndPruneCoreMemory(
@@ -873,8 +909,22 @@ function applyAndPruneCoreMemory(
   const merged = applyCoreMemoryUpdateText(existingText, updateOp, manualLines);
   const todayIso = buildSystemTemporalGrounding(nowMs, uiLanguage).gregorian_iso;
   const pruned = pruneExpiredMemoryReminders(merged, manualLines, todayIso).prunedText;
-  syncMemoryRemindersToPlatform(pruned, nowMs);
-  return pruned;
+  const extracted = extractReminderLinesFromText(pruned, nowMs);
+  // Route any AI-emitted [REMIND:...] lines straight into the dedicated Reminders table (never polluting Memory)
+  if (extracted.reminders.length > 0) {
+    void (async () => {
+      const current = useVoidCatStore.getState().reminders ?? [];
+      const existingIds = new Set(current.map((r) => r.id));
+      const added = extracted.reminders.filter((r) => !existingIds.has(r.id));
+      if (added.length > 0) {
+        await db.reminders.bulkPut(added);
+        const nextList = [...current, ...added].sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+        useVoidCatStore.setState({ reminders: nextList });
+        syncRemindersListToPlatform(nextList);
+      }
+    })();
+  }
+  return extracted.cleanText;
 }
 
 async function buildCurrentPromptContext(
@@ -1077,6 +1127,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
       archiveBacklog: [],
       tasks: [],
       timerSessions: [],
+      reminders: [],
       constellationPoints: [],
       currentSession: null,
       lastClosedSession: null,
@@ -1136,6 +1187,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           timerSessions,
           dailySessions,
           constellationPoints,
+          hydratedReminders,
         ] = await Promise.all([
           db.coreGoals.toArray(),
           db.activeProjects.toArray(),
@@ -1144,6 +1196,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
           db.timerSessions.toArray(),
           db.dailySessions.orderBy('startedAt').toArray(),
           db.constellationPoints.orderBy('timestamp').toArray(),
+          db.reminders.orderBy('triggerAtMs').toArray(),
         ]);
 
         // Heal any stale legacy hardcoded English QA-seeded dummy tasks left over from earlier versions
@@ -1459,8 +1512,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           archiveBacklog,
           tasks: effectiveTasks,
           timerSessions: hydratedTimers,
+          reminders: hydratedReminders,
           constellationPoints: sanitizedStars,
-          chatMessages: cleanedChatHistory,
+          chatMessages: autoRolloverNoticeFromHydrate ? [] : cleanedChatHistory,
           currentSession: effectiveOpenSession,
           activeSessionId: effectiveOpenSession?.id ?? null,
           lastClosedSession: effectiveLastClosed,
@@ -1514,9 +1568,16 @@ export const useVoidCatStore = create<VoidCatStore>()(
           cancelStandbyPing();
         }
 
-        // Promote any scheduled/deferred tasks whose reminder timestamp has already arrived
+        if (!reminderListenerAttached) {
+          reminderListenerAttached = true;
+          subscribeReminderFired((firedId) => {
+            void get().fireDueReminders(Date.now(), firedId);
+          });
+        }
+        // Promote any scheduled/deferred tasks and auto-delete only fired reminders
         await get().checkDueScheduledTasks();
-        syncMemoryRemindersToPlatform(hydratedMemory.coreMemoryText, now);
+        await get().fireDueReminders(now);
+        syncRemindersListToPlatform(get().reminders);
         if (settings.silentStandbyPingEnabled || settings.breakEndNudgeEnabled) {
           for (const dt of get().tasks) {
             if (
@@ -1637,6 +1698,38 @@ export const useVoidCatStore = create<VoidCatStore>()(
           lastActiveInteractionAt: Date.now(),
         });
         broadcastChange('offline_mode_switch');
+      },
+
+      switchToOnlineMode: () => {
+        activeAiCallGen += 1;
+        cancelActiveAiRequests();
+        releaseCrossTabAiLock(TAB_ID);
+        if (aiErrorToastTimeout) {
+          clearTimeout(aiErrorToastTimeout);
+          aiErrorToastTimeout = null;
+        }
+        const current = get();
+        const hasActiveTask = current.tasks.some(
+          (t) =>
+            t.status === 'active' &&
+            (!current.activeSessionId || t.sessionId === current.activeSessionId)
+        );
+        const recoveredStation = resolveDumbModeRecoveryStation({
+          currentStation: current.currentStation,
+          hasActiveTask,
+          bootDumpDraft: current.bootDumpDraft,
+          viaSettingsPing: true,
+        });
+        set({
+          isAiBusy: false,
+          isOfflineDumbMode: false,
+          lastAiErrorKind: null,
+          lastAiErrorMessage: null,
+          currentStation: recoveredStation,
+          catEyeState: recoveredStation === 'hibernation' ? 'hibernation' : 'ready',
+          lastActiveInteractionAt: Date.now(),
+        });
+        broadcastChange('online_mode_switch');
       },
 
       cancelActiveAiOperation: () => {
@@ -3219,6 +3312,15 @@ export const useVoidCatStore = create<VoidCatStore>()(
               : rawBootDialogue,
           });
 
+          const bootChatAdditions: VoidChatMessage[] = [
+            ...(dumpText
+              ? [{ id: createId(), role: 'user' as const, text: dumpText, timestamp: now, animate: false }]
+              : []),
+            ...(bootDialogue
+              ? [{ id: createId(), role: 'void' as const, text: bootDialogue, timestamp: now + 1, animate: false }]
+              : []),
+          ];
+
           set({
             isAiBusy: false,
             isOfflineDumbMode: false,
@@ -3229,6 +3331,13 @@ export const useVoidCatStore = create<VoidCatStore>()(
             lastAiErrorMessage: null,
             lastDialogue: bootDialogue,
             lastDialogueTaskId: bootActiveTask?.id ?? null,
+            chatMessages: capChatMessages(
+              [
+                ...get().chatMessages.map((m) => (m.animate ? { ...m, animate: false } : m)),
+                ...bootChatAdditions,
+              ],
+              80
+            ),
             redlineBlockedBanner: false,
             redlineBlockedTaskId: null,
             tasks: [...otherTasks, ...finalTasks],
@@ -5820,27 +5929,49 @@ export const useVoidCatStore = create<VoidCatStore>()(
             if (updatedActiveAndQueue.length > 0) {
               await db.tasks.bulkPut(updatedActiveAndQueue);
             }
+            const existingDeferredToPersist: TaskItem[] = [];
             if (result.deferredTasks.length > 0) {
-              await db.tasks.bulkPut(result.deferredTasks);
-              const notifEnabled =
-                latestBeforeMut.settings.silentStandbyPingEnabled ||
-                latestBeforeMut.settings.breakEndNudgeEnabled;
-              if (notifEnabled) {
-                for (const dt of result.deferredTasks) {
-                  if (typeof dt.deferralUntil === 'number' && dt.deferralUntil > mutNow) {
-                    const leadMs =
-                      dt.priority === 'CRITICAL' && dt.deferralUntil - mutNow >= 60 * 60_000
-                        ? 15 * 60_000
-                        : 0;
-                    const triggerAt = Math.max(mutNow + 5000, dt.deferralUntil - leadMs);
-                    await platformBridge.scheduleTaskReminder?.(
-                      dt.id,
-                      triggerAt,
-                      'VoidCat',
-                      dt.title
-                    );
+              const existingIdsSet = new Set(latestBeforeMut.tasks.map((t) => t.id));
+              const mirrorAdded: ScheduledReminder[] = [];
+              for (const dt of result.deferredTasks) {
+                const isExistingCard = existingIdsSet.has(dt.id);
+                if (typeof dt.deferralUntil === 'number' && dt.deferralUntil > mutNow) {
+                  const cleanText = stripInternalMemoryTags(stripEmojis(dt.title)).trim();
+                  const { isoDate, time24h } = toIsoDateAndTime24(dt.deferralUntil);
+                  const rem: ScheduledReminder = {
+                    id: isExistingCard ? `rem_task_${dt.id}` : `rem_${createId()}`,
+                    text: cleanText || dt.title,
+                    triggerAtMs: dt.deferralUntil,
+                    isoDate,
+                    time24h,
+                    createdAt: mutNow,
+                  };
+                  mirrorAdded.push(rem);
+                  // Future reminders live strictly in `db.reminders` until trigger time arrives;
+                  // only existing deferred cards remain updated in `db.tasks`.
+                  if (isExistingCard) {
+                    existingDeferredToPersist.push(dt);
                   }
+                  await platformBridge.scheduleTaskReminder?.(
+                    rem.id,
+                    dt.deferralUntil,
+                    'VoidCat',
+                    rem.text
+                  );
+                } else {
+                  existingDeferredToPersist.push(dt);
                 }
+              }
+              if (existingDeferredToPersist.length > 0) {
+                await db.tasks.bulkPut(existingDeferredToPersist);
+              }
+              if (mirrorAdded.length > 0) {
+                await db.reminders.bulkPut(mirrorAdded);
+                const merged = [
+                  ...get().reminders.filter((r) => !mirrorAdded.some((m) => m.id === r.id)),
+                  ...mirrorAdded,
+                ].sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+                set({ reminders: merged });
               }
             }
             if (result.closedAncestorTasks.length > 0) {
@@ -5899,14 +6030,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
             }
 
             const closedMap = new Map(result.closedAncestorTasks.map((t) => [t.id, t]));
-            const deferredMap = new Map(result.deferredTasks.map((t) => [t.id, t]));
+            const deferredMap = new Map(existingDeferredToPersist.map((t) => [t.id, t]));
             const mergedOthers = otherTasks.map((t) => deferredMap.get(t.id) ?? closedMap.get(t.id) ?? t);
             for (const closed of result.closedAncestorTasks) {
               if (!mergedOthers.some((t) => t.id === closed.id)) {
                 mergedOthers.push(closed);
               }
             }
-            for (const dt of result.deferredTasks) {
+            for (const dt of existingDeferredToPersist) {
               if (!mergedOthers.some((t) => t.id === dt.id)) {
                 mergedOthers.push(dt);
               }
@@ -6732,26 +6863,48 @@ export const useVoidCatStore = create<VoidCatStore>()(
         if (updatedActiveAndQueue.length > 0) {
           await db.tasks.bulkPut(updatedActiveAndQueue);
         }
+        const existingDeferredToPersistConfirm: TaskItem[] = [];
         if (result.deferredTasks.length > 0) {
-          await db.tasks.bulkPut(result.deferredTasks);
-          const notifEnabled =
-            state.settings.silentStandbyPingEnabled || state.settings.breakEndNudgeEnabled;
-          if (notifEnabled) {
-            const nowMs = Date.now();
-            for (const dt of result.deferredTasks) {
-              if (typeof dt.deferralUntil === 'number' && dt.deferralUntil > nowMs) {
-                const leadMs =
-                  dt.priority === 'CRITICAL' && dt.deferralUntil - nowMs >= 60 * 60_000
-                    ? 15 * 60_000
-                    : 0;
-                await platformBridge.scheduleTaskReminder?.(
-                  dt.id,
-                  Math.max(nowMs + 5000, dt.deferralUntil - leadMs),
-                  'VoidCat',
-                  dt.title
-                );
+          const existingIdsSet = new Set(state.tasks.map((t) => t.id));
+          const nowMs = Date.now();
+          const mirrorAdded: ScheduledReminder[] = [];
+          for (const dt of result.deferredTasks) {
+            const isExistingCard = existingIdsSet.has(dt.id);
+            if (typeof dt.deferralUntil === 'number' && dt.deferralUntil > nowMs) {
+              const cleanText = stripInternalMemoryTags(stripEmojis(dt.title)).trim();
+              const { isoDate, time24h } = toIsoDateAndTime24(dt.deferralUntil);
+              const rem: ScheduledReminder = {
+                id: isExistingCard ? `rem_task_${dt.id}` : `rem_${createId()}`,
+                text: cleanText || dt.title,
+                triggerAtMs: dt.deferralUntil,
+                isoDate,
+                time24h,
+                createdAt: nowMs,
+              };
+              mirrorAdded.push(rem);
+              if (isExistingCard) {
+                existingDeferredToPersistConfirm.push(dt);
               }
+              await platformBridge.scheduleTaskReminder?.(
+                rem.id,
+                dt.deferralUntil,
+                'VoidCat',
+                rem.text
+              );
+            } else {
+              existingDeferredToPersistConfirm.push(dt);
             }
+          }
+          if (existingDeferredToPersistConfirm.length > 0) {
+            await db.tasks.bulkPut(existingDeferredToPersistConfirm);
+          }
+          if (mirrorAdded.length > 0) {
+            await db.reminders.bulkPut(mirrorAdded);
+            const merged = [
+              ...get().reminders.filter((r) => !mirrorAdded.some((m) => m.id === r.id)),
+              ...mirrorAdded,
+            ].sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+            set({ reminders: merged });
           }
         }
         if (result.closedAncestorTasks.length > 0) {
@@ -6771,14 +6924,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
         }
 
         const closedMap = new Map(result.closedAncestorTasks.map((t) => [t.id, t]));
-        const deferredMap = new Map(result.deferredTasks.map((t) => [t.id, t]));
+        const deferredMap = new Map(existingDeferredToPersistConfirm.map((t) => [t.id, t]));
         const mergedOthers = otherTasks.map((t) => deferredMap.get(t.id) ?? closedMap.get(t.id) ?? t);
         for (const closed of result.closedAncestorTasks) {
           if (!mergedOthers.some((t) => t.id === closed.id)) {
             mergedOthers.push(closed);
           }
         }
-        for (const dt of result.deferredTasks) {
+        for (const dt of existingDeferredToPersistConfirm) {
           if (!mergedOthers.some((t) => t.id === dt.id)) {
             mergedOthers.push(dt);
           }
@@ -7099,9 +7252,170 @@ export const useVoidCatStore = create<VoidCatStore>()(
         }
       },
 
+      addReminder: async ({ text, triggerAtMs }) => {
+        const cleanText = stripInternalMemoryTags(stripEmojis(text)).trim();
+        if (!cleanText || !Number.isFinite(triggerAtMs) || triggerAtMs <= Date.now()) {
+          return null;
+        }
+        const now = Date.now();
+        const { isoDate, time24h } = toIsoDateAndTime24(triggerAtMs);
+        const rem: ScheduledReminder = {
+          id: `rem_${createId()}`,
+          text: cleanText,
+          triggerAtMs,
+          isoDate,
+          time24h,
+          createdAt: now,
+        };
+        await db.reminders.put(rem);
+        const nextList = [...get().reminders, rem].sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+        set({ reminders: nextList });
+        await platformBridge.scheduleTaskReminder?.(rem.id, rem.triggerAtMs, 'VoidCat', rem.text);
+        broadcastChange('reminders');
+        return rem;
+      },
+
+      deleteReminder: async (id) => {
+        if (!id) return;
+        platformBridge.cancelTaskReminder?.(id);
+        await db.reminders.delete(id);
+        set({ reminders: get().reminders.filter((r) => r.id !== id) });
+        broadcastChange('reminders');
+      },
+
+      fireDueReminders: async (nowMs = Date.now(), firedId) => {
+        // Atomic Dexie read-write transaction so concurrent tickers/events/tabs never double-create a task card
+        const txResult = await db.transaction(
+          'rw',
+          db.reminders,
+          db.dailySessions,
+          db.tasks,
+          async () => {
+            const dbList = await db.reminders.toArray();
+            if (!dbList.length) return null;
+            const due = dbList.filter(
+              (r) => (firedId && r.id === firedId) || r.triggerAtMs <= nowMs
+            );
+            if (!due.length) return null;
+
+            const dueIds = new Set(due.map((r) => r.id));
+            const remaining = dbList
+              .filter((r) => !dueIds.has(r.id))
+              .sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+            await db.reminders.bulkDelete(due.map((r) => r.id));
+
+            const curState = get();
+            let targetSessionId = curState.activeSessionId;
+            let nextSession = curState.currentSession;
+            let createdNewSession = false;
+            if (!targetSessionId || !nextSession || nextSession.wasClosedCleanly) {
+              targetSessionId = createId();
+              nextSession = {
+                id: targetSessionId,
+                startedAt: nowMs,
+                endedAt: null,
+                batteryStart: curState.batteryDraft ?? 50,
+                batteryRecalibratedPostLeisure: null,
+                brainDumpRaw: '',
+                wasZeroDay: false,
+                wasEmergencyFrozen: false,
+                emergencyFreezeReason: null,
+                wasClosedCleanly: false,
+                pauseMode: null,
+                urgesCaughtCount: 0,
+                urgesExitedEarlyCount: 0,
+                endedIntoHibernationAt: null,
+                skippedLongBreakCrash: false,
+              };
+              await db.dailySessions.put(nextSession);
+              createdNewSession = true;
+            }
+
+            const dbSessionTasks = await db.tasks
+              .where('sessionId')
+              .equals(targetSessionId)
+              .toArray();
+            const existingKeys = new Set(
+              dbSessionTasks
+                .filter((t) => t.status === 'active' || t.status === 'hidden_queue')
+                .map((t) => t.normalizedKey)
+            );
+            let hasActiveInSession = dbSessionTasks.some((t) => t.status === 'active');
+
+            const createdCards: TaskItem[] = [];
+            for (let i = 0; i < due.length; i++) {
+              const r = due[i];
+              const cleanTitle = stripInternalMemoryTags(stripEmojis(r.text)).trim();
+              const normKey = normalizeTaskKey(cleanTitle);
+              if (!cleanTitle || !normKey || existingKeys.has(normKey)) continue;
+              existingKeys.add(normKey);
+              const becomeActive = !hasActiveInSession;
+              if (becomeActive) hasActiveInSession = true;
+              createdCards.push({
+                id: createId(),
+                sessionId: targetSessionId,
+                parentTaskId: null,
+                chunkOrder: null,
+                title: cleanTitle,
+                normalizedKey: normKey,
+                priority: 'NORMAL',
+                category: 'urgent_survival',
+                status: becomeActive ? 'active' : 'hidden_queue',
+                estimatedMinutes: 15,
+                actualDeepWorkMinutes: 0,
+                startedAt: null,
+                shownOnScreenAt: becomeActive ? nowMs : null,
+                completedAt: null,
+                isSuspectFakeSwipe: false,
+                isExtrovertTask: false,
+                copyablePayload: null,
+                projectId: null,
+                deferralUntil: null,
+                createdAt: nowMs + i,
+              });
+            }
+            if (createdCards.length > 0) {
+              await db.tasks.bulkPut(createdCards);
+            }
+
+            return { due, remaining, createdCards, nextSession, targetSessionId, createdNewSession };
+          }
+        );
+
+        if (!txResult) return 0;
+        const { due, remaining, createdCards, nextSession, targetSessionId } = txResult;
+        for (const r of due) {
+          platformBridge.cancelTaskReminder?.(r.id);
+        }
+
+        const latestState = get();
+        const existingTaskIds = new Set(latestState.tasks.map((t) => t.id));
+        const newCardsOnly = createdCards.filter((c) => !existingTaskIds.has(c.id));
+        const shouldOpenTunnel =
+          newCardsOnly.some((t) => t.status === 'active') &&
+          (latestState.currentStation === 'queue_clear' ||
+            latestState.currentStation === 'hibernation' ||
+            latestState.currentStation === 'boot_dump');
+
+        set({
+          reminders: remaining,
+          ...(newCardsOnly.length > 0
+            ? {
+                tasks: [...latestState.tasks, ...newCardsOnly],
+                currentSession: nextSession,
+                activeSessionId: targetSessionId,
+              }
+            : {}),
+          ...(shouldOpenTunnel ? { currentStation: 'zen_tunnel', catEyeState: 'ready' } : {}),
+        });
+        broadcastChange('reminders');
+        return due.length;
+      },
+
       checkDueScheduledTasks: async () => {
         const state = get();
         const now = Date.now();
+        await get().fireDueReminders(now);
 
         // Auto-rollover stale sessions from an earlier local calendar day when waking the app without reload
         const safeRolloverStation =
@@ -7149,6 +7463,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
             lastClosedSession: rolled.closedSession,
             lastAutoRolloverNotice: rolled.autoRolloverNotice,
             effectiveDayCutoffHour: adaptiveCutoff,
+            chatMessages: [],
             activeTimerId: null,
             activeRestTimerId: null,
             currentStation: 'hibernation',

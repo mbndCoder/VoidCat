@@ -754,7 +754,8 @@ export function getDemoApiBaseCandidates(): string[] {
 }
 
 export function shouldUseDemoMode(settings: AppSettings): boolean {
-  if (!settings.useDemoMode) return false;
+  // Auto-demo: whenever the user has NO personal API key and NO custom third-party URL,
+  // automatically use the built-in daily-quota Demo backend (no separate button needed).
   if ((settings.apiKey || '').trim()) return false;
   const cleanBase = (settings.baseUrl || '').trim().toLowerCase();
   if (!cleanBase || cleanBase === '/api/ai/dispatch') return true;
@@ -766,9 +767,14 @@ export function shouldUseDemoMode(settings: AppSettings): boolean {
 }
 
 let lastDemoQuotaResetIso: string | null = null;
+let lastDemoQuotaScope: 'global' | 'user' | null = null;
 
 export function getLastDemoQuotaResetIso(): string | null {
   return lastDemoQuotaResetIso;
+}
+
+export function getLastDemoQuotaScope(): 'global' | 'user' | null {
+  return lastDemoQuotaScope;
 }
 
 export function formatDemoResetLocalTime(iso: string | null | undefined, lang: string): string | null {
@@ -789,7 +795,12 @@ export async function fetchDemoStatus(signal?: AbortSignal): Promise<DemoStatusP
   const bases = getDemoApiBaseCandidates();
   for (const base of bases) {
     try {
-      const res = await fetchWithTimeout(`${base}/api/demo/status`, { method: 'GET' }, 8_000, signal);
+      const res = await fetchWithTimeout(
+        `${base}/api/demo/status`,
+        { method: 'GET', credentials: 'include' },
+        8_000,
+        signal
+      );
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!res.ok || !ct.includes('application/json')) continue;
       const data = (await res.json().catch(() => null)) as DemoStatusPayload | null;
@@ -820,6 +831,7 @@ async function dispatchDemoRequest(
         `${base}/api/demo/dispatch`,
         {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             systemInstruction: params.systemInstruction,
@@ -851,6 +863,11 @@ async function dispatchDemoRequest(
       lastDemoQuotaResetIso = body.resetsAtUtc;
     } else if (typeof body?.demo?.resetsAtUtc === 'string' && body.demo.resetsAtUtc) {
       lastDemoQuotaResetIso = body.demo.resetsAtUtc;
+    }
+    if (body?.scope === 'global' || body?.scope === 'user') {
+      lastDemoQuotaScope = body.scope;
+    } else if (res.ok) {
+      lastDemoQuotaScope = null;
     }
     if (!res.ok) {
       const isQuota = body?.error === 'DEMO_QUOTA_EXCEEDED' || res.status === 429;
@@ -1232,10 +1249,18 @@ export async function pingAIProvider(
   if (usesDemoMode) {
     const status = await fetchDemoStatus(options?.signal);
     const latencyMs = Date.now() - startedAt;
-    if (!status || !status.enabled) {
+    if (!status) {
       return {
         ok: false,
-        detail: 'API key required',
+        detail: 'Demo server unreachable',
+        errorKind: 'network_timeout',
+        latencyMs,
+      };
+    }
+    if (!status.enabled) {
+      return {
+        ok: false,
+        detail: 'Demo disabled on server: add your own API key',
         errorKind: 'missing_api_key',
         latencyMs,
       };

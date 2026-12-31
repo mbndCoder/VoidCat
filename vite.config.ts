@@ -10,8 +10,9 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        // Use prompt registration so updates never call window.location.reload() mid-session while the user is writing or timing work.
-        registerType: 'prompt',
+        // autoUpdate + skipWaiting + onNeedReload no-op installs updates immediately so returning
+        // users ALWAYS get the newest build on next open/reload without ever mid-session reloading.
+        registerType: 'autoUpdate',
         includeAssets: [
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -69,6 +70,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           importScripts: ['/sw-notify.js'],
           navigateFallbackDenylist: [/^\/api\//],

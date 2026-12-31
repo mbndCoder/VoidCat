@@ -35,6 +35,9 @@ import {
   getLogicalDateKey,
   meetsCompletionGraceWindow,
   closeAllOpenRestTimers,
+  extractReminderLinesFromText,
+  formatLocalDateForDisplay,
+  gregorianToJalali,
   settleActiveWorkTimerSession,
   settleSessionTimersOnExit,
   computeLongTermRetentionPrunePlan,
@@ -2598,7 +2601,7 @@ test('all default toggle checkboxes are OFF and notifications allow user/OS soun
       /export async function startOrUpdateForegroundTimer[\s\S]*?export async function stopForegroundTimer/,
       ''
     )
-    .replace('...(opts?.silentOsOnly ? { silent: true } : {}),', '');
+    .replace('...(opts?.silentOsOnly || (!opts?.skipInAppChime && isForegroundVisible) ? { silent: true } : {}),', '');
   assert.equal(reminderBridgeSrc.includes('silent: true'), false, 'Notifications must not force silent: true');
   assert.equal(reminderBridgeSrc.includes('sound: null'), false, 'Capacitor notifications must not force sound: null');
   assert.ok(bridgeSrc.includes("'gentle_ping'"), 'Gentle non-stressful in-app chime fallback should be wired');
@@ -3938,16 +3941,15 @@ test('intentional offline mode bypasses boot_dump detour, removes redundant edit
   assert.ok(zenSrc.includes('data-testid="card-edit-priority-toggle"'), 'Inline card edit must support Priority toggling');
 });
 
-test('PWA Vite configuration avoids autoUpdate and dual-SW root scope reload loops', () => {
+test('PWA Vite configuration updates seamlessly without trapping users on stale builds or mid-session reloads', () => {
   const viteSrc = fs.readFileSync(path.resolve('vite.config.ts'), 'utf8');
-  assert.equal(
+  assert.ok(
     viteSrc.includes("registerType: 'autoUpdate'"),
-    false,
-    'PWA registerType must not be autoUpdate because mid-session window.location.reload destroys active task/edit/dialog flows'
+    'PWA registerType must be autoUpdate so returning users never stay trapped on stale cached releases'
   );
   assert.ok(
-    viteSrc.includes("registerType: 'prompt'"),
-    'PWA registerType must use prompt mode so updates wait cleanly without interrupting active work'
+    viteSrc.includes('skipWaiting: true') && viteSrc.includes('cleanupOutdatedCaches: true'),
+    'Workbox must activate updates cleanly and purge outdated precaches'
   );
   assert.ok(
     viteSrc.includes("importScripts: ['/sw-notify.js']"),
@@ -3956,8 +3958,8 @@ test('PWA Vite configuration avoids autoUpdate and dual-SW root scope reload loo
 
   const mainSrc = fs.readFileSync(path.resolve('src/main.tsx'), 'utf8');
   assert.ok(
-    mainSrc.includes('onNeedRefresh'),
-    'main.tsx must provide quiet onNeedRefresh handler so vite-plugin-pwa never defaults to window.location.reload()'
+    mainSrc.includes('onNeedReload'),
+    'main.tsx must provide quiet onNeedReload handler so vite-plugin-pwa never forces window.location.reload() mid-session'
   );
 
   const notifySwSrc = fs.readFileSync(path.resolve('public/sw-notify.js'), 'utf8');
@@ -6816,7 +6818,10 @@ test('v1.0.6 logic audit fixes: single-flight AI mutex, real Cancel, zero-duplic
   assert.ok(adapterSrc.includes('!params.options?.ignoreNavigatorOnLine'), 'invokeVoidCatAI must honor ignoreNavigatorOnLine');
   assert.ok(settingsSrc.includes('Loader2,'), 'SettingsModal must import Loader2 for toggle spinner');
   assert.ok(settingsSrc.includes('cancelActiveAiRequests'), 'SettingsModal must import cancelActiveAiRequests for Cancel button');
-  assert.ok(settingsSrc.includes('reconnectAI({ viaSettings: true })'), 'Settings toggle must pass viaSettings: true');
+  assert.ok(
+    settingsSrc.includes('switchToOnlineMode()') && storeSrc.includes('viaSettingsPing: true'),
+    'Settings toggle must switch online immediately via switchToOnlineMode (preserving viaSettingsPing recovery)'
+  );
   assert.ok(settingsSrc.includes('data-testid="settings-offline-cancel-btn"'), 'Settings toggle must offer Cancel while reconnecting');
   assert.ok(settingsSrc.includes('data-testid="settings-offline-feedback"'), 'Settings toggle must display inline mode feedback');
   assert.ok(bootViewsSrc.includes('data-testid="boot-offline-badge"'), 'BootDumpView must show offline badge');
@@ -7363,7 +7368,7 @@ test('audit round: model errors, demo quota worker, run-on splitter, tinyasr had
   assert.equal(globalBlocked.scope, 'global');
   const hashed = await hashClientIpForQuota('203.0.113.42', 'salt', '2026-12-30');
   assert.equal(hashed.includes('203.0.113.42'), false);
-  assert.equal(hashed.length, 32);
+  assert.ok(hashed.startsWith('ip_') && hashed.length === 31);
 
   // 4. Dead-code cleanup & structural invariants
   assert.equal(fs.existsSync(path.resolve('metadata.json')), false);
@@ -7380,7 +7385,7 @@ test('audit round: model errors, demo quota worker, run-on splitter, tinyasr had
   assert.ok(tinySrc.includes('if (st.hadReadError)'));
   const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
   assert.ok(settingsSrc.includes('settings-safari-eviction-note'));
-  assert.ok(settingsSrc.includes('settings-demo-toggle-btn'));
+  assert.ok(settingsSrc.includes('settings-auto-demo-card'));
   assert.ok(settingsSrc.includes('errors.modelNotFound'));
   const storeSrc = fs.readFileSync(path.resolve('src/store/useVoidCatStore.ts'), 'utf8');
   assert.equal(storeSrc.includes('navigatedToOtherView ||\n          executedAppAction;'), false);
@@ -7500,7 +7505,7 @@ test('v1.0.12 regressions: macOS DMG hdiutil retry, above-modal notification toa
 test('first-time demo example chip gating + real Tauri Rust notification scheduler + persisted timed notifications & 10s reconciliation', () => {
   const bootSrc = fs.readFileSync(new URL('../components/BootUpViews.tsx', import.meta.url), 'utf8');
   assert.ok(bootSrc.includes('showFirstTimeDemoExample'));
-  assert.ok(bootSrc.includes('Boolean(settings.useDemoMode)'));
+  assert.ok(bootSrc.includes('shouldUseDemoMode(settings)'));
   assert.ok(bootSrc.includes('voidcat_demo_example_used'));
   assert.ok(bootSrc.includes('constellation.length === 0'));
   assert.ok(bootSrc.includes('!currentSession'));
@@ -7553,6 +7558,180 @@ test('v1.0.13 deep fixes: calm overrun whisper, idle-zero timer intervals, sync 
   const avatarSrc = fs.readFileSync(new URL('../components/VoidCatAvatar.tsx', import.meta.url), 'utf8');
   assert.ok(avatarSrc.includes('requestIdleCallback'));
   assert.ok(avatarSrc.includes('prioritySrcs'));
+});
+
+test('v1.0.14 architecture: separate Reminders store, Jalali fallback, signed HttpOnly demo cookie, auto-demo, compact CatPopup, gentle WAV chime & sorted adaptive cutoff', async () => {
+  // 1. Pure-JS Gregorian -> Jalali conversion & Persian date formatting (zero ICU dependency)
+  assert.deepEqual(gregorianToJalali(2026, 12, 31), { jy: 1405, jm: 10, jd: 10 });
+  const faDate = formatLocalDateForDisplay('2026-12-31', 'fa', '17:00');
+  assert.ok(faDate.includes('۱۰ دی ۱۴۰۵'), `expected Jalali date, got: ${faDate}`);
+  assert.ok(faDate.includes('۱۷:۰۰'), `expected Persian time, got: ${faDate}`);
+
+  // 2. extractReminderLinesFromText cleanly separates transient reminders from core memory
+  const futureMs = Date.parse('2026-12-31T10:00:00Z');
+  const extracted = extractReminderLinesFromText(
+    'نام کاربر: مهدی\n[REMIND:2030-05-10T14:30] خرید نون\n[REMIND:2030-06-01] [KEEP] سالگرد مهم\n[REMIND:2020-01-01] یادآور منقضی',
+    futureMs
+  );
+  assert.equal(extracted.reminders.length, 2);
+  assert.equal(extracted.reminders[0].text, 'خرید نون');
+  assert.equal(extracted.cleanText.includes('[REMIND:'), false);
+  assert.ok(extracted.cleanText.includes('نام کاربر: مهدی'));
+  assert.ok(extracted.cleanText.includes('سالگرد مهم'));
+
+  // 3. computeAdaptiveDayCutoffHour sorts unsorted IndexedDB sessions chronologically before taking last 7
+  const makeClose = (dayOffset: number, hour: number) => ({
+    pauseMode: 'clean_end_day' as const,
+    endedAt: new Date(2026, 11, 1 + dayOffset, hour, 0, 0).getTime(),
+  });
+  const unsorted = [
+    makeClose(10, 1), makeClose(11, 1), makeClose(12, 1), makeClose(13, 1),
+    makeClose(14, 1), makeClose(15, 1), makeClose(16, 1),
+    // older sessions closing at 21:00 must NOT dominate when unsorted
+    makeClose(1, 21), makeClose(2, 21), makeClose(3, 21), makeClose(4, 21),
+    makeClose(5, 21), makeClose(6, 21), makeClose(7, 21),
+  ];
+  assert.equal(computeAdaptiveDayCutoffHour(unsorted), 2);
+
+  // 4. Signed HttpOnly demo cookie HMAC token roundtrip & tamper rejection
+  const { createSignedDemoCookieToken, verifySignedDemoCookieToken } = await import('../../worker/quota');
+  const minted = await createSignedDemoCookieToken('test-salt');
+  assert.equal(await verifySignedDemoCookieToken(minted.token, 'test-salt'), minted.id);
+  assert.equal(await verifySignedDemoCookieToken(minted.token + 'x', 'test-salt'), null);
+  assert.equal(await verifySignedDemoCookieToken(minted.token, 'wrong-salt'), null);
+
+  // 5. Worker dual-bucket & credentials + ScreenZero no separate demo button + compact CatPopup + spacious Autopsy + Android gentle WAV
+  const workerSrc = fs.readFileSync(new URL('../../worker/index.ts', import.meta.url), 'utf8');
+  assert.ok(workerSrc.includes('Access-Control-Allow-Credentials'));
+  assert.ok(workerSrc.includes('cookieHash'));
+  assert.ok(workerSrc.includes('HttpOnly'));
+
+  const screenZeroSrc = fs.readFileSync(new URL('../components/ScreenZero.tsx', import.meta.url), 'utf8');
+  assert.equal(screenZeroSrc.includes('screenzero-try-demo'), false);
+
+  const catPopupSrc = fs.readFileSync(new URL('../components/CatPopup.tsx', import.meta.url), 'utf8');
+  assert.ok(catPopupSrc.includes('bg-black/25'));
+  assert.ok(catPopupSrc.includes('h-[min(56dvh,470px)]'));
+  assert.ok(catPopupSrc.includes('min-h-[60px]'));
+
+  const autopsySrc = fs.readFileSync(new URL('../components/ShutdownAndAutopsy.tsx', import.meta.url), 'utf8');
+  assert.ok(autopsySrc.includes('min-h-[88px]'));
+
+  const settingsSrc = fs.readFileSync(new URL('../components/SettingsModal.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSrc.includes('settings-reminders-section'));
+  assert.ok(settingsSrc.includes('settings-auto-demo-card'));
+  assert.equal(settingsSrc.includes('settings-demo-toggle-btn'), false);
+
+  const patchSrc = fs.readFileSync(new URL('../../scripts/patch-android-splits.mjs', import.meta.url), 'utf8');
+  assert.ok(patchSrc.includes('voidcat_gentle.wav'));
+
+  const bridgeSrc = fs.readFileSync(new URL('../services/platformBridge.ts', import.meta.url), 'utf8');
+  assert.ok(bridgeSrc.includes('voidcat_reminders_v3'));
+  assert.ok(bridgeSrc.includes('subscribeReminderFired'));
+});
+
+test('v1.1.0: bidirectional Gregorian/Jalali/Hijri math, 12h/24h formatting, instant Demo-to-Online switch, offline reminder tool & strict fire-to-card semantics', async () => {
+  const cal = await import('./calendar');
+
+  // 1. Bidirectional roundtrips across leap & non-leap dates
+  const sampleDates = [
+    { year: 2024, month: 2, day: 29 }, // Gregorian leap
+    { year: 2025, month: 3, day: 21 }, // Nowruz 1404
+    { year: 2026, month: 12, day: 31 },
+    { year: 2027, month: 1, day: 1 },
+    { year: 2028, month: 6, day: 15 },
+    { year: 2030, month: 12, day: 31 },
+  ];
+  for (const g of sampleDates) {
+    const j = cal.gregorianToJalaliYMD(g.year, g.month, g.day);
+    assert.deepEqual(cal.jalaliToGregorianYMD(j.year, j.month, j.day), g, `Jalali roundtrip failed for ${JSON.stringify(g)}`);
+    const h = cal.gregorianToHijriYMD(g.year, g.month, g.day);
+    assert.deepEqual(cal.hijriToGregorianYMD(h.year, h.month, h.day), g, `Hijri roundtrip failed for ${JSON.stringify(g)}`);
+  }
+  assert.equal(cal.daysInJalaliMonth(1403, 12), 30); // 1403 is Jalali leap
+  assert.equal(cal.daysInJalaliMonth(1404, 12), 29);
+  assert.ok(cal.daysInHijriMonth(1448, 1) === 30 && cal.daysInHijriMonth(1448, 2) === 29);
+
+  // 2. Explicit calendarSystem & clockFormat formatting
+  assert.equal(
+    cal.formatDateWithPreferences('2026-12-31', 'en', { calendarSystem: 'gregorian', clockFormat: '24h', time24h: '17:05' }),
+    '31 Dec 2026 · 17:05'
+  );
+  assert.equal(
+    cal.formatDateWithPreferences('2026-12-31', 'en', { calendarSystem: 'gregorian', clockFormat: '12h', time24h: '17:05' }),
+    '31 Dec 2026 · 5:05 PM'
+  );
+  assert.equal(
+    cal.formatDateWithPreferences('2026-12-31', 'en', { calendarSystem: 'gregorian', clockFormat: '12h', time24h: '00:15' }),
+    '31 Dec 2026 · 12:15 AM'
+  );
+  const jalaliFa12 = cal.formatDateWithPreferences('2026-12-31', 'fa', {
+    calendarSystem: 'jalali',
+    clockFormat: '12h',
+    time24h: '17:05',
+  });
+  assert.ok(jalaliFa12.includes('۱۰ دی ۱۴۰۵'));
+  assert.ok(jalaliFa12.includes('۵:۰۵ ب.ظ'));
+
+  // 3. pingAIProvider in Demo mode returns network_timeout (NOT bogus missing_api_key) when demo endpoint is unreachable
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new Error('offline');
+  }) as typeof fetch;
+  try {
+    const res = await pingAIProvider({
+      id: 'singleton',
+      aiAdapter: 'custom_http',
+      baseUrl: '',
+      apiKey: '',
+      customModelId: '',
+      useDemoMode: true,
+    } as AppSettings);
+    assert.equal(res.ok, false);
+    assert.equal(res.errorKind, 'network_timeout');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 4. Settings: Demo quota card sits AFTER ping button, shows reset time, Online toggle uses instant switchToOnlineMode, calendar/clock controls exist
+  const settingsSrc = fs.readFileSync(new URL('../components/SettingsModal.tsx', import.meta.url), 'utf8');
+  const pingBtnIdx = settingsSrc.indexOf('data-testid="settings-ping-btn"');
+  const demoCardIdx = settingsSrc.indexOf('data-testid="settings-auto-demo-card"');
+  assert.ok(pingBtnIdx > -1 && demoCardIdx > pingBtnIdx, 'settings-auto-demo-card must appear below settings-ping-btn');
+  assert.ok(settingsSrc.includes('settings-demo-reset-time'));
+  assert.ok(settingsSrc.includes('switchToOnlineMode()'));
+  assert.ok(settingsSrc.includes('ReminderDateTimePicker'));
+  assert.ok(settingsSrc.includes('settings-reminders-notif-test-btn'));
+
+  // 5. CatPopup offline tool includes Reminder scheduler with reusable picker
+  const catPopupSrc = fs.readFileSync(new URL('../components/CatPopup.tsx', import.meta.url), 'utf8');
+  assert.ok(catPopupSrc.includes('cat-tool-reminder'));
+  assert.ok(catPopupSrc.includes('cat-offline-reminder-save'));
+  assert.ok(catPopupSrc.includes('ReminderDateTimePicker'));
+
+  // 6. Store keeps new future schedule_task strictly in db.reminders (never premature tasks state) and atomically creates TaskItem cards on fire
+  const storeSrc = fs.readFileSync(new URL('../store/useVoidCatStore.ts', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes('switchToOnlineMode: () =>'));
+  assert.ok(storeSrc.includes('existingDeferredToPersist'));
+  assert.ok(storeSrc.includes('existingDeferredToPersistConfirm'));
+  assert.equal(storeSrc.includes('for (const dt of result.deferredTasks) {\n              if (!mergedOthers.some'), false);
+  assert.ok(storeSrc.includes("db.transaction(\n          'rw',\n          db.reminders,\n          db.dailySessions,\n          db.tasks,"));
+
+  // 7. All 13 locales include v1.1.0 calendar, clock & offline reminder keys
+  for (const loc of ['ar', 'de', 'en', 'es', 'fa', 'fr', 'hi', 'ja', 'ko', 'pt', 'ru', 'tr', 'zh']) {
+    const json = JSON.parse(fs.readFileSync(new URL(`../locales/${loc}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    for (const k of [
+      'settings.calendarSystem',
+      'settings.calendarGregorian',
+      'settings.calendarJalali',
+      'settings.calendarHijri',
+      'settings.clockFormat',
+      'catPopup.offlineReminderTool',
+      'catPopup.offlineReminderDesc',
+    ]) {
+      assert.ok(Boolean(json[k]), `${loc}.json missing ${k}`);
+    }
+  }
 });
 
 

@@ -3,6 +3,7 @@ import { AlertCircle, Bell, Loader2, Power, RotateCcw, Settings, Wrench, X } fro
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from '../locales';
 import { resolveErrorSettingsTarget } from '../core/logic';
+import { formatDateWithPreferences, pad2 } from '../core/calendar';
 import {
   subscribeInAppNotifications,
   type InAppNotificationPayload,
@@ -222,7 +223,7 @@ export const FixedHud: React.FC = () => {
     </div>
       )}
 
-      {/* High-priority in-app notification toast rendered above modals (Settings z-50, CatPopup, etc.) */}
+      {/* High-priority card-style notification / reminder toast rendered above modals (Settings z-50, CatPopup, etc.) */}
       {inAppNotice && (
         <div
           dir={dir}
@@ -232,17 +233,41 @@ export const FixedHud: React.FC = () => {
             data-testid="hud-inapp-notice"
             role="status"
             aria-live="polite"
-            className="pointer-events-auto mt-2 vc-card-enter inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--vc-amber)]/60 bg-[var(--vc-surface)] text-xs text-[var(--vc-text)] max-w-sm shadow-lg"
+            className={`pointer-events-auto mt-2 vc-card-enter w-full max-w-sm rounded-2xl border bg-[var(--vc-surface)] px-4 py-3 text-xs text-[var(--vc-text)] shadow-xl flex items-start gap-3 ${
+              inAppNotice.isReminder
+                ? 'border-[var(--vc-amber)]/75'
+                : 'border-[var(--vc-border-strong)]'
+            }`}
           >
-            <Bell className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
-            <span className="leading-5">{inAppNotice.body}</span>
+            <div className="min-h-[30px] min-w-[30px] rounded-xl bg-[var(--vc-amber)]/14 flex items-center justify-center shrink-0 mt-0.5">
+              <Bell className="w-4 h-4 text-[var(--vc-amber)] shrink-0" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              {inAppNotice.isReminder && inAppNotice.triggerAtMs && (
+                <p className="text-xs font-medium text-[var(--vc-amber)]">
+                  {(() => {
+                    const d = new Date(inAppNotice.triggerAtMs);
+                    return formatDateWithPreferences(
+                      `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+                      lang,
+                      {
+                        calendarSystem: settings.calendarSystem ?? 'gregorian',
+                        clockFormat: settings.clockFormat ?? '24h',
+                        time24h: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+                      }
+                    );
+                  })()}
+                </p>
+              )}
+              <p className="leading-5 break-words [overflow-wrap:anywhere]">{inAppNotice.body}</p>
+            </div>
             <button
               type="button"
               onClick={() => setInAppNotice(null)}
               aria-label={translate(lang, 'hud.close')}
-              className="min-h-[24px] min-w-[24px] flex items-center justify-center rounded-md text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] shrink-0"
+              className="min-h-[28px] min-w-[28px] flex items-center justify-center rounded-lg text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] shrink-0"
             >
-              <X className="w-3 h-3" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

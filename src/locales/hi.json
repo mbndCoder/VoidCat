@@ -639,5 +639,18 @@
   "bootDump.backupLater": "बाद में",
   "bootDump.fillExample": "उदाहरण आज़माएं",
   "bootDump.exampleText": "शाम 5 बजे से पहले स्लाइड की रूपरेखा पूरी करें, किराना खरीदें, कल के लिए संदेश भेजें, 10 पन्ने पढ़ें और डाउनलोड फ़ोल्डर व्यवस्थित करें",
-  "settings.demoQualityNote": "डेमो हल्के मुफ्त मॉडल पर चलता है: उत्तर में 1 से 2 मिनट लग सकते हैं (कभी-कभी कम), कृपया ऐप बंद न करें। मजबूत निजी कुंजी अधिक तेज़ और सटीक है।"
+  "settings.demoQualityNote": "डेमो हल्के मुफ्त मॉडल पर चलता है: उत्तर में 1 से 2 मिनट लग सकते हैं (कभी-कभी कम), कृपया ऐप बंद न करें। मजबूत निजी कुंजी अधिक तेज़ और सटीक है।",
+  "settings.tab.reminders": "रिमाइंडर",
+  "reminders.title": "निर्धारित रिमाइंडर",
+  "reminders.empty": "कोई सक्रिय रिमाइंडर नहीं है।",
+  "reminders.addPlaceholder": "रिमाइंडर लिखें...",
+  "reminders.addBtn": "जोड़ें",
+  "errors.demoQuotaGlobal": "आज का साझा डेमो कोटा पूरा हो गया है। सेटिंग्स में अपनी मुफ़्त API कुंजी जोड़ें।",
+  "settings.calendarSystem": "कैलेंडर",
+  "settings.calendarGregorian": "ग्रेगोरियन",
+  "settings.calendarJalali": "जलाली",
+  "settings.calendarHijri": "हिजरी",
+  "settings.clockFormat": "समय",
+  "catPopup.offlineReminderTool": "रिमाइंडर सेट करें",
+  "catPopup.offlineReminderDesc": "रिमाइंडर सेट करें; समय होने पर कार्ड बन जाएगा।"
 }

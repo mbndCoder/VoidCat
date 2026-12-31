@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Clock, Loader2, Mic, PauseCircle, Plus, Scissors, Send, X } from 'lucide-react';
+import { Bell, Clock, Loader2, Mic, PauseCircle, Plus, Scissors, Send, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { useElapsedSeconds, formatElapsedCompact } from '../hooks/useElapsedSeconds';
 import { translate } from '../locales';
@@ -8,13 +8,20 @@ import { VoidCatAvatar } from './VoidCatAvatar';
 import { VoiceWaveIcon } from './VoiceWaveIcon';
 import { TypewriterText } from './TypewriterText';
 import { NumericStepper } from './NumericStepper';
+import { ReminderDateTimePicker } from './ReminderDateTimePicker';
 import { ErrorActionBanner } from './ErrorActionBanner';
 import { isCriticalDescendant, resolveErrorSettingsTarget } from '../core/logic';
+import {
+  getCurrentNotificationPermission,
+  isCapacitorNative,
+  isTauriDesktop,
+  requestNotificationPermissionSafe,
+} from '../services/platformBridge';
 import { voiceStt } from '../services/stt';
 import { useModalLayer } from '../hooks/useModalLayer';
 import type { SuggestedVoidAction, TaskPriority } from '../types/voidcat';
 
-type FallbackTool = null | 'shred' | 'add' | 'defer' | 'urge';
+type FallbackTool = null | 'shred' | 'add' | 'defer' | 'urge' | 'reminder';
 
 export const CatPopup: React.FC = () => {
   const open = useVoidCatStore((s) => s.catPopupOpen);
@@ -48,6 +55,7 @@ export const CatPopup: React.FC = () => {
   const rejectPendingEscapeQueue = useVoidCatStore((s) => s.rejectPendingEscapeQueue);
   const applyManualShred = useVoidCatStore((s) => s.applyManualShred);
   const addMidDayThought = useVoidCatStore((s) => s.addMidDayThought);
+  const addReminder = useVoidCatStore((s) => s.addReminder);
   const deferCriticalTask = useVoidCatStore((s) => s.deferCriticalTask);
   const startUrgeSurfing = useVoidCatStore((s) => s.startUrgeSurfing);
   const reconnectAI = useVoidCatStore((s) => s.reconnectAI);
@@ -81,6 +89,12 @@ export const CatPopup: React.FC = () => {
   const [deferMins, setDeferMins] = useState(0);
   const [urgeMinsDraft, setUrgeMinsDraft] = useState(10);
   const [urgeReplacementDraft, setUrgeReplacementDraft] = useState('');
+  const [remDraftText, setRemDraftText] = useState('');
+  const [remDraftMs, setRemDraftMs] = useState<number>(() => {
+    const d = new Date(Date.now() + 60 * 60_000);
+    d.setSeconds(0, 0);
+    return d.getTime();
+  });
 
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const fallbackPanelRef = useRef<HTMLDivElement | null>(null);
@@ -249,19 +263,19 @@ export const CatPopup: React.FC = () => {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-end sm:items-center justify-center bg-black/68 backdrop-blur-[4px] p-0 sm:p-4"
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-end justify-center bg-black/25 p-0 sm:p-4"
           onClick={() => setOpen(false)}
         >
           <motion.div
             ref={dialogRef}
             key="void-sheet-dialog"
             data-testid="void-sheet-dialog"
-            initial={{ opacity: 0, y: 28, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.985 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 36, mass: 0.8 }}
-            className="w-full min-w-0 max-w-full sm:max-w-lg max-h-full h-[min(86dvh,100%)] sm:h-[min(74dvh,680px)] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)] shadow-2xl overflow-hidden"
+            initial={{ opacity: 0, y: 32 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 28 }}
+            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full min-w-0 max-w-full sm:max-w-lg max-h-full h-[min(56dvh,470px)] sm:h-[min(58dvh,500px)] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)]/96 backdrop-blur-[6px] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Clean Minimal Header (zero clutter, no undo button) */}
@@ -745,6 +759,39 @@ export const CatPopup: React.FC = () => {
                       </button>
                     )}
 
+                    <button
+                      type="button"
+                      data-testid="cat-tool-reminder"
+                      onClick={() => {
+                        if (fallbackTool === 'reminder') {
+                          setFallbackTool(null);
+                        } else {
+                          const d = new Date(Date.now() + 60 * 60_000);
+                          d.setSeconds(0, 0);
+                          setRemDraftMs(d.getTime());
+                          setRemDraftText('');
+                          setFallbackTool('reminder');
+                        }
+                      }}
+                      className={`w-full text-start rounded-xl border p-3 flex items-start gap-3 transition-colors ${
+                        fallbackTool === 'reminder'
+                          ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/10'
+                          : 'border-[var(--vc-border)] bg-[var(--vc-surface)] hover:border-[var(--vc-border-strong)]'
+                      }`}
+                    >
+                      <span className="w-8 h-8 rounded-lg bg-[var(--vc-bg)] border border-[var(--vc-border)] flex items-center justify-center shrink-0 mt-0.5">
+                        <Bell className="w-4 h-4 text-[var(--vc-amber)]" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-xs font-medium text-[var(--vc-text)]">
+                          {translate(lang, 'catPopup.offlineReminderTool')}
+                        </span>
+                        <span className="block text-xs text-[var(--vc-text-muted)] leading-5 mt-0.5">
+                          {translate(lang, 'catPopup.offlineReminderDesc')}
+                        </span>
+                      </span>
+                    </button>
+
                     {!isInRest && (
                       <button
                         type="button"
@@ -986,6 +1033,66 @@ export const CatPopup: React.FC = () => {
                 </div>
               )}
 
+              {/* Sub-panel: Offline Reminder Scheduler (card appears ONLY when time arrives) */}
+              {fallbackTool === 'reminder' && (
+                <div
+                  ref={fallbackPanelRef}
+                  data-testid="cat-offline-reminder-panel"
+                  className="rounded-xl border border-[var(--vc-amber)]/45 bg-[var(--vc-surface)] p-3.5 space-y-3 text-xs"
+                >
+                  <input
+                    type="text"
+                    data-testid="cat-offline-reminder-text"
+                    value={remDraftText}
+                    onChange={(e) => setRemDraftText(e.target.value)}
+                    placeholder={translate(lang, 'reminders.addPlaceholder')}
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]"
+                  />
+                  <ReminderDateTimePicker
+                    valueMs={remDraftMs}
+                    onChangeMs={setRemDraftMs}
+                    calendarSystem={settings.calendarSystem ?? 'gregorian'}
+                    clockFormat={settings.clockFormat ?? '24h'}
+                    uiLanguage={lang}
+                    compact
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="cat-offline-reminder-save"
+                      disabled={!remDraftText.trim() || remDraftMs <= Date.now()}
+                      onClick={async () => {
+                        if (
+                          !isTauriDesktop() &&
+                          !isCapacitorNative() &&
+                          getCurrentNotificationPermission() === 'default'
+                        ) {
+                          void requestNotificationPermissionSafe();
+                        }
+                        const saved = await addReminder({
+                          text: remDraftText.trim(),
+                          triggerAtMs: remDraftMs,
+                        });
+                        if (saved) {
+                          setRemDraftText('');
+                          setFallbackTool(null);
+                        }
+                      }}
+                      className="vc-btn vc-btn-primary flex-1 min-h-[40px] px-3 rounded-xl text-xs font-medium disabled:opacity-40"
+                    >
+                      {translate(lang, 'reminders.addBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFallbackTool(null)}
+                      className="min-h-[40px] px-3 text-xs text-[var(--vc-text-muted)]"
+                    >
+                      {translate(lang, 'hud.cancel')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Sub-panel: Offline Urge Surfing Pause (1-30m) */}
               {fallbackTool === 'urge' && !isInRest && (
                 <div
@@ -1055,10 +1162,14 @@ export const CatPopup: React.FC = () => {
             <div className="flex items-end gap-1.5 sm:gap-2">
               <textarea
                 ref={inputRef}
-                rows={1}
+                rows={2}
                 data-testid="void-chat-input"
                 value={message}
-                onChange={(e) => setMessage(e.target.value)}
+                onChange={(e) => {
+                  setMessage(e.target.value);
+                  e.target.style.height = 'auto';
+                  e.target.style.height = `${Math.min(144, Math.max(60, e.target.scrollHeight))}px`;
+                }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -1067,7 +1178,7 @@ export const CatPopup: React.FC = () => {
                   }
                 }}
                 placeholder={translate(lang, 'catPopup.inputPlaceholder')}
-                className="flex-1 min-w-0 min-h-[46px] max-h-28 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3 py-2.5 sm:px-3.5 sm:py-3 text-sm text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] resize-none"
+                className="flex-1 min-w-0 min-h-[60px] max-h-36 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-4 py-3 text-sm leading-6 text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] resize-none overflow-y-auto"
               />
               <button
                 type="button"

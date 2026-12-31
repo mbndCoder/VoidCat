@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from '../locales';
@@ -344,14 +344,16 @@ export const InteractiveTutorial: React.FC = () => {
       {/* Invisible click shield so clicking dimmed backdrop doesn't mutate real UI mid-tour */}
       <div className="fixed inset-0" aria-hidden="true" />
 
-      {/* Smart-positioned focused single-control tooltip card */}
+      {/* Smart-positioned focused single-control tooltip card with silky zero-jump transition */}
+      <AnimatePresence mode="wait">
       <motion.section
         key={`${activeMode}-${step.id}`}
         data-testid={`guide-step-${step.id}`}
         style={cardStyle}
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        initial={{ opacity: 0, y: 8, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -4, scale: 0.99 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         className="fixed z-[101] rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 shadow-2xl space-y-3 text-[var(--vc-text)]"
       >
         <div className="flex items-center justify-between gap-2">
@@ -444,6 +446,7 @@ export const InteractiveTutorial: React.FC = () => {
           )}
         </div>
       </motion.section>
+      </AnimatePresence>
     </div>
   );
 };

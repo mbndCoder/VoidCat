@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Später",
   "bootDump.fillExample": "Beispiel ausprobieren",
   "bootDump.exampleText": "Präsentation bis 17 Uhr fertigstellen, einkaufen, Sam wegen morgen schreiben, 10 Seiten lesen und Downloads aufräumen",
-  "settings.demoQualityNote": "Die Demo nutzt ein leichtes kostenloses Modell: Antworten können 1 bis 2 Minuten dauern (oft schneller), bitte schließe die App nicht. Ein stärkerer eigener Schlüssel ist schneller und genauer."
+  "settings.demoQualityNote": "Die Demo nutzt ein leichtes kostenloses Modell: Antworten können 1 bis 2 Minuten dauern (oft schneller), bitte schließe die App nicht. Ein stärkerer eigener Schlüssel ist schneller und genauer.",
+  "settings.tab.reminders": "Erinnerungen",
+  "reminders.title": "Geplante Erinnerungen",
+  "reminders.empty": "Keine aktiven Erinnerungen.",
+  "reminders.addPlaceholder": "Erinnerungstext...",
+  "reminders.addBtn": "Hinzufügen",
+  "errors.demoQuotaGlobal": "Das heutige gemeinsame Demo-Kontingent ist voll. Füge in den Einstellungen deinen eigenen kostenlosen API-Schlüssel hinzu.",
+  "settings.calendarSystem": "Kalender",
+  "settings.calendarGregorian": "Gregorianisch",
+  "settings.calendarJalali": "Jalali",
+  "settings.calendarHijri": "Hidschri",
+  "settings.clockFormat": "Uhrzeit",
+  "catPopup.offlineReminderTool": "Erinnerung setzen",
+  "catPopup.offlineReminderDesc": "Erinnerung planen; Karte erscheint zur Fälligkeit."
 }

@@ -172,14 +172,14 @@ If your connection drops or you deliberately choose Offline Mode:
 
 ---
 
-## 9. Living Memory & Dated Reminders
+## 9. Living Memory & Separate Reminders
 
-Open **Settings > Memory & Data**:
+Open **Settings > Memory & Data** for durable facts and **Settings > Reminders** for scheduled alerts:
 
-- View everything Void knows about you (`living_core_memory`).
+- View and edit everything Void knows about you (`living_core_memory`).
 - **Manual lines you add or edit are locked** (`user_manual_protected_lines`): Void adapts to them on every turn (for example, preferred name, chronic pain, autism/short-sentence preference, or communication style) and cannot overwrite or delete them.
 - **Joke guard:** Absurd humor or roleplay is ignored and never stored.
-- **Dated reminders:** When you schedule future reminders, Void stores `[REMIND:YYYY-MM-DDTHH:mm]` internally and hides raw tags from dialogue.
+- **Separate Reminders (`Settings > Reminders` & Offline `CatPopup`):** Future reminders live in their own table (`db.reminders`) with your choice of **Gregorian**, **Jalali (Shamsi)**, or **Hijri (Islamic)** calendar and **24h** or **12h AM/PM** clock. No premature task card appears right away; when the trigger time arrives, only that fired reminder is auto-deleted and a real persistent task card appears until you complete or delete it.
 - **Wipe memory:** Clear AI memory anytime with one confirmation; Void immediately stops referencing deleted names or facts.
 
 ---
@@ -187,7 +187,10 @@ Open **Settings > Memory & Data**:
 ## 10. Notifications & Sound
 
 - **In-app sound:** Off by default. Turn it on in **Settings > Timer** if you want quiet audio cues.
-- **Break-end & Standby notifications (Hours + Minutes):** Configure standby reminders down to both hours (`0–72`) and minutes (`0–59`). All notification copy is localized across all 13 UI languages. On Android, notifications use channel `voidcat_reminders_v2` (heads-up priority), fire test notifications immediately (no alarm batching delay), and display the full-color VoidCat icon when expanded (`largeIcon`); Android OS requires the tiny top status-bar icon (`smallIcon`) to stay a monochrome white silhouette. Mute anytime in browser or phone settings.
+- **Break-end, Standby & Background Delivery Matrix:** Configure standby reminders down to both hours (`0–72`) and minutes (`0–59`). All notification copy is localized across all 13 UI languages.
+  - **Android:** Uses channel `voidcat_reminders_v3` with the bundled gentle chime (`voidcat_gentle.wav`), fires even when closed (`allowWhileIdle`), and shows the full-color VoidCat icon when expanded (`largeIcon`); Android OS keeps the top status-bar silhouette (`smallIcon`) monochrome white.
+  - **Desktop (Tauri):** Uses a native Rust wall-clock scheduler (`notify-rust`) while the app process is running (even minimized or throttled).
+  - **Web / PWA:** Fires reliably while a tab is open or backgrounded. Standard browsers cannot fire local scheduled alerts after the browser tab/process is completely closed (without a Web Push server), so VoidCat catches up any missed reminder immediately as a persistent task card when you reopen.
 - **My Sky:** Every completed day adds a calm star to your scrolling star sky (no numeric scores, no streaks, no red gaps). Supports `1,200+` stars smoothly with viewport culling.
 
 ---
@@ -207,6 +210,6 @@ Open **Settings > Memory & Data**:
 - **"Test Connection" stops or errors:** Confirm your `Base URL`, exact `Model ID`, API key validity, and (for Gemini inside Iran) an active VPN. Local Ollama users must enable CORS or run through VoidCat's local Express server.
 - **Mic stops early or prints garbled text:** Switch from Browser Web Speech to the optional offline `tinyasr` pack in **Settings > Timer**, and verify microphone permissions.
 - **Which Android APK should I install?** Install the single **`VoidCat-android-universal-release.apk`** — it works across modern `arm64-v8a`, older `armeabi-v7a`, and `x86_64` devices with zero duplicate files.
-- **No sound / no notifications / Android notification channel:** Check browser site permissions, OS Do Not Disturb, and the `VoidCat Reminders` channel inside Android App Info > Notifications; in-app sound defaults to off.
+- **No sound / no notifications / Android notification channel:** Check browser site permissions, OS Do Not Disturb, and the `VoidCat Reminders` channel inside Android App Info > Notifications; in-app sound defaults to off. On Web/PWA, keep a tab open for live alerts (or install Android/Desktop builds for background scheduling).
 - **Forgot local passcode?** VoidCat has no server-side reset. Clear app storage (or reinstall) and restore from your `voidcat_backup.json`.
 - **Want to report a bug?** Open an issue at [github.com/mbndCoder/VoidCat](https://github.com/mbndCoder/VoidCat).

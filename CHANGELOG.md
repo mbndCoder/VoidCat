@@ -2,6 +2,22 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.0` (2026-12-31)
+
+### Added
+- **Dedicated Reminders tab & strict fire-to-card workflow**: moved scheduled reminders into their own `Settings > Reminders` tab (`db.reminders`, Dexie v2) and migrated legacy `[REMIND:...]` lines out of Memory. Future reminders never appear prematurely as active cards; when their time arrives, only the fired reminder is auto-deleted and a real persistent task card is created until you mark it Done, Shred, or Black Hole.
+- **Reusable multi-calendar & clock-format Date/Time Picker** (`ReminderDateTimePicker`): pure-JS bidirectional conversion for **Gregorian** (default), **Jalali (Shamsi)**, and **Hijri (Islamic)** calendars plus **24-hour** (default) and **12-hour AM/PM** clocks, with quick presets (`+30m`, `+1h`, `Tonight`, `Tomorrow`). Internal timestamps remain canonical UTC epoch ms so AI and OS schedulers never conflict.
+- **Offline Reminder Tool in `CatPopup`**: added a 5th offline tool (`cat-tool-reminder`) right alongside Shred, Add Task, Defer, and Urge Surfing.
+- **Automatic Daily-Quota Demo & hardened dual-bucket quota**: apps with no personal API key automatically use the built-in Demo backend (no extra button on Screen Zero). The Demo quota card now sits cleanly below API key / model / Ping fields and displays remaining/limit plus local reset time. Cloudflare Worker (`worker/index.ts`, `worker/quota.ts`) upgraded to signed `HttpOnly` cookie + hashed IP dual-bucket quotas.
+- **Gentle custom Android chime & auto-updating PWA**: synthesized `res/raw/voidcat_gentle.wav` on notification channel `voidcat_reminders_v3` and switched PWA service worker to `registerType: 'autoUpdate'` (with `onNeedReload` suppressed so active sessions never reload mid-task).
+
+### Fixed
+- **Demo to Offline to Online trap**: switching back to Online now runs instantaneously via `switchToOnlineMode()` without blocking on `pingAIProvider` (and `pingAIProvider` now reports `network_timeout` instead of a misleading `API key required` error when the Demo endpoint is unreachable).
+- **Phantom in-memory future task cards**: stopped `sendCatMessage` and `confirmPendingMutations` from injecting newly scheduled future reminders into in-memory `tasks` state before trigger time.
+- **Atomic reminder firing**: wrapped `fireDueReminders` in a Dexie read-write transaction so concurrent timers, events, or tabs never duplicate task cards.
+- **Sorted adaptive day cutoff**: `computeAdaptiveDayCutoffHour` now sorts closed sessions chronologically by `endedAt` before selecting the latest 7.
+- **Cleaner UI**: compact translucent `CatPopup` (`bg-black/25`, capped height), roomier auto-growing textareas in `CatPopup` and `ShutdownAndAutopsy`, and smoother tutorial fade transitions.
+
 ## `v1.0.13` (2026-12-31)
 
 ### Fixed & Improved

@@ -12,6 +12,7 @@ import type {
   MemoryEntry,
   NegotiateTracker,
   PomodoroConfig,
+  ScheduledReminder,
   StrikeCounter,
   TaskItem,
   TimerSession,
@@ -21,6 +22,7 @@ import {
   buildSafeBackupPayload,
   computeLongTermRetentionPrunePlan,
   createId,
+  extractReminderLinesFromText,
   pruneOldDailyAutopsyLogs,
   validateBackupPayload,
 } from '../core/logic';
@@ -80,6 +82,7 @@ export class VoidCatDatabase extends Dexie {
   dailyAutopsyLogs!: Table<DailyAutopsyLog, string>;
   ghostSyncEvents!: Table<GhostSyncEvent, string>;
   constellationPoints!: Table<ConstellationPoint, string>;
+  reminders!: Table<ScheduledReminder, string>;
 
   constructor() {
     super('VoidCatLocalDB');
@@ -97,6 +100,22 @@ export class VoidCatDatabase extends Dexie {
       dailyAutopsyLogs: 'id, sessionId, timestamp',
       ghostSyncEvents: 'id, timestamp, synced',
       constellationPoints: 'id, sessionId, timestamp',
+    });
+    this.version(2).stores({
+      settings: 'id',
+      coreGoals: 'id, createdAt',
+      activeProjects: 'id, coreGoalId, lastInteractedAt',
+      archiveBacklog: 'id, category, createdAt',
+      tasks: 'id, sessionId, parentTaskId, status, priority, projectId, createdAt',
+      timerSessions: 'id, taskId, sessionId',
+      strikeCounters: 'normalizedKey, priority, lastUpdatedAt',
+      negotiateTrackers: 'projectOrTaskKey, lastUpdatedAt',
+      dailySessions: 'id, startedAt, wasClosedCleanly',
+      compactedMemory: 'id',
+      dailyAutopsyLogs: 'id, sessionId, timestamp',
+      ghostSyncEvents: 'id, timestamp, synced',
+      constellationPoints: 'id, sessionId, timestamp',
+      reminders: 'id, triggerAtMs, createdAt',
     });
   }
 }
@@ -128,6 +147,8 @@ export function createDefaultSettings(): AppSettings {
     timerMode: 'ascending',
     pomodoroConfig: { ...DEFAULT_POMODORO_CONFIG },
     dayCutoffHour: null,
+    calendarSystem: 'gregorian',
+    clockFormat: '24h',
     customStyleOverride: null,
     customStyleDisclaimerAccepted: false,
     privacyLockEnabled: false,
@@ -216,6 +237,14 @@ export async function initializeLocalDatabase(): Promise<{
     }
     if (typeof next.standbyPingMinutes !== 'number' || !Number.isFinite(next.standbyPingMinutes)) {
       next.standbyPingMinutes = 0;
+      dirty = true;
+    }
+    if (next.calendarSystem !== 'gregorian' && next.calendarSystem !== 'jalali' && next.calendarSystem !== 'hijri') {
+      next.calendarSystem = 'gregorian';
+      dirty = true;
+    }
+    if (next.clockFormat !== '24h' && next.clockFormat !== '12h') {
+      next.clockFormat = '24h';
       dirty = true;
     }
     // Upgrade only obsolete model alias cleanly; preserve explicit user-selected chips like gemini-3.5-flash-lite
@@ -339,6 +368,24 @@ export async function initializeLocalDatabase(): Promise<{
     }
   }
 
+  // One-time non-destructive migration: move any legacy [REMIND:...] lines out of coreMemoryText
+  // into the dedicated `reminders` table so Void's memory stays lean and pure.
+  if (memory.coreMemoryText && /\[(?:REMIND|DATE):/i.test(memory.coreMemoryText)) {
+    const extracted = extractReminderLinesFromText(memory.coreMemoryText, Date.now());
+    if (extracted.reminders.length > 0) {
+      await db.reminders.bulkPut(extracted.reminders);
+    }
+    const nextManual = (memory.manualMemoryLines ?? [])
+      .map((l) => extractReminderLinesFromText(l, Date.now()).cleanText)
+      .filter(Boolean);
+    memory = {
+      ...memory,
+      coreMemoryText: extracted.cleanText,
+      manualMemoryLines: nextManual,
+    };
+    await db.compactedMemory.put(memory);
+  }
+
   return { settings, memory };
 }
 
@@ -396,6 +443,7 @@ export async function exportFullBackup(includeSecrets: boolean): Promise<VoidCat
     negotiateTrackers,
     dailySessions,
     compactedMemory,
+    reminders,
     dailyAutopsyLogs,
     ghostSyncEvents,
     constellationPoints,
@@ -410,6 +458,7 @@ export async function exportFullBackup(includeSecrets: boolean): Promise<VoidCat
     db.negotiateTrackers.toArray(),
     db.dailySessions.toArray(),
     db.compactedMemory.get('singleton'),
+    db.reminders.toArray(),
     db.dailyAutopsyLogs.toArray(),
     db.ghostSyncEvents.toArray(),
     db.constellationPoints.toArray(),
@@ -427,6 +476,7 @@ export async function exportFullBackup(includeSecrets: boolean): Promise<VoidCat
       negotiateTrackers,
       dailySessions,
       compactedMemory: compactedMemory ?? null,
+      reminders,
       dailyAutopsyLogs,
       ghostSyncEvents,
       constellationPoints,
@@ -491,6 +541,7 @@ export async function importFullBackup(raw: unknown): Promise<{ ok: boolean; err
       db.negotiateTrackers,
       db.dailySessions,
       db.compactedMemory,
+      db.reminders,
       db.dailyAutopsyLogs,
       db.ghostSyncEvents,
       db.constellationPoints,
@@ -505,6 +556,7 @@ export async function importFullBackup(raw: unknown): Promise<{ ok: boolean; err
         db.strikeCounters.clear(),
         db.negotiateTrackers.clear(),
         db.dailySessions.clear(),
+        db.reminders.clear(),
         db.dailyAutopsyLogs.clear(),
         db.ghostSyncEvents.clear(),
         db.constellationPoints.clear(),
@@ -523,6 +575,7 @@ export async function importFullBackup(raw: unknown): Promise<{ ok: boolean; err
       if (raw.compactedMemory) {
         await db.compactedMemory.put({ ...raw.compactedMemory, id: 'singleton' });
       }
+      if (raw.reminders?.length) await db.reminders.bulkPut(raw.reminders);
       if (raw.dailyAutopsyLogs?.length) await db.dailyAutopsyLogs.bulkPut(raw.dailyAutopsyLogs);
       if (raw.ghostSyncEvents?.length) await db.ghostSyncEvents.bulkPut(raw.ghostSyncEvents);
       if (raw.constellationPoints?.length) {

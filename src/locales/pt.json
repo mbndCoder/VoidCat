@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Depois",
   "bootDump.fillExample": "Testar exemplo",
   "bootDump.exampleText": "Concluir roteiro até 17h, fazer compras, responder amigo sobre amanhã, ler 10 páginas e organizar downloads",
-  "settings.demoQualityNote": "A demo usa um modelo gratuito leve: as respostas podem levar de 1 a 2 minutos (às vezes menos), não feche o app. Uma chave pessoal mais forte é mais rápida e precisa."
+  "settings.demoQualityNote": "A demo usa um modelo gratuito leve: as respostas podem levar de 1 a 2 minutos (às vezes menos), não feche o app. Uma chave pessoal mais forte é mais rápida e precisa.",
+  "settings.tab.reminders": "Lembretes",
+  "reminders.title": "Lembretes agendados",
+  "reminders.empty": "Nenhum lembrete ativo.",
+  "reminders.addPlaceholder": "Texto do lembrete...",
+  "reminders.addBtn": "Adicionar",
+  "errors.demoQuotaGlobal": "A cota diária compartilhada da demo acabou. Adicione sua própria chave de API gratuita em Configurações.",
+  "settings.calendarSystem": "Calendário",
+  "settings.calendarGregorian": "Gregoriano",
+  "settings.calendarJalali": "Jalali",
+  "settings.calendarHijri": "Islâmico",
+  "settings.clockFormat": "Hora",
+  "catPopup.offlineReminderTool": "Definir lembrete",
+  "catPopup.offlineReminderDesc": "Agende um lembrete; o cartão surge na hora marcada."
 }

@@ -1,8 +1,12 @@
 import {
+  DEMO_COOKIE_NAME,
+  createSignedDemoCookieToken,
   evaluateDemoQuota,
+  extractCookieValue,
   getUtcDateKey,
-  hashClientIpForQuota,
+  hashQuotaIdentifier,
   parsePositiveLimit,
+  verifySignedDemoCookieToken,
 } from './quota';
 
 interface KVLike {
@@ -73,6 +77,7 @@ function buildCorsHeaders(request: Request): Record<string, string> {
   if (!ALLOWED_CORS_ORIGINS.has(origin) && !isLocalDev) return {};
   return {
     'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '86400',
@@ -191,15 +196,42 @@ async function writeDailyBucket(env: WorkerEnv, dayKey: string, bucket: DailyQuo
   memoryBuckets.set(dayKey, bucket);
 }
 
+function buildDemoSetCookieHeader(request: Request, token: string): string {
+  const isHttps = (() => {
+    try {
+      return new URL(request.url).protocol === 'https:';
+    } catch {
+      return true;
+    }
+  })();
+  return `${DEMO_COOKIE_NAME}=${token}; Path=/; Max-Age=${KV_TTL_SECONDS}; HttpOnly; SameSite=${
+    isHttps ? 'None; Secure' : 'Lax'
+  }`;
+}
+
 async function resolveQuotaKeys(request: Request, env: WorkerEnv, nowMs: number) {
   const dateKey = getUtcDateKey(nowMs);
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const salt = env.DEMO_IP_SALT || 'voidcat-demo-v1';
-  const ipHash = await hashClientIpForQuota(ip, salt, dateKey);
+  const ipHash = await hashQuotaIdentifier('ip', ip, salt, dateKey);
+
+  // Dual-bucket anti-abuse: signed HttpOnly cookie survives IP/VPN switches,
+  // while hashed IP survives clearing localStorage / IndexedDB / app resets.
+  const rawToken = extractCookieValue(request.headers.get('Cookie'), DEMO_COOKIE_NAME);
+  let cookieId = await verifySignedDemoCookieToken(rawToken, salt);
+  let setCookieHeader: string | null = null;
+  if (!cookieId) {
+    const minted = await createSignedDemoCookieToken(salt);
+    cookieId = minted.id;
+    setCookieHeader = buildDemoSetCookieHeader(request, minted.token);
+  }
+  const cookieHash = await hashQuotaIdentifier('ck', cookieId, salt, dateKey);
   return {
     dateKey,
     dayKey: `demo:day:${dateKey}`,
     ipHash,
+    cookieHash,
+    setCookieHeader,
   };
 }
 
@@ -233,10 +265,10 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
     );
   }
 
-  const { dayKey, ipHash } = await resolveQuotaKeys(request, env, nowMs);
+  const { dayKey, ipHash, cookieHash, setCookieHeader } = await resolveQuotaKeys(request, env, nowMs);
   const bucket = await readDailyBucket(env, dayKey);
   const globalCount = bucket.g;
-  const userCount = Number(bucket.u[ipHash] ?? 0) || 0;
+  const userCount = Math.max(Number(bucket.u[ipHash] ?? 0) || 0, Number(bucket.u[cookieHash] ?? 0) || 0);
   const quota = evaluateDemoQuota({
     globalCount,
     userCount,
@@ -259,7 +291,7 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
       resetsAtUtc: quota.resetsAtUtc,
     },
     200,
-    cors
+    setCookieHeader ? { ...cors, 'Set-Cookie': setCookieHeader } : cors
   );
 }
 
@@ -554,10 +586,12 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
   }
 
   const nowMs = Date.now();
-  const { dayKey, ipHash } = await resolveQuotaKeys(request, env, nowMs);
+  const { dayKey, ipHash, cookieHash, setCookieHeader } = await resolveQuotaKeys(request, env, nowMs);
   const bucket = await readDailyBucket(env, dayKey);
   const globalCount = bucket.g;
-  const userCount = Number(bucket.u[ipHash] ?? 0) || 0;
+  const ipCount = Number(bucket.u[ipHash] ?? 0) || 0;
+  const cookieCount = Number(bucket.u[cookieHash] ?? 0) || 0;
+  const userCount = Math.max(ipCount, cookieCount);
   const quota = evaluateDemoQuota({
     globalCount,
     userCount,
@@ -565,6 +599,11 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
     userLimit: cfg.userLimit,
     nowMs,
   });
+
+  const respHeaders: Record<string, string> = {
+    ...cors,
+    ...(setCookieHeader ? { 'Set-Cookie': setCookieHeader } : {}),
+  };
 
   if (!quota.allowed) {
     return apiJson(
@@ -580,14 +619,18 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
         userLimit: cfg.userLimit,
       },
       429,
-      { 'Retry-After': String(quota.retryAfterSeconds) }
+      { ...respHeaders, 'Retry-After': String(quota.retryAfterSeconds) }
     );
   }
 
   // Single KV write per dispatch halves free-tier KV write consumption (1,000 writes/day limit)
   const nextBucket: DailyQuotaBucket = {
     g: globalCount + 1,
-    u: { ...bucket.u, [ipHash]: userCount + 1 },
+    u: {
+      ...bucket.u,
+      [ipHash]: ipCount + 1,
+      [cookieHash]: cookieCount + 1,
+    },
   };
   await writeDailyBucket(env, dayKey, nextBucket);
 
@@ -639,7 +682,7 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
           resetsAtUtc: quota.resetsAtUtc,
         },
         429,
-        { ...cors, 'Retry-After': String(quota.retryAfterSeconds) }
+        { ...respHeaders, 'Retry-After': String(quota.retryAfterSeconds) }
       );
     }
     return apiJson(
@@ -648,7 +691,7 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
         message: result.message,
       },
       result.status,
-      cors
+      respHeaders
     );
   }
 
@@ -667,7 +710,7 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
       },
     },
     200,
-    cors
+    respHeaders
   );
 }
 

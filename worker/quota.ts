@@ -77,10 +77,76 @@ export async function hashClientIpForQuota(
   salt: string,
   dateKey: string
 ): Promise<string> {
-  const data = new TextEncoder().encode(`${dateKey}|${salt}|${ip || 'unknown'}`);
+  return hashQuotaIdentifier('ip', ip || 'unknown', salt, dateKey);
+}
+
+export async function hashQuotaIdentifier(
+  prefix: 'ip' | 'ck',
+  rawId: string,
+  salt: string,
+  dateKey: string
+): Promise<string> {
+  const data = new TextEncoder().encode(`${dateKey}|${prefix}|${salt}|${rawId || 'unknown'}`);
   const digest = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(digest))
+  return `${prefix}_${Array.from(new Uint8Array(digest))
+    .slice(0, 14)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+async function hmacHex(payload: string, salt: string): Promise<string> {
+  const keyData = new TextEncoder().encode(`vc-cookie-hmac-v1|${salt}`);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    keyData,
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(sig))
     .slice(0, 16)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+export const DEMO_COOKIE_NAME = 'vc_did';
+
+export async function createSignedDemoCookieToken(salt: string): Promise<{ id: string; token: string }> {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  const id = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const sig = await hmacHex(id, salt);
+  return { id, token: `${id}.${sig}` };
+}
+
+export function extractCookieValue(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const k = part.slice(0, eq).trim();
+    if (k === name) return part.slice(eq + 1).trim() || null;
+  }
+  return null;
+}
+
+export async function verifySignedDemoCookieToken(
+  token: string | null,
+  salt: string
+): Promise<string | null> {
+  if (!token) return null;
+  const dot = token.indexOf('.');
+  if (dot <= 0 || dot === token.length - 1) return null;
+  const id = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!/^[a-f0-9]{16,48}$/i.test(id) || !/^[a-f0-9]{32}$/i.test(sig)) return null;
+  const expected = await hmacHex(id, salt);
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
+  }
+  return diff === 0 ? id : null;
 }

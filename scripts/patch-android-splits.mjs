@@ -546,4 +546,36 @@ const notifIconXml = `<?xml version="1.0" encoding="utf-8"?>
 `;
 fs.writeFileSync(path.join(drawableDir, 'ic_stat_voidcat.xml'), notifIconXml, 'utf8');
 
-console.log(`Patched Android project: versionName=${versionName}, versionCode=${versionCode}, single universal APK + largeIcon + VoidCatFullscreen`);
+// 7. Bundle a calm, warm synthesized bell chime (voidcat_gentle.wav) in res/raw/
+// so Android notification channel voidcat_reminders_v3 plays a soft tone instead of the harsh system default.
+const rawDir = path.join(resDir, 'raw');
+fs.mkdirSync(rawDir, { recursive: true });
+const sampleRate = 22050;
+const durSec = 0.62;
+const numSamples = Math.floor(sampleRate * durSec);
+const pcm = Buffer.alloc(numSamples * 2);
+for (let i = 0; i < numSamples; i++) {
+  const t = i / sampleRate;
+  const note1 = t < 0.36 ? Math.sin(2 * Math.PI * 523.25 * t) * Math.min(1, t / 0.02) * Math.exp(-t * 8.5) : 0;
+  const t2 = t - 0.14;
+  const note2 = t2 >= 0 ? Math.sin(2 * Math.PI * 659.25 * t2) * Math.min(1, t2 / 0.025) * Math.exp(-t2 * 6.5) : 0;
+  const val = Math.max(-1, Math.min(1, (note1 * 0.32 + note2 * 0.28)));
+  pcm.writeInt16LE(Math.round(val * 32767), i * 2);
+}
+const wavHeader = Buffer.alloc(44);
+wavHeader.write('RIFF', 0);
+wavHeader.writeUInt32LE(36 + pcm.length, 4);
+wavHeader.write('WAVE', 8);
+wavHeader.write('fmt ', 12);
+wavHeader.writeUInt32LE(16, 16);
+wavHeader.writeUInt16LE(1, 20);
+wavHeader.writeUInt16LE(1, 22);
+wavHeader.writeUInt32LE(sampleRate, 24);
+wavHeader.writeUInt32LE(sampleRate * 2, 28);
+wavHeader.writeUInt16LE(2, 32);
+wavHeader.writeUInt16LE(16, 34);
+wavHeader.write('data', 36);
+wavHeader.writeUInt32LE(pcm.length, 40);
+fs.writeFileSync(path.join(rawDir, 'voidcat_gentle.wav'), Buffer.concat([wavHeader, pcm]));
+
+console.log(`Patched Android project: versionName=${versionName}, versionCode=${versionCode}, single universal APK + largeIcon + voidcat_gentle.wav + VoidCatFullscreen`);

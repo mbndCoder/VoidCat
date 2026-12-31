@@ -14,11 +14,6 @@ import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { TypewriterText } from './TypewriterText';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import {
-  fetchDemoStatus,
-  isNativeOrEmbeddedClient,
-  type DemoStatusPayload,
-} from '../services/aiAdapter';
 import type { ThemeMode } from '../types/voidcat';
 
 export const ScreenZero: React.FC = () => {
@@ -31,20 +26,7 @@ export const ScreenZero: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIosHint, setShowIosHint] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const [demoStatus, setDemoStatus] = useState<DemoStatusPayload | null>(null);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
-
-  const isNative = isNativeOrEmbeddedClient();
-
-  useEffect(() => {
-    // On web, probe same-origin /api/demo/status quietly; on native apps avoid unsolicited launch pings.
-    if (isNative) return;
-    const controller = new AbortController();
-    void fetchDemoStatus(controller.signal).then((st) => {
-      if (!controller.signal.aborted && st) setDemoStatus(st);
-    });
-    return () => controller.abort();
-  }, [isNative]);
 
   useEffect(() => {
     if (!langMenuOpen) return;
@@ -200,35 +182,6 @@ export const ScreenZero: React.FC = () => {
             {translate(lang, 'screenZero.startAI')}
           </button>
 
-          {(isNative ||
-            (demoStatus?.enabled && demoStatus.userRemaining > 0 && demoStatus.globalRemaining > 0)) && (
-            <div className="space-y-1">
-              <button
-                type="button"
-                data-testid="screenzero-try-demo"
-                onClick={async () => {
-                  await updateSettings({
-                    useDemoMode: true,
-                    aiAdapter: 'custom_http',
-                    baseUrl: '',
-                    apiKey: '',
-                    customModelId: '',
-                  });
-                  await completeScreenZero('ai');
-                }}
-                className="vc-btn w-full min-h-[46px] px-5 py-2.5 rounded-xl text-xs sm:text-sm text-[var(--vc-amber)] border-[var(--vc-amber)]/45 hover:bg-[var(--vc-amber)]/10"
-              >
-                {translate(lang, 'screenZero.tryDemo')}
-              </button>
-              <p
-                data-testid="screenzero-demo-quality-note"
-                className="text-xs text-[var(--vc-text-faint)] leading-5 px-2"
-              >
-                {translate(lang, 'settings.demoQualityNote')}
-              </p>
-            </div>
-          )}
-
           <button
             type="button"
             data-testid="screenzero-start-offline"
@@ -240,6 +193,7 @@ export const ScreenZero: React.FC = () => {
 
           <button
             type="button"
+            data-testid="screenzero-configure"
             onClick={() => setSettingsOpen(true)}
             className="w-full min-h-[44px] px-4 py-2 text-xs text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] flex items-center justify-center gap-2 transition-colors"
           >

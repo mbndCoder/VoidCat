@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Plus tard",
   "bootDump.fillExample": "Essayer un exemple",
   "bootDump.exampleText": "Finir les slides avant 17h, faire les courses, répondre à Sam pour demain, lire 10 pages et ranger les téléchargements",
-  "settings.demoQualityNote": "La démo utilise un modèle gratuit léger : une réponse peut prendre 1 à 2 minutes (parfois moins), ne fermez pas l’app. Une clé personnelle plus puissante est plus rapide et précise."
+  "settings.demoQualityNote": "La démo utilise un modèle gratuit léger : une réponse peut prendre 1 à 2 minutes (parfois moins), ne fermez pas l’app. Une clé personnelle plus puissante est plus rapide et précise.",
+  "settings.tab.reminders": "Rappels",
+  "reminders.title": "Rappels planifiés",
+  "reminders.empty": "Aucun rappel actif.",
+  "reminders.addPlaceholder": "Texte du rappel...",
+  "reminders.addBtn": "Ajouter",
+  "errors.demoQuotaGlobal": "Le quota quotidien partagé de la démo est atteint. Ajoutez votre clé API gratuite dans Réglages.",
+  "settings.calendarSystem": "Calendrier",
+  "settings.calendarGregorian": "Grégorien",
+  "settings.calendarJalali": "Jalali",
+  "settings.calendarHijri": "Hégirien",
+  "settings.clockFormat": "Heure",
+  "catPopup.offlineReminderTool": "Planifier un rappel",
+  "catPopup.offlineReminderDesc": "Planifiez un rappel ; sa carte apparaît à l’heure prévue."
 }

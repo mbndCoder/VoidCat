@@ -639,5 +639,18 @@
   "bootDump.backupLater": "بعداً",
   "bootDump.fillExample": "امتحان با یک مثال",
   "bootDump.exampleText": "تکمیل اسلایدها تا ساعت ۵ عصر، خرید نان و میوه، پیام دادن به دوستم درباره قرار فردا، مطالعه ۱۰ صفحه کتاب و مرتب کردن پوشه دانلودها",
-  "settings.demoQualityNote": "دمو با مدل سبک رایگان اجرا می‌شود؛ پاسخ گاهی ۱ تا ۲ دقیقه (یا زودتر) زمان می‌برد، پس لطفاً اپ را نبند. با کلید شخصی قوی‌تر، سرعت و دقت خیلی بیشتر است."
+  "settings.demoQualityNote": "دمو با مدل سبک رایگان اجرا می‌شود؛ پاسخ گاهی ۱ تا ۲ دقیقه (یا زودتر) زمان می‌برد، پس لطفاً اپ را نبند. با کلید شخصی قوی‌تر، سرعت و دقت خیلی بیشتر است.",
+  "settings.tab.reminders": "یادآورها",
+  "reminders.title": "یادآورهای زمان‌بندی‌شده",
+  "reminders.empty": "یادآور فعالی ثبت نشده است.",
+  "reminders.addPlaceholder": "متن یادآور...",
+  "reminders.addBtn": "افزودن یادآور",
+  "errors.demoQuotaGlobal": "سهمیه روزانه عمومی دمو امروز تمام شده است. برای ادامه کلید API رایگان خودت را در تنظیمات وارد کن.",
+  "settings.calendarSystem": "تقویم",
+  "settings.calendarGregorian": "میلادی",
+  "settings.calendarJalali": "شمسی",
+  "settings.calendarHijri": "قمری",
+  "settings.clockFormat": "ساعت",
+  "catPopup.offlineReminderTool": "تنظیم یادآوری",
+  "catPopup.offlineReminderDesc": "زمان‌بندی یادآور آفلاین؛ سر موقع کارتش ساخته می‌شود."
 }

@@ -257,10 +257,32 @@ export interface InAppNotificationPayload {
   title: string;
   body: string;
   tag: string;
+  isReminder?: boolean;
+  triggerAtMs?: number;
 }
 
 type InAppNotificationListener = (payload: InAppNotificationPayload) => void;
 const inAppListeners = new Set<InAppNotificationListener>();
+
+type ReminderFiredListener = (reminderId: string) => void;
+const reminderFiredListeners = new Set<ReminderFiredListener>();
+
+export function subscribeReminderFired(listener: ReminderFiredListener): () => void {
+  reminderFiredListeners.add(listener);
+  return () => {
+    reminderFiredListeners.delete(listener);
+  };
+}
+
+function emitReminderFired(reminderId: string): void {
+  reminderFiredListeners.forEach((fn) => {
+    try {
+      fn(reminderId);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
 
 export function subscribeInAppNotifications(listener: InAppNotificationListener): () => void {
   inAppListeners.add(listener);
@@ -294,6 +316,7 @@ type CapacitorLocalNotificationsPlugin = {
   checkPermissions?: () => Promise<{ display?: string }>;
   requestPermissions?: () => Promise<{ display?: string }>;
   createChannel?: (opts: unknown) => Promise<void>;
+  deleteChannel?: (opts: { id: string }) => Promise<void>;
   schedule: (opts: unknown) => Promise<void>;
   cancel?: (opts: unknown) => Promise<void>;
 };
@@ -315,13 +338,16 @@ async function ensureAndroidNotificationChannel(
 ): Promise<void> {
   if (androidNotifChannelReady || !plugin.createChannel) return;
   try {
+    // Delete legacy channel that used the harsh OS default notification tone
+    await plugin.deleteChannel?.({ id: 'voidcat_reminders_v2' }).catch(() => undefined);
     await plugin.createChannel({
-      id: 'voidcat_reminders_v2',
+      id: 'voidcat_reminders_v3',
       name: 'VoidCat Reminders',
-      description: 'Break-end, timer, and scheduled task reminders',
+      description: 'Gentle break-end, timer, and scheduled reminder alerts',
       importance: 4,
       visibility: 1,
       vibration: false,
+      sound: 'voidcat_gentle.wav',
     });
     await plugin.createChannel({
       id: 'voidcat_soft_nudges',
@@ -721,7 +747,13 @@ async function dispatchGentleNotificationDetailed(
 ): Promise<NotificationDispatchResult> {
   // Always notify any mounted in-app toast listener unless caller explicitly wants background OS-only silent ping
   if (!opts?.silentOsOnly) {
-    emitInAppNotification({ title, body, tag });
+    emitInAppNotification({
+      title,
+      body,
+      tag,
+      isReminder: tag.startsWith('voidcat-task-rem_') || tag.startsWith('voidcat-task-mem-remind-'),
+      triggerAtMs: Date.now(),
+    });
   }
 
   if (typeof window === 'undefined') {
@@ -760,7 +792,7 @@ async function dispatchGentleNotificationDetailed(
                       : 7702,
               title,
               body,
-              channelId: opts?.silentOsOnly ? 'voidcat_soft_nudges' : 'voidcat_reminders_v2',
+              channelId: opts?.silentOsOnly ? 'voidcat_soft_nudges' : 'voidcat_reminders_v3',
               smallIcon: 'ic_stat_voidcat',
               largeIcon: 'vc_notif_large',
               iconColor: '#24272D',
@@ -784,7 +816,8 @@ async function dispatchGentleNotificationDetailed(
         await tauriInvoke('show_desktop_notification', {
           title,
           body,
-          silent: Boolean(opts?.silentOsOnly),
+          // Suppress harsh OS default desktop beep when app plays its own gentle chime
+          silent: Boolean(opts?.silentOsOnly || (!opts?.skipInAppChime && isForegroundVisible)),
         });
         osDelivered = true;
         via = 'tauri';
@@ -825,7 +858,8 @@ async function dispatchGentleNotificationDetailed(
     const notifOptions: NotificationOptions = {
       body,
       tag: notifTag,
-      ...(opts?.silentOsOnly ? { silent: true } : {}),
+      // Suppress harsh browser/OS default beep when VoidCat plays its own gentle chime
+      ...(opts?.silentOsOnly || (!opts?.skipInAppChime && isForegroundVisible) ? { silent: true } : {}),
       icon: '/cat/voidcat_icon_192.png',
       badge: '/cat/voidcat_icon_192.png',
     };
@@ -1071,6 +1105,7 @@ function armTaskRemindersFromStorage(): void {
         item.body,
         `voidcat-task-${item.taskId}`
       );
+      emitReminderFired(item.taskId);
     }
   }
   if (getCapacitorLocalNotifications()) return;
@@ -1236,11 +1271,14 @@ function ensureStandbyLifecycleListeners(): void {
           const taskId = p.tag.slice(5);
           const next = readStoredTaskReminders().filter((x) => x.taskId !== taskId);
           writeStoredTaskReminders(next);
+          emitReminderFired(taskId);
         }
         emitInAppNotification({
           title: p.title || 'VoidCat',
           body: p.body,
           tag: p.tag,
+          isReminder: p.tag.startsWith('task-rem_') || p.tag.startsWith('task-mem-remind-'),
+          triggerAtMs: Date.now(),
         });
         if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
           playVoidSoundCue(true, 'gentle_ping');
@@ -1372,7 +1410,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
                 id: 7701,
                 title: 'VoidCat',
                 body,
-                channelId: 'voidcat_reminders_v2',
+                channelId: 'voidcat_reminders_v3',
                 smallIcon: 'ic_stat_voidcat',
                 largeIcon: 'vc_notif_large',
                 iconColor: '#24272D',
@@ -1452,7 +1490,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
                 id: notifId,
                 title,
                 body,
-                channelId: 'voidcat_reminders_v2',
+                channelId: 'voidcat_reminders_v3',
                 smallIcon: 'ic_stat_voidcat',
                 largeIcon: 'vc_notif_large',
                 iconColor: '#24272D',
@@ -1544,7 +1582,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
                 id: taskNotifId,
                 title: title || 'VoidCat',
                 body: cleanBody,
-                channelId: 'voidcat_reminders_v2',
+                channelId: 'voidcat_reminders_v3',
                 smallIcon: 'ic_stat_voidcat',
                 largeIcon: 'vc_notif_large',
                 iconColor: '#24272D',
@@ -1606,7 +1644,10 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     if (typeof window === 'undefined') return;
     const activeIds = new Set(reminders.map((r) => r.id));
     for (const existing of readStoredTaskReminders()) {
-      if (existing.taskId.startsWith('mem-remind-') && !activeIds.has(existing.taskId)) {
+      if (
+        (existing.taskId.startsWith('mem-remind-') || existing.taskId.startsWith('rem_')) &&
+        !activeIds.has(existing.taskId)
+      ) {
         this.cancelTaskReminder(existing.taskId);
       }
     }

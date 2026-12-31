@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Позже",
   "bootDump.fillExample": "Попробовать пример",
   "bootDump.exampleText": "Закончить план презентации до 17:00, купить продукты, написать другу про завтра, прочитать 10 страниц и разобрать загрузки",
-  "settings.demoQualityNote": "Демо работает на лёгкой бесплатной модели: ответ может занять 1-2 минуты (иногда быстрее), не закрывайте приложение. Личный ключ сильнее, быстрее и точнее."
+  "settings.demoQualityNote": "Демо работает на лёгкой бесплатной модели: ответ может занять 1-2 минуты (иногда быстрее), не закрывайте приложение. Личный ключ сильнее, быстрее и точнее.",
+  "settings.tab.reminders": "Напоминания",
+  "reminders.title": "Запланированные напоминания",
+  "reminders.empty": "Нет активных напоминаний.",
+  "reminders.addPlaceholder": "Текст напоминания...",
+  "reminders.addBtn": "Добавить",
+  "errors.demoQuotaGlobal": "Общий дневной лимит демо исчерпан. Добавьте свой бесплатный API-ключ в настройках.",
+  "settings.calendarSystem": "Календарь",
+  "settings.calendarGregorian": "Григорианский",
+  "settings.calendarJalali": "Джалали",
+  "settings.calendarHijri": "Хиджра",
+  "settings.clockFormat": "Время",
+  "catPopup.offlineReminderTool": "Поставить напоминание",
+  "catPopup.offlineReminderDesc": "Запланируйте напоминание; карточка появится вовремя."
 }

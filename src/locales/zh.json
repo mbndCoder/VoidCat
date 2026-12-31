@@ -639,5 +639,18 @@
   "bootDump.backupLater": "稍后",
   "bootDump.fillExample": "试试示例",
   "bootDump.exampleText": "下午5点前完成演示提纲，买菜，回复朋友关于明天的消息，阅读10页书，整理下载文件夹",
-  "settings.demoQualityNote": "演示使用轻量免费模型：回复可能需要 1 到 2 分钟（有时更快），请不要关闭应用。更强的个人密钥会更快更准确。"
+  "settings.demoQualityNote": "演示使用轻量免费模型：回复可能需要 1 到 2 分钟（有时更快），请不要关闭应用。更强的个人密钥会更快更准确。",
+  "settings.tab.reminders": "提醒",
+  "reminders.title": "定时提醒",
+  "reminders.empty": "暂无待办提醒。",
+  "reminders.addPlaceholder": "提醒内容...",
+  "reminders.addBtn": "添加提醒",
+  "errors.demoQuotaGlobal": "今日共享演示额度已用完。请在设置中添加您自己的免费 API 密钥。",
+  "settings.calendarSystem": "日历",
+  "settings.calendarGregorian": "公历",
+  "settings.calendarJalali": "波斯历",
+  "settings.calendarHijri": "伊斯兰历",
+  "settings.clockFormat": "时间",
+  "catPopup.offlineReminderTool": "设置提醒",
+  "catPopup.offlineReminderDesc": "预约提醒；到期时自动生成任务卡。"
 }

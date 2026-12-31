@@ -7,6 +7,7 @@ import { VoiceWaveIcon } from './VoiceWaveIcon';
 import { BatteryGauge } from './BatteryGauge';
 import { ErrorActionBanner } from './ErrorActionBanner';
 import { voiceStt } from '../services/stt';
+import { shouldUseDemoMode } from '../services/aiAdapter';
 import { NumericStepper } from './NumericStepper';
 import { shouldSuggestZeroBasedReview } from '../core/logic';
 import {
@@ -72,7 +73,7 @@ export const BootDumpView: React.FC = () => {
     }
   };
   const showFirstTimeDemoExample =
-    Boolean(settings.useDemoMode) &&
+    shouldUseDemoMode(settings) &&
     !isOfflineDumbMode &&
     !demoExampleUsed &&
     !bootDumpDraft.trim() &&

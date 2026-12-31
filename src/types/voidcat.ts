@@ -1,4 +1,6 @@
 export type ThemeMode = 'void' | 'clay' | 'auto';
+export type CalendarSystem = 'gregorian' | 'jalali' | 'hijri';
+export type ClockFormat = '24h' | '12h';
 export type TaskPriority = 'CRITICAL' | 'NORMAL';
 export type TaskCategory = 'urgent_survival' | 'growth_skill' | 'mechanical_body';
 export type TimerMode = 'ascending' | 'pomodoro';
@@ -51,7 +53,7 @@ export type AppStation =
   | 'socratic_autopsy'
   | 'survival_sky';
 
-export type SettingsTab = 'ai' | 'timer' | 'memory' | 'appearance';
+export type SettingsTab = 'ai' | 'timer' | 'reminders' | 'memory' | 'appearance';
 export type SettingsFocusTarget = 'apiKey' | 'baseUrl' | 'model' | 'stt' | 'notifications' | null;
 
 export type CatEyeState =
@@ -122,6 +124,8 @@ export interface AppSettings {
   timerMode: TimerMode;
   pomodoroConfig: PomodoroConfig;
   dayCutoffHour?: number | null;
+  calendarSystem?: CalendarSystem;
+  clockFormat?: ClockFormat;
   customStyleOverride: string | null;
   customStyleDisclaimerAccepted: boolean;
   privacyLockEnabled: boolean;
@@ -718,6 +722,15 @@ export interface NextTaskResponse {
   }>;
 }
 
+export interface ScheduledReminder {
+  id: string;
+  text: string;
+  triggerAtMs: number;
+  isoDate: string;
+  time24h: string | null;
+  createdAt: number;
+}
+
 export interface VoidCatBackupPayload {
   version: number;
   exportedAt: number;
@@ -732,6 +745,7 @@ export interface VoidCatBackupPayload {
   negotiateTrackers: NegotiateTracker[];
   dailySessions: DailySession[];
   compactedMemory: CompactedStateMemory | null;
+  reminders?: ScheduledReminder[];
   dailyAutopsyLogs: DailyAutopsyLog[];
   ghostSyncEvents: GhostSyncEvent[];
   constellationPoints: ConstellationPoint[];

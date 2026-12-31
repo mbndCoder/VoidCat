@@ -639,5 +639,18 @@
   "bootDump.backupLater": "Sonra",
   "bootDump.fillExample": "Örnek dene",
   "bootDump.exampleText": "Sunum taslağını 17.00 öncesi bitir, market alışverişi yap, yarın için arkadaşa yaz, 10 sayfa oku ve indirilenleri düzenle",
-  "settings.demoQualityNote": "Demo hafif ücretsiz bir modelle çalışır: yanıt 1-2 dakika (bazen daha kısa) sürebilir, lütfen uygulamayı kapatma. Daha güçlü kişisel anahtar daha hızlı ve doğrudur."
+  "settings.demoQualityNote": "Demo hafif ücretsiz bir modelle çalışır: yanıt 1-2 dakika (bazen daha kısa) sürebilir, lütfen uygulamayı kapatma. Daha güçlü kişisel anahtar daha hızlı ve doğrudur.",
+  "settings.tab.reminders": "Hatırlatıcılar",
+  "reminders.title": "Zamanlanmış Hatırlatıcılar",
+  "reminders.empty": "Aktif hatırlatıcı yok.",
+  "reminders.addPlaceholder": "Hatırlatıcı metni...",
+  "reminders.addBtn": "Ekle",
+  "errors.demoQuotaGlobal": "Bugünün ortak demo kotası doldu. Devam etmek için Ayarlar’a kendi ücretsiz API anahtarını ekle.",
+  "settings.calendarSystem": "Takvim",
+  "settings.calendarGregorian": "Miladi",
+  "settings.calendarJalali": "Celali",
+  "settings.calendarHijri": "Hicri",
+  "settings.clockFormat": "Saat",
+  "catPopup.offlineReminderTool": "Hatırlatıcı kur",
+  "catPopup.offlineReminderDesc": "Hatırlatıcı planla; zamanı gelince kartı oluşur."
 }

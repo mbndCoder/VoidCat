@@ -639,5 +639,18 @@
   "bootDump.backupLater": "나중에",
   "bootDump.fillExample": "예시 채우기",
   "bootDump.exampleText": "오후 5시 전 발표 개요 끝내기, 장 보기, 내일 약속 연락하기, 10쪽 읽기, 다운로드 폴더 정리",
-  "settings.demoQualityNote": "데모는 가벼운 무료 모델로 실행됩니다. 응답에 1~2분 걸릴 수 있으니 앱을 닫지 마세요. 더 강력한 개인 키는 더 빠르고 정확합니다."
+  "settings.demoQualityNote": "데모는 가벼운 무료 모델로 실행됩니다. 응답에 1~2분 걸릴 수 있으니 앱을 닫지 마세요. 더 강력한 개인 키는 더 빠르고 정확합니다.",
+  "settings.tab.reminders": "알림",
+  "reminders.title": "예약된 알림",
+  "reminders.empty": "활성 알림이 없습니다.",
+  "reminders.addPlaceholder": "알림 내용...",
+  "reminders.addBtn": "추가",
+  "errors.demoQuotaGlobal": "오늘의 공유 데모 한도가 소진되었습니다. 설정에서 무료 API 키를 추가하세요.",
+  "settings.calendarSystem": "달력",
+  "settings.calendarGregorian": "양력",
+  "settings.calendarJalali": "잘랄리력",
+  "settings.calendarHijri": "이슬람력",
+  "settings.clockFormat": "시간",
+  "catPopup.offlineReminderTool": "알림 설정",
+  "catPopup.offlineReminderDesc": "알림을 예약하면 정시에 카드가 나타납니다."
 }

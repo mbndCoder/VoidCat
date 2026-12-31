@@ -231,24 +231,24 @@ function dispatchCue(ctx: AudioContext, cue: VoidSoundCue): void {
       });
       break;
     case 'gentle_ping':
-      // Ultra-soft, normal, non-stressful reminder micro-chime (low gain, soft attack)
+      // Ultra-soft, warm, non-stressful two-note bell whisper (low gain, gentle attack & decay)
       scheduleTone(ctx, {
         startOffsetSec: 0,
-        freqStart: 440,
-        freqEnd: 440,
-        durationSec: 0.16,
-        gainPeak: 0.09,
-        type: 'sine',
-        filterHz: 1500,
-      });
-      scheduleTone(ctx, {
-        startOffsetSec: 0.12,
         freqStart: 523.25,
         freqEnd: 523.25,
         durationSec: 0.24,
         gainPeak: 0.08,
         type: 'sine',
         filterHz: 1400,
+      });
+      scheduleTone(ctx, {
+        startOffsetSec: 0.14,
+        freqStart: 659.25,
+        freqEnd: 659.25,
+        durationSec: 0.34,
+        gainPeak: 0.07,
+        type: 'sine',
+        filterHz: 1300,
       });
       break;
   }

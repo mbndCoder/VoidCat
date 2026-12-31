@@ -7,8 +7,17 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   if (import.meta.env.PROD) {
     registerSW({
       immediate: true,
-      // Keep any incoming update staged silently so active sessions never reload unexpectedly.
-      onNeedRefresh() {},
+      // Activate new Service Workers seamlessly for next open/refresh without forcing a mid-session reload.
+      onNeedReload() {},
+      onRegisteredSW(_swUrl, reg) {
+        if (!reg) return;
+        void reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            void reg.update().catch(() => {});
+          }
+        });
+      },
     });
   } else {
     void navigator.serviceWorker

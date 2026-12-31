@@ -639,5 +639,18 @@
   "bootDump.backupLater": "لاحقاً",
   "bootDump.fillExample": "تجربة مثال",
   "bootDump.exampleText": "إنهاء العرض قبل الخامسة مساءً، شراء مستلزمات المنزل، مراسلة صديق حول الغد، قراءة 10 صفحات، وترتيب مجلد التنزيلات",
-  "settings.demoQualityNote": "يعمل العرض بنموذج مجاني خفيف؛ قد يستغرق الرد 1 إلى 2 دقيقة (أو أقل)، لذا يُرجى عدم إغلاق التطبيق. المفتاح الشخصي الأقوى أسرع وأدق."
+  "settings.demoQualityNote": "يعمل العرض بنموذج مجاني خفيف؛ قد يستغرق الرد 1 إلى 2 دقيقة (أو أقل)، لذا يُرجى عدم إغلاق التطبيق. المفتاح الشخصي الأقوى أسرع وأدق.",
+  "settings.tab.reminders": "التذكيرات",
+  "reminders.title": "التذكيرات المجدولة",
+  "reminders.empty": "لا توجد تذكيرات نشطة.",
+  "reminders.addPlaceholder": "نص التذكير...",
+  "reminders.addBtn": "إضافة تذكير",
+  "errors.demoQuotaGlobal": "انتهت حصة العرض التجريبي العامة لليوم. أضف مفتاح API المجاني الخاص بك في الإعدادات للمتابعة.",
+  "settings.calendarSystem": "التقويم",
+  "settings.calendarGregorian": "ميلادي",
+  "settings.calendarJalali": "شمسي",
+  "settings.calendarHijri": "هجري",
+  "settings.clockFormat": "الساعة",
+  "catPopup.offlineReminderTool": "ضبط تذكير",
+  "catPopup.offlineReminderDesc": "جدولة تذكير دون إنترنت؛ تظهر بطاقته عند موعده."
 }
