@@ -12,6 +12,8 @@ All notable changes to VoidCat are recorded here.
 - **First-visit sample brain dump chip** on `BootDumpView` (shown only when input and queue are empty).
 - **SEO & social share assets**: `public/og-image.jpg`, `public/og-image-fa.jpg`, `public/robots.txt`, `public/sitemap.xml`, canonical URL, Open Graph/Twitter cards, and `SoftwareApplication` JSON-LD.
 - **GitHub Issue Templates** for bug reports and AI model compatibility tracking.
+- **Smooth spotlight tutorial fade-in & calmer motion curves** (`InteractiveTutorial.tsx`, `src/index.css`): prevents the highlight ring from flying down from the top-left corner on mount/station switches and softens UI transition curves.
+- **Extended Demo AI timeout (`120s` worker / `130s` client)** and honest 1–2 minute wait note across all 13 locales and READMEs.
 - **Safari 7-day eviction notice** inside `Settings > Memory & Data` for non-standalone Safari browsers.
 - `npm test` script in `package.json`.
 

@@ -639,5 +639,5 @@
   "bootDump.backupLater": "Später",
   "bootDump.fillExample": "Beispiel ausprobieren",
   "bootDump.exampleText": "Präsentation bis 17 Uhr fertigstellen, einkaufen, Sam wegen morgen schreiben, 10 Seiten lesen und Downloads aufräumen",
-  "settings.demoQualityNote": "Die Demo nutzt ein leichtes kostenloses Modell und kann Details übersehen. Ein stärkerer eigener API-Schlüssel liefert bessere Ergebnisse."
+  "settings.demoQualityNote": "Die Demo nutzt ein leichtes kostenloses Modell: Antworten können 1 bis 2 Minuten dauern (oft schneller), bitte schließe die App nicht. Ein stärkerer eigener Schlüssel ist schneller und genauer."
 }

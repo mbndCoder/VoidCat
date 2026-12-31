@@ -639,5 +639,5 @@
   "bootDump.backupLater": "Later",
   "bootDump.fillExample": "Try an example",
   "bootDump.exampleText": "Finish presentation outline before 5pm, buy groceries, message Alex about tomorrow, read 10 pages, and tidy the downloads folder",
-  "settings.demoQualityNote": "Demo runs on a lightweight free model and may miss details. A stronger personal API key gives better results."
+  "settings.demoQualityNote": "Demo uses a lightweight free model: replies may take 1 to 2 minutes (sometimes faster), so please keep the app open. A stronger personal API key is faster and more accurate."
 }

@@ -467,7 +467,7 @@ VoidCat بدون هیچ کلید API منتشر می‌شود (`.env.example` م
 
 - **Express (`server.ts`):** `.env.example` را به `.env.local` کپی و `GEMINI_API_KEY` را تنظیم کنید (هرگز `.env.local` را کامیت نکنید).
 - **Cloudflare Workers (`worker/index.ts` و `wrangler.jsonc`):** برای **دمو رایگان محدود روزانه** (`/api/demo/status` و `/api/demo/dispatch`) از **هر سرویس‌دهنده‌ای** پشتیبانی می‌کند:
-  - **سهمیه رایگان خود کلادفلر (`env.AI` بدون نیاز به کلید):** با `"ai": { "binding": "AI" }` وصل است (`۱۰,۰۰۰` نرون رایگان در روز، ریست ساعت `00:00 UTC`، مدل پیش‌فرض `@cf/google/gemma-4-26b-a4b-it`، قابل استفاده روی وب، اندروید، iOS و دسکتاپ با CORS امن و failover بین `voidcat.mbnd-coder.workers.dev` و `voidcat.mbnd.ir`).
+  - **سهمیه رایگان خود کلادفلر (`env.AI` بدون نیاز به کلید):** با `"ai": { "binding": "AI" }` وصل است (`۱۰,۰۰۰` نرون رایگان در روز، ریست ساعت `00:00 UTC`، مدل پیش‌فرض `@cf/google/gemma-4-26b-a4b-it`، قابل استفاده روی وب، اندروید، iOS و دسکتاپ با CORS امن و failover بین `voidcat.mbnd-coder.workers.dev` و `voidcat.mbnd.ir`). پاسخ دمو رایگان گاهی ۱ تا ۲ دقیقه (یا زودتر) زمان می‌برد.
   - **هر لینک OpenAI-compatible** (Groq، OpenRouter، DeepSeek، Cerebras و غیره): `DEMO_PROVIDER=openai_compatible`، `DEMO_BASE_URL`، `DEMO_MODEL` و سکرت `DEMO_API_KEY`.
   - **Gemini:** سکرت `GEMINI_API_KEY` (یا `DEMO_API_KEY`) به همراه `DEMO_MODEL` / `DEMO_BASE_URL` اختیاری.
   - **Anthropic:** مقدار `DEMO_PROVIDER=anthropic`، `DEMO_MODEL` و سکرت `DEMO_API_KEY`.

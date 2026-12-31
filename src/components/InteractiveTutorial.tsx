@@ -117,6 +117,9 @@ export const InteractiveTutorial: React.FC = () => {
   const [activeMode, setActiveMode] = useState<'ai' | 'offline'>(tutorialMode);
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState<RectBox | null>(null);
+  const [boxVisible, setBoxVisible] = useState(false);
+  const [shouldGlide, setShouldGlide] = useState(false);
+  const prevViewKeyRef = useRef<string>('');
   const [vp, setVp] = useState({ w: 1024, h: 768 });
   const [, setLocaleRev] = useState(0);
   const [coachTalking, setCoachTalking] = useState(false);
@@ -148,7 +151,15 @@ export const InteractiveTutorial: React.FC = () => {
 
   useEffect(() => {
     if (!tourActive || !step) return;
-    setRect(null);
+    const viewKey = `${step.view.currentStation}:${Boolean(step.view.settingsOpen)}:${step.view.settingsInitialTab ?? ''}:${Boolean(step.view.catPopupOpen)}:${Boolean(step.view.isOfflineDumbMode)}`;
+    const sameView = prevViewKeyRef.current === viewKey;
+    prevViewKeyRef.current = viewKey;
+    // Never glide a ring across unrelated stations or from top-left (0,0) on first mount.
+    // On station switches, fade out cleanly, measure silently, then fade in right on target.
+    setShouldGlide(sameView);
+    if (!sameView) {
+      setBoxVisible(false);
+    }
     setTourView(step.view);
 
     let raf = 0;
@@ -174,6 +185,10 @@ export const InteractiveTutorial: React.FC = () => {
             width: Math.min(w - 8, b.width + pad * 2),
             height: Math.min(h - 8, b.height + pad * 2),
           });
+          // Reveal only after target sits at its measured coordinates
+          requestAnimationFrame(() => {
+            if (alive) setBoxVisible(true);
+          });
           return;
         }
       }
@@ -181,14 +196,15 @@ export const InteractiveTutorial: React.FC = () => {
         retries += 1;
         raf = requestAnimationFrame(() => window.setTimeout(() => measure(true), 45));
       } else {
+        setBoxVisible(false);
         setRect(null);
       }
     };
 
-    const startId = window.setTimeout(() => measure(true), 80);
-    const settleId = window.setTimeout(() => measure(true), 280);
-    const postAnimSettleId = window.setTimeout(() => measure(true), 520);
-    const lateSettleId = window.setTimeout(() => measure(false), 760);
+    const startId = window.setTimeout(() => measure(true), sameView ? 40 : 120);
+    const settleId = window.setTimeout(() => measure(true), 300);
+    const postAnimSettleId = window.setTimeout(() => measure(true), 540);
+    const lateSettleId = window.setTimeout(() => measure(false), 780);
     const onReflow = () => measure(false);
     window.addEventListener('resize', onReflow);
     window.addEventListener('scroll', onReflow, true);
@@ -275,21 +291,30 @@ export const InteractiveTutorial: React.FC = () => {
       role="dialog"
       aria-modal="true"
     >
-      {/* Interactive blocker with clean cutout ring around strictly ONE live UI element */}
-      {rect ? (
+      {/* Interactive blocker with calm cutout ring positioned before fading in (zero jump from top-left) */}
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 bg-black/72 pointer-events-none transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          rect && boxVisible ? 'opacity-0' : 'opacity-100'
+        }`}
+      />
+      {rect && (
         <div
           aria-hidden="true"
-          className="fixed rounded-2xl border-2 border-[var(--vc-amber)] pointer-events-none transition-all duration-200"
+          className={`fixed rounded-2xl border-2 border-[var(--vc-amber)] pointer-events-none ${
+            shouldGlide
+              ? 'transition-[top,left,width,height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+              : 'transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]'
+          }`}
           style={{
+            opacity: boxVisible ? 1 : 0,
             top: `${rect.top}px`,
             left: `${rect.left}px`,
             width: `${rect.width}px`,
             height: `${rect.height}px`,
-            boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 24px color-mix(in srgb, var(--vc-amber) 45%, transparent)',
+            boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.72), 0 0 24px color-mix(in srgb, var(--vc-amber) 40%, transparent)',
           }}
         />
-      ) : (
-        <div aria-hidden="true" className="fixed inset-0 bg-black/72" />
       )}
       {/* Invisible click shield so clicking dimmed backdrop doesn't mutate real UI mid-tour */}
       <div className="fixed inset-0" aria-hidden="true" />
@@ -299,9 +324,9 @@ export const InteractiveTutorial: React.FC = () => {
         key={`${activeMode}-${step.id}`}
         data-testid={`guide-step-${step.id}`}
         style={cardStyle}
-        initial={{ opacity: 0.9, y: 8 }}
+        initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         className="fixed z-[101] rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-4 shadow-2xl space-y-3 text-[var(--vc-text)]"
       >
         <div className="flex items-center justify-between gap-2">

@@ -206,12 +206,12 @@ select {
   background-color: var(--vc-surface);
   color: var(--vc-text);
   transition:
-    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    color 160ms ease,
-    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 150ms cubic-bezier(0.22, 1.4, 0.36, 1),
-    opacity 150ms ease;
+    background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vc-btn:hover:not(:disabled) {
@@ -298,7 +298,7 @@ select {
 /* IMPORTANT: Never use fill-mode `forwards` on a transform animation applied to the draggable card,
  * because CSS animation fill locks `transform` and blocks inline pointer-drag translation! */
 .vc-card-enter {
-  animation: vc-station-enter 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: vc-station-enter 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes vc-tab-enter {
@@ -313,7 +313,7 @@ select {
 }
 
 .vc-tab-enter {
-  animation: vc-tab-enter 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: vc-tab-enter 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes vc-menu-enter {
@@ -329,7 +329,7 @@ select {
 
 .vc-menu-enter {
   transform-origin: top center;
-  animation: vc-menu-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: vc-menu-enter 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes vc-app-fade-in {
@@ -342,7 +342,7 @@ select {
 }
 
 .vc-app-fade-in {
-  animation: vc-app-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: vc-app-fade-in 360ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vc-spotlight-target {

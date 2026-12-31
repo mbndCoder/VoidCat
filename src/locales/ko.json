@@ -639,5 +639,5 @@
   "bootDump.backupLater": "나중에",
   "bootDump.fillExample": "예시 채우기",
   "bootDump.exampleText": "오후 5시 전 발표 개요 끝내기, 장 보기, 내일 약속 연락하기, 10쪽 읽기, 다운로드 폴더 정리",
-  "settings.demoQualityNote": "데모는 가벼운 무료 모델로 실행되어 세부 사항을 놓칠 수 있습니다. 더 강력한 개인 API 키를 쓰면 훨씬 정확합니다."
+  "settings.demoQualityNote": "데모는 가벼운 무료 모델로 실행됩니다. 응답에 1~2분 걸릴 수 있으니 앱을 닫지 마세요. 더 강력한 개인 키는 더 빠르고 정확합니다."
 }

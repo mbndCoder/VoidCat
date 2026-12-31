@@ -88,6 +88,7 @@ export function classifyAiHttpError(status: number | undefined, rawMessage: stri
 
 export const FAST_PING_TIMEOUT_MS = 35_000;
 export const INFERENCE_TIMEOUT_MS = 75_000;
+export const DEMO_REQUEST_TIMEOUT_MS = 130_000;
 
 interface AIRequestOptions {
   timeoutMs?: number;
@@ -825,7 +826,7 @@ async function dispatchDemoRequest(
             userPrompt: params.userPrompt,
           }),
         },
-        options?.timeoutMs ?? INFERENCE_TIMEOUT_MS,
+        options?.timeoutMs ?? DEMO_REQUEST_TIMEOUT_MS,
         options?.signal
       );
     } catch (err) {
@@ -1100,7 +1101,8 @@ export async function invokeVoidCatAI<T>(params: {
   const MAX_NETWORK_RETRIES = params.options?.maxNetworkRetries ?? 2;
   const MAX_RATE_LIMIT_RETRIES = params.options?.maxNetworkRetries === 0 ? 0 : 1;
   const requestStartedAt = Date.now();
-  const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? 110_000;
+  const isDemo = shouldUseDemoMode(params.settings);
+  const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? (isDemo ? DEMO_REQUEST_TIMEOUT_MS : 110_000);
   const myCancelEpoch = aiCancelEpoch;
 
   while (true) {

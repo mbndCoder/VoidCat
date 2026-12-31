@@ -44,7 +44,7 @@ const DEFAULT_ANTHROPIC_MODEL = 'claude-3-5-haiku-latest';
 const DEFAULT_GLOBAL_LIMIT = 200;
 const DEFAULT_PER_USER_LIMIT = 10;
 const MAX_BODY_BYTES = 128 * 1024;
-const DEMO_TIMEOUT_MS = 55_000;
+const DEMO_TIMEOUT_MS = 120_000;
 const KV_TTL_SECONDS = 60 * 60 * 48;
 
 interface DailyQuotaBucket {
