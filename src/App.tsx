@@ -209,7 +209,7 @@ export default function App() {
       } else {
         document.title = 'VoidCat';
       }
-    }, 30_000);
+    }, 10_000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') checkDue();
     };

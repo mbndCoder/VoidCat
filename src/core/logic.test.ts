@@ -5922,7 +5922,7 @@ test('rc4 batch-2 fixes: 5m grace, overrun thresholds, clause-scoped CRITICAL, l
   assert.equal(arJson['settings.tab.ai'], 'الذكاء والنموذج');
 
   const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
-  assert.ok(settingsSrc.includes('day-cutoff-grid'));
+  assert.ok(settingsSrc.includes('day-cutoff-select'));
   assert.ok(settingsSrc.includes('gemini-helium'));
   assert.ok(settingsSrc.includes('Share.share'));
 });
@@ -5941,11 +5941,11 @@ test('rc5 real-device fixes: SAF File Manager export, 24h matte cutoff picker, s
   assert.ok(patcherSrc.includes('ACTION_CREATE_DOCUMENT'));
   assert.ok(patcherSrc.includes('onActivityResult'));
 
-  // 3. SettingsModal uses custom 24-hour matte cutoff picker (zero native <select>) + SAF save + Share button
+  // 3. SettingsModal uses sleek styled 24-hour cutoff select (zero 24-button clutter) + SAF save + no Share button
   const settingsSrc = fs.readFileSync(path.resolve('src/components/SettingsModal.tsx'), 'utf8');
-  assert.ok(settingsSrc.includes('day-cutoff-trigger'));
+  assert.ok(settingsSrc.includes('day-cutoff-select'));
   assert.ok(settingsSrc.includes('Array.from({ length: 24 }'));
-  assert.equal(settingsSrc.includes('<select'), false, 'SettingsModal must not use foreign native <select>');
+  assert.ok(settingsSrc.includes('MatteSelect'));
   assert.ok(settingsSrc.includes('VoidCatFileSave'));
   assert.equal(settingsSrc.includes('export-share-btn'), false, 'Share backup button must be removed');
   assert.ok(settingsSrc.includes('openExternalUrlIfNative'));
@@ -7610,9 +7610,9 @@ test('v1.0.14 architecture: separate Reminders store, Jalali fallback, signed Ht
   assert.equal(screenZeroSrc.includes('screenzero-try-demo'), false);
 
   const catPopupSrc = fs.readFileSync(new URL('../components/CatPopup.tsx', import.meta.url), 'utf8');
-  assert.ok(catPopupSrc.includes('bg-black/25'));
-  assert.ok(catPopupSrc.includes('h-[min(56dvh,470px)]'));
-  assert.ok(catPopupSrc.includes('min-h-[60px]'));
+  assert.ok(catPopupSrc.includes('bg-black/45'));
+  assert.ok(catPopupSrc.includes('h-[min(86dvh,820px)]'));
+  assert.ok(catPopupSrc.includes('min-h-[44px] h-[44px]'));
 
   const autopsySrc = fs.readFileSync(new URL('../components/ShutdownAndAutopsy.tsx', import.meta.url), 'utf8');
   assert.ok(autopsySrc.includes('min-h-[88px]'));
@@ -7732,6 +7732,134 @@ test('v1.1.0: bidirectional Gregorian/Jalali/Hijri math, 12h/24h formatting, ins
       assert.ok(Boolean(json[k]), `${loc}.json missing ${k}`);
     }
   }
+});
+
+test('v1.1.1: demo/BYOK isolation, smart AI reminder promotion, Jalali/time-only/1m deferral parsing, closed-app keep-alive & redesigned Timer/Reminders/CatPopup', async () => {
+  const logic = await import('./logic');
+  const ai = await import('../services/aiAdapter');
+
+  // 1. resolveDeferralTimestampMs handles Persian digits, Jalali years, time-only HH:mm, and >=1m offsets
+  const refNow = new Date(2026, 11, 31, 20, 0, 0, 0).getTime(); // 2026-12-31 20:00 local
+  const timeOnlyToday = logic.resolveDeferralTimestampMs({ deferUntilIso: '۲۳:۴۰', nowMs: refNow });
+  assert.equal(typeof timeOnlyToday, 'number');
+  assert.equal(new Date(timeOnlyToday as number).getHours(), 23);
+  assert.equal(new Date(timeOnlyToday as number).getMinutes(), 40);
+  assert.equal(new Date(timeOnlyToday as number).getDate(), 31);
+
+  const timeOnlyTomorrow = logic.resolveDeferralTimestampMs({ deferUntilIso: '08:15', nowMs: refNow });
+  assert.equal(typeof timeOnlyTomorrow, 'number');
+  assert.equal(new Date(timeOnlyTomorrow as number).getDate(), 1);
+  assert.equal(new Date(timeOnlyTomorrow as number).getHours(), 8);
+
+  const jalaliIso = logic.resolveDeferralTimestampMs({ deferUntilIso: '۱۴۰۵-۱۰-۱۰T۲۳:۴۰', nowMs: refNow });
+  assert.equal(typeof jalaliIso, 'number');
+  assert.equal(new Date(jalaliIso as number).getFullYear(), 2026);
+  assert.equal(new Date(jalaliIso as number).getMonth(), 11);
+  assert.equal(new Date(jalaliIso as number).getDate(), 31);
+  assert.equal(new Date(jalaliIso as number).getHours(), 23);
+
+  const oneMin = logic.resolveDeferralTimestampMs({ deferMinutes: 1, nowMs: refNow });
+  assert.equal(oneMin, refNow + 60_000);
+
+  // 2. extractExplicitClockScheduleFromMessage handles Persian & English clock/relative times with zero duration false positives
+  const faClock = logic.extractExplicitClockScheduleFromMessage('ساعت ۲۳:۴۰ ست کن شام بخورم', refNow);
+  assert.ok(faClock && new Date(faClock.triggerAtMs).getHours() === 23 && new Date(faClock.triggerAtMs).getMinutes() === 40);
+  const enClock = logic.extractExplicitClockScheduleFromMessage('remind me at 11:40 pm to eat dinner', refNow);
+  assert.ok(enClock && new Date(enClock.triggerAtMs).getHours() === 23 && new Date(enClock.triggerAtMs).getMinutes() === 40);
+  const faRel = logic.extractExplicitClockScheduleFromMessage('۲ دقیقه دیگه بهم یادآوری کن آب بخورم', refNow);
+  assert.ok(faRel && Math.round((faRel.triggerAtMs - refNow) / 60_000) === 2);
+  const enRel = logic.extractExplicitClockScheduleFromMessage('in 15 min stretch', refNow);
+  assert.ok(enRel && Math.round((enRel.triggerAtMs - refNow) / 60_000) === 15);
+  assert.equal(logic.extractExplicitClockScheduleFromMessage('20 min reading', refNow), null);
+  assert.equal(logic.extractExplicitClockScheduleFromMessage('مطالعه ۲۰ دقیقه', refNow), null);
+
+  // 3. sanitizeRawTaskMutations auto-promotes add_and_activate/add_to_queue WITH schedule fields -> schedule_task
+  const promoted = logic.sanitizeRawTaskMutations([
+    {
+      op: 'add_and_activate',
+      title: 'Eat dinner',
+      defer_until_iso: '2026-12-31T23:40',
+    },
+    {
+      op: 'add_to_queue',
+      title: 'Drink water',
+      defer_minutes: 2,
+    },
+  ]);
+  assert.equal(promoted.length, 2);
+  assert.equal(promoted[0].op, 'schedule_task');
+  assert.equal(promoted[1].op, 'schedule_task');
+
+  // 4. End-to-end mutation validation produces deferredTasks (reminder) and NO active card!
+  const mutRes = logic.validateAndApplyTaskMutations({
+    mutations: promoted,
+    sessionId: 's-rem',
+    currentStation: 'queue_clear',
+    activeTask: null,
+    hiddenQueue: [],
+    backlog: [],
+    currentRestAgreedMinutes: null,
+    nowMs: refNow,
+  });
+  assert.equal(mutRes.nextActiveTask, null, 'future reminder MUST NOT create an immediate active card');
+  assert.equal(mutRes.nextHiddenQueue.length, 0);
+  assert.equal(mutRes.deferredTasks.length, 2);
+
+  // 5. Demo vs BYOK strict isolation
+  assert.equal(
+    ai.shouldUseDemoMode({ aiAdapter: 'local_llm', baseUrl: '', apiKey: '' } as AppSettings),
+    false,
+    'local_llm must never silently fall through to Demo backend'
+  );
+  assert.equal(
+    ai.shouldUseDemoMode({ aiAdapter: 'gemini_rest', baseUrl: '', apiKey: 'AIzaPersonalKey' } as AppSettings),
+    false
+  );
+  assert.equal(
+    ai.classifyAiHttpError(429, 'demo_quota_exceeded', false),
+    'quota_or_rate_limit',
+    'BYOK requests must never surface demo_quota_exceeded'
+  );
+  ai.clearDemoQuotaState();
+  assert.equal(ai.getLastDemoQuotaResetIso(), null);
+  assert.equal(ai.getLastDemoQuotaScope(), null);
+
+  // 6. Background keep-alive (Android + Desktop Tauri) & cross-platform reminder firing wiring
+  const patchSrc = fs.readFileSync(new URL('../../scripts/patch-android-splits.mjs', import.meta.url), 'utf8');
+  assert.ok(patchSrc.includes('android:stopWithTask="false"'));
+  assert.ok(patchSrc.includes('VoidCatReminderReceiver'));
+  assert.ok(patchSrc.includes('VoidCatReminderBootReceiver'));
+  assert.ok(patchSrc.includes('BOOT_COMPLETED'));
+  assert.ok(patchSrc.includes('onTaskRemoved'));
+  assert.ok(patchSrc.includes('0x811c9dc5'), 'Java FNV hash must avoid signed 32-bit literal overflow');
+  assert.equal(patchSrc.includes('int h = 2166136261;'), false);
+
+  const cargoSrc = fs.readFileSync(new URL('../../src-tauri/Cargo.toml', import.meta.url), 'utf8');
+  assert.ok(cargoSrc.includes('tray-icon'));
+  const rustSrc = fs.readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.ok(rustSrc.includes('TrayIconBuilder'));
+  assert.ok(rustSrc.includes('WindowEvent::CloseRequested'));
+  assert.ok(rustSrc.includes('api.prevent_close()'));
+
+  const bridgeSrc = fs.readFileSync(new URL('../services/platformBridge.ts', import.meta.url), 'utf8');
+  assert.ok(bridgeSrc.includes('localNotificationReceived'));
+  assert.ok(bridgeSrc.includes('dispatchReminderNotificationIfNeeded'));
+  assert.ok(bridgeSrc.includes('VoidCatReminders'));
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('}, 10_000);'));
+
+  // 7. Redesigned UI: zero default reminder presets, custom centered SelectBox, clean Timer & Reminders dropdowns, spacious CatPopup
+  const pickerSrc = fs.readFileSync(new URL('../components/ReminderDateTimePicker.tsx', import.meta.url), 'utf8');
+  assert.equal(pickerSrc.includes("applyPreset("), false, 'default reminder preset chips must be removed');
+  assert.ok(pickerSrc.includes('MatteSelect'));
+
+  const settingsSrc = fs.readFileSync(new URL('../components/SettingsModal.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSrc.includes('day-cutoff-select'));
+  assert.ok(settingsSrc.includes('settings-calendar-select'));
+  assert.ok(settingsSrc.includes('settings-clock-select'));
+  assert.ok(settingsSrc.includes('errors.quotaOrRateLimit'));
+  assert.ok(settingsSrc.includes('isDemoActive'));
+  assert.equal(settingsSrc.includes('day-cutoff-grid'), false);
 });
 
 

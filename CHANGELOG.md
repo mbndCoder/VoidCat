@@ -2,6 +2,23 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.1` (2026-12-31)
+
+### Fixed
+- **Demo quota strictly isolated from personal API keys (BYOK)**: added `clearDemoQuotaState()`, excluded `local_llm` from auto-demo, scoped `demo_quota_exceeded` strictly to active Demo requests, cleared stale reset timestamps when saving personal credentials, and prevented `SettingsModal` from calling `fetchDemoStatus()` when using a personal API key.
+- **AI & offline reminder creation, firing, and auto-deletion**:
+  - Upgraded `resolveDeferralTimestampMs` to normalize Persian/Arabic digits, auto-convert accidental Jalali years (`1350..1500`), parse time-only `HH:mm` values, and accept `deferMinutes >= 1`.
+  - Auto-promoted `add_and_activate` / `add_to_queue` / `replace_active` mutations carrying future timestamps (from AI fields, `deferral`, or `extractExplicitClockScheduleFromMessage`) directly into `schedule_task` so prompts like `"at 23:40 eat dinner"` go strictly into Reminders with zero premature active card.
+  - Fixed `armTaskRemindersFromStorage()` so it always emits `emitReminderFired()` on Android, Desktop, and Web (instead of silently skipping native platforms), wired Capacitor `localNotificationReceived`/`localNotificationActionPerformed` listeners, tightened due-reminder heartbeat in `App.tsx` to `10s`, and triggered deduped toast/notification dispatch from `fireDueReminders`.
+- **True background keep-alive when app is completely closed**:
+  - **Android:** added `android:stopWithTask="false"` and `SharedPreferences` + `onTaskRemoved()` AlarmManager restart on `VoidCatTimerService`; added native `VoidCatReminderReceiver` (exact `AlarmManager` with `setAndAllowWhileIdle` fallback, `voidcat_reminders_v3`, `voidcat_gentle.wav`, `vc_notif_large`) + `VoidCatReminderBootReceiver` (`BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`, `TIME_SET`, `TIMEZONE_CHANGED`) + `VoidCatReminders` bridge with Android 13+ permission request.
+  - **Desktop (Tauri):** enabled `tray-icon` with `Open VoidCat` / `Quit VoidCat`; closing the window hides to the system tray when available so the Rust wall-clock notification scheduler stays alive in the background.
+
+### Improved
+- **Timer & Focus tab redesign**: replaced the cluttered stepper grid and 24-button day-cutoff wall with a calm segmented control (`Stopwatch` / `Pomodoro`), aligned dropdown rows, a single sleek `Day Reset Time` selector, a grouped matte toggles card, and a cleanly separated Voice Input section.
+- **Reminders tab & picker redesign**: removed all default quick-preset chips (`+30m`, `+1h`, `20:00`, `Tomorrow`), added custom-wrapped vertically centered dropdowns for Day/Month/Year/Hour/Minute, sleek Calendar & Clock selectors on one clean row, and explicit validation feedback for past timestamps.
+- **Spacious `CatPopup` & messenger-style input**: expanded chat sheet height to `min(86dvh, 820px)` for comfortable reading of long replies, while starting the message textarea compact at a single line (`44px`) that auto-grows cleanly as you type up to `160px`.
+
 ## `v1.1.0` (2026-12-31)
 
 ### Added

@@ -62,6 +62,7 @@ if (!manifest.includes('AndroidForegroundService')) {
         <service
             android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService"
             android:foregroundServiceType="specialUse"
+            android:stopWithTask="false"
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -70,11 +71,25 @@ if (!manifest.includes('AndroidForegroundService')) {
         <service
             android:name=".VoidCatTimerService"
             android:foregroundServiceType="specialUse"
+            android:stopWithTask="false"
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started live chronometer focus and break timer notification" />
         </service>
+        <receiver
+            android:name=".VoidCatReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".VoidCatReminderBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>`
   );
 }
@@ -182,20 +197,25 @@ if (mainActivityPath) {
   const timerServicePath = path.join(path.dirname(mainActivityPath), 'VoidCatTimerService.java');
 
   // Native Android Chronometer ForegroundService:
-  // Ticks MM:SS directly in SystemUI with honey-amber accent (#E59A46) even when WebView JS is frozen.
+  // Ticks MM:SS directly in SystemUI with honey-amber accent (#E59A46) even when WebView JS is frozen,
+  // AND persists state in SharedPreferences + restarts cleanly on task swipe / reboot.
   const timerServiceJava = `package ${pkgName};
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.SystemClock;
 import androidx.core.app.NotificationCompat;
 
 public class VoidCatTimerService extends Service {
@@ -206,8 +226,10 @@ public class VoidCatTimerService extends Service {
     public static final String EXTRA_ANCHOR_MS = "anchor_ms";
     public static final String EXTRA_COUNTDOWN = "countdown";
 
+    private static final String PREFS = "voidcat_timer_prefs";
     private static final String CHANNEL_ID = "voidcat_live_timer_v1";
     private static final int NOTIF_ID = 7801;
+    private static final int RESTART_REQ = 7802;
     private static final int AMBER_COLOR = 0xFFE59A46;
 
     @Override
@@ -233,19 +255,73 @@ public class VoidCatTimerService extends Service {
         }
     }
 
+    public static void restoreIfRunning(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("running", false)) return;
+        Intent restart = new Intent(ctx, VoidCatTimerService.class);
+        restart.setAction(ACTION_START);
+        restart.putExtra(EXTRA_TITLE, prefs.getString("title", "VoidCat"));
+        restart.putExtra(EXTRA_LABEL, prefs.getString("label", ""));
+        restart.putExtra(EXTRA_ANCHOR_MS, prefs.getLong("anchor_ms", System.currentTimeMillis()));
+        restart.putExtra(EXTRA_COUNTDOWN, prefs.getBoolean("countdown", false));
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(restart);
+            } else {
+                ctx.startService(restart);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            prefs.edit().putBoolean("running", false).apply();
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            if (am != null) {
+                Intent ri = new Intent(this, VoidCatTimerService.class);
+                ri.setAction(ACTION_START);
+                int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                PendingIntent pi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? PendingIntent.getForegroundService(this, RESTART_REQ, ri, piFlags)
+                    : PendingIntent.getService(this, RESTART_REQ, ri, piFlags);
+                am.cancel(pi);
+            }
             stopForeground(true);
             stopSelf();
             return START_NOT_STICKY;
         }
 
+        String title;
+        String label;
+        long anchorMs;
+        boolean isCountdown;
+        if (intent != null && ACTION_START.equals(intent.getAction())) {
+            title = intent.getStringExtra(EXTRA_TITLE);
+            label = intent.getStringExtra(EXTRA_LABEL);
+            anchorMs = intent.getLongExtra(EXTRA_ANCHOR_MS, System.currentTimeMillis());
+            isCountdown = intent.getBooleanExtra(EXTRA_COUNTDOWN, false);
+            prefs.edit()
+                .putBoolean("running", true)
+                .putString("title", title != null ? title : "VoidCat")
+                .putString("label", label != null ? label : "")
+                .putLong("anchor_ms", anchorMs)
+                .putBoolean("countdown", isCountdown)
+                .apply();
+        } else {
+            if (!prefs.getBoolean("running", false)) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            title = prefs.getString("title", "VoidCat");
+            label = prefs.getString("label", "");
+            anchorMs = prefs.getLong("anchor_ms", System.currentTimeMillis());
+            isCountdown = prefs.getBoolean("countdown", false);
+        }
+
         ensureChannel();
-        String title = intent.getStringExtra(EXTRA_TITLE);
-        String label = intent.getStringExtra(EXTRA_LABEL);
-        long anchorMs = intent.getLongExtra(EXTRA_ANCHOR_MS, System.currentTimeMillis());
-        boolean isCountdown = intent.getBooleanExtra(EXTRA_COUNTDOWN, false);
 
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -283,26 +359,264 @@ public class VoidCatTimerService extends Service {
         } else {
             startForeground(NOTIF_ID, notif);
         }
-        return START_REDELIVER_INTENT;
+        return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (prefs.getBoolean("running", false)) {
+            Intent restart = new Intent(getApplicationContext(), VoidCatTimerService.class);
+            restart.setAction(ACTION_START);
+            restart.putExtra(EXTRA_TITLE, prefs.getString("title", "VoidCat"));
+            restart.putExtra(EXTRA_LABEL, prefs.getString("label", ""));
+            restart.putExtra(EXTRA_ANCHOR_MS, prefs.getLong("anchor_ms", System.currentTimeMillis()));
+            restart.putExtra(EXTRA_COUNTDOWN, prefs.getBoolean("countdown", false));
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? PendingIntent.getForegroundService(getApplicationContext(), RESTART_REQ, restart, piFlags)
+                : PendingIntent.getService(getApplicationContext(), RESTART_REQ, restart, piFlags);
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            if (am != null) {
+                try {
+                    am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 1000L, pi);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public void onDestroy() {
-        stopForeground(true);
+        SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("running", false)) {
+            stopForeground(true);
+        }
         super.onDestroy();
     }
 }
 `;
   fs.writeFileSync(timerServicePath, timerServiceJava, 'utf8');
 
-  if (!java.includes('VoidCatFullscreen') || !java.includes('VoidCatTimer') || !java.includes('VoidCatFileSave')) {
+  // Native Android exact/doze-safe AlarmManager reminder receiver (works even when app is completely closed)
+  const reminderReceiverPath = path.join(path.dirname(mainActivityPath), 'VoidCatReminderReceiver.java');
+  const reminderReceiverJava = `package ${pkgName};
+
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.net.Uri;
+import android.os.Build;
+import androidx.core.app.NotificationCompat;
+import org.json.JSONObject;
+
+public class VoidCatReminderReceiver extends BroadcastReceiver {
+    private static final String PREFS = "voidcat_reminders_prefs";
+    private static final String CHANNEL_ID = "voidcat_reminders_v3";
+    private static final int AMBER_COLOR = 0xFFE59A46;
+
+    private static int requestCodeForId(String id) {
+        int h = 0x811c9dc5;
+        String safe = id != null ? id : "default";
+        for (int i = 0; i < safe.length(); i++) {
+            h ^= safe.charAt(i);
+            h *= 16777619;
+        }
+        return 12000 + ((h & 0x7fffffff) % 80000);
+    }
+
+    private static void ensureChannel(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager mgr = ctx.getSystemService(NotificationManager.class);
+            if (mgr == null) return;
+            try {
+                mgr.deleteNotificationChannel("voidcat_reminders_v2");
+            } catch (Exception ignored) {
+            }
+            if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
+                NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID,
+                    "VoidCat Reminders",
+                    NotificationManager.IMPORTANCE_HIGH
+                );
+                ch.setDescription("Gentle break-end, timer, and scheduled reminder alerts");
+                ch.enableVibration(false);
+                Uri soundUri = Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/voidcat_gentle");
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .build();
+                ch.setSound(soundUri, attrs);
+                mgr.createNotificationChannel(ch);
+            }
+        }
+    }
+
+    private static void postNotification(Context ctx, String id, String title, String body) {
+        ensureChannel(ctx);
+        NotificationManager mgr = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (mgr == null) return;
+
+        Intent openIntent = new Intent(ctx, MainActivity.class);
+        openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent contentIntent = PendingIntent.getActivity(ctx, requestCodeForId(id), openIntent, piFlags);
+
+        Bitmap largeIcon = BitmapFactory.decodeResource(ctx.getResources(), R.drawable.vc_notif_large);
+        Uri soundUri = Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/voidcat_gentle");
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_voidcat)
+            .setContentTitle(title != null && !title.isEmpty() ? title : "VoidCat")
+            .setContentText(body != null ? body : "")
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+            .setColor(AMBER_COLOR)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setSound(soundUri)
+            .setContentIntent(contentIntent);
+
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon);
+        }
+        mgr.notify(requestCodeForId(id), builder.build());
+    }
+
+    private static void setAlarmInternal(Context ctx, String id, long triggerAtMs, String title, String body) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        Intent intent = new Intent(ctx, VoidCatReminderReceiver.class);
+        intent.putExtra("id", id);
+        intent.putExtra("title", title);
+        intent.putExtra("body", body);
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, requestCodeForId(id), intent, piFlags);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            }
+        } catch (SecurityException se) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+            }
+        }
+    }
+
+    public static boolean scheduleAlarm(Context ctx, String id, long triggerAtMs, String title, String body) {
+        if (id == null || id.isEmpty() || triggerAtMs <= System.currentTimeMillis()) return false;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("triggerAtMs", triggerAtMs);
+            obj.put("title", title != null ? title : "VoidCat");
+            obj.put("body", body != null ? body : "");
+            prefs.edit().putString(id, obj.toString()).apply();
+        } catch (Exception ignored) {
+        }
+        setAlarmInternal(ctx, id, triggerAtMs, title, body);
+        return true;
+    }
+
+    public static void cancelAlarm(Context ctx, String id) {
+        if (id == null || id.isEmpty()) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        prefs.edit().remove(id).apply();
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) {
+            Intent intent = new Intent(ctx, VoidCatReminderReceiver.class);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, requestCodeForId(id), intent, piFlags);
+            am.cancel(pi);
+        }
+    }
+
+    public static void rescheduleAll(Context ctx) {
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        for (String key : prefs.getAll().keySet()) {
+            String raw = prefs.getString(key, null);
+            if (raw == null) continue;
+            try {
+                JSONObject obj = new JSONObject(raw);
+                long triggerAtMs = obj.optLong("triggerAtMs", 0L);
+                String title = obj.optString("title", "VoidCat");
+                String body = obj.optString("body", "");
+                if (triggerAtMs <= now) {
+                    prefs.edit().remove(key).apply();
+                    postNotification(ctx, key, title, body);
+                } else {
+                    setAlarmInternal(ctx, key, triggerAtMs, title, body);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        if (intent == null) return;
+        String id = intent.getStringExtra("id");
+        String title = intent.getStringExtra("title");
+        String body = intent.getStringExtra("body");
+        if (id != null && !id.isEmpty()) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(id).apply();
+        }
+        postNotification(ctx, id, title, body);
+    }
+}
+`;
+  fs.writeFileSync(reminderReceiverPath, reminderReceiverJava, 'utf8');
+
+  const bootReceiverPath = path.join(path.dirname(mainActivityPath), 'VoidCatReminderBootReceiver.java');
+  const bootReceiverJava = `package ${pkgName};
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+public class VoidCatReminderBootReceiver extends BroadcastReceiver {
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        VoidCatReminderReceiver.rescheduleAll(ctx);
+        VoidCatTimerService.restoreIfRunning(ctx);
+    }
+}
+`;
+  fs.writeFileSync(bootReceiverPath, bootReceiverJava, 'utf8');
+
+  if (!java.includes('VoidCatFullscreen') || !java.includes('VoidCatTimer') || !java.includes('VoidCatFileSave') || !java.includes('VoidCatReminders')) {
     const neededImports = [
+      'import android.Manifest;',
       'import android.app.Activity;',
       'import android.content.Intent;',
+      'import android.content.pm.PackageManager;',
       'import android.net.Uri;',
       'import android.os.Build;',
       'import android.os.Bundle;',
       'import android.webkit.JavascriptInterface;',
+      'import androidx.core.app.ActivityCompat;',
+      'import androidx.core.content.ContextCompat;',
       'import androidx.core.view.WindowCompat;',
       'import androidx.core.view.WindowInsetsCompat;',
       'import androidx.core.view.WindowInsetsControllerCompat;',
@@ -421,6 +735,44 @@ public class VoidCatTimerService extends Service {
                     });
                 }
             }, "VoidCatExternalLink");
+            this.bridge.getWebView().addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public boolean schedule(final String id, final double triggerAtMs, final String title, final String body) {
+                    return VoidCatReminderReceiver.scheduleAlarm(
+                        MainActivity.this.getApplicationContext(),
+                        id,
+                        (long) triggerAtMs,
+                        title,
+                        body
+                    );
+                }
+
+                @JavascriptInterface
+                public void cancel(final String id) {
+                    VoidCatReminderReceiver.cancelAlarm(
+                        MainActivity.this.getApplicationContext(),
+                        id
+                    );
+                }
+
+                @JavascriptInterface
+                public void requestPermissionIfNeeded() {
+                    runOnUiThread(() -> {
+                        if (Build.VERSION.SDK_INT >= 33) {
+                            if (ContextCompat.checkSelfPermission(
+                                    MainActivity.this,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) != PackageManager.PERMISSION_GRANTED) {
+                                ActivityCompat.requestPermissions(
+                                    MainActivity.this,
+                                    new String[]{ Manifest.permission.POST_NOTIFICATIONS },
+                                    9143
+                                );
+                            }
+                        }
+                    });
+                }
+            }, "VoidCatReminders");
         }`;
 
     if (/void\s+onCreate\s*\(\s*Bundle\b/.test(java) && /super\.onCreate\([^)]*\);/.test(java)) {

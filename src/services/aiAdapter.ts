@@ -23,9 +23,16 @@ export interface AIInvokeResult<T> {
   errorMessage?: string;
 }
 
-export function classifyAiHttpError(status: number | undefined, rawMessage: string): AIErrorKind {
+export function classifyAiHttpError(
+  status: number | undefined,
+  rawMessage: string,
+  isDemo?: boolean
+): AIErrorKind {
   const msg = (rawMessage || '').toLowerCase();
-  if (msg.includes('demo_quota_exceeded') || msg.includes('demo daily quota')) {
+  if (
+    isDemo !== false &&
+    (msg.includes('demo_quota_exceeded') || msg.includes('demo daily quota'))
+  ) {
     return 'demo_quota_exceeded';
   }
   if (
@@ -754,9 +761,10 @@ export function getDemoApiBaseCandidates(): string[] {
 }
 
 export function shouldUseDemoMode(settings: AppSettings): boolean {
-  // Auto-demo: whenever the user has NO personal API key and NO custom third-party URL,
+  // Auto-demo: whenever the user has NO personal API key and NO custom third-party/local URL,
   // automatically use the built-in daily-quota Demo backend (no separate button needed).
   if ((settings.apiKey || '').trim()) return false;
+  if (settings.aiAdapter === 'local_llm') return false;
   const cleanBase = (settings.baseUrl || '').trim().toLowerCase();
   if (!cleanBase || cleanBase === '/api/ai/dispatch') return true;
   return (
@@ -768,6 +776,11 @@ export function shouldUseDemoMode(settings: AppSettings): boolean {
 
 let lastDemoQuotaResetIso: string | null = null;
 let lastDemoQuotaScope: 'global' | 'user' | null = null;
+
+export function clearDemoQuotaState(): void {
+  lastDemoQuotaResetIso = null;
+  lastDemoQuotaScope = null;
+}
 
 export function getLastDemoQuotaResetIso(): string | null {
   return lastDemoQuotaResetIso;
@@ -898,6 +911,7 @@ async function rawProviderCall(
   if (shouldUseDemoMode(settings)) {
     return dispatchDemoRequest({ systemInstruction, userPrompt }, options);
   }
+  clearDemoQuotaState();
 
   if (settings.aiAdapter === 'custom_http') {
     if (!baseUrl) {
@@ -1119,6 +1133,9 @@ export async function invokeVoidCatAI<T>(params: {
   const MAX_RATE_LIMIT_RETRIES = params.options?.maxNetworkRetries === 0 ? 0 : 1;
   const requestStartedAt = Date.now();
   const isDemo = shouldUseDemoMode(params.settings);
+  if (!isDemo) {
+    clearDemoQuotaState();
+  }
   const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? (isDemo ? DEMO_REQUEST_TIMEOUT_MS : 110_000);
   const myCancelEpoch = aiCancelEpoch;
 
@@ -1176,7 +1193,7 @@ export async function invokeVoidCatAI<T>(params: {
       const status = (err as { status?: number })?.status;
       const retryAfterMs = (err as { retryAfterMs?: number })?.retryAfterMs ?? null;
       const errMsg = err instanceof Error ? err.message : 'Connection timed out or unreachable';
-      const kind = classifyAiHttpError(status, errMsg);
+      const kind = classifyAiHttpError(status, errMsg, isDemo);
       const elapsedMs = Date.now() - requestStartedAt;
 
       if (
@@ -1245,6 +1262,9 @@ export async function pingAIProvider(
   const hasCustomKey = Boolean((settings.apiKey || '').trim());
 
   const usesDemoMode = shouldUseDemoMode(settings) && !qaSimulatedFailure;
+  if (!usesDemoMode) {
+    clearDemoQuotaState();
+  }
 
   if (usesDemoMode) {
     const status = await fetchDemoStatus(options?.signal);

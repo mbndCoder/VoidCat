@@ -90,6 +90,7 @@ export const CatPopup: React.FC = () => {
   const [urgeMinsDraft, setUrgeMinsDraft] = useState(10);
   const [urgeReplacementDraft, setUrgeReplacementDraft] = useState('');
   const [remDraftText, setRemDraftText] = useState('');
+  const [remDraftError, setRemDraftError] = useState<string | null>(null);
   const [remDraftMs, setRemDraftMs] = useState<number>(() => {
     const d = new Date(Date.now() + 60 * 60_000);
     d.setSeconds(0, 0);
@@ -216,6 +217,9 @@ export const CatPopup: React.FC = () => {
     setVoiceLevel(0);
     const text = message;
     setMessage('');
+    if (inputRef.current) {
+      inputRef.current.style.height = '44px';
+    }
     setReconnectFeedback(null);
     await sendCatMessage(text);
   };
@@ -264,7 +268,7 @@ export const CatPopup: React.FC = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-end justify-center bg-black/25 p-0 sm:p-4"
+          className="vc-modal-viewport fixed inset-x-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4"
           onClick={() => setOpen(false)}
         >
           <motion.div
@@ -275,7 +279,7 @@ export const CatPopup: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 28 }}
             transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full min-w-0 max-w-full sm:max-w-lg max-h-full h-[min(56dvh,470px)] sm:h-[min(58dvh,500px)] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)]/96 backdrop-blur-[6px] shadow-2xl overflow-hidden"
+            className="w-full min-w-0 max-w-full sm:max-w-lg max-h-full h-[min(86dvh,820px)] sm:h-[min(82dvh,760px)] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--vc-border-strong)] bg-[var(--vc-surface)]/97 backdrop-blur-[6px] shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Clean Minimal Header (zero clutter, no undo button) */}
@@ -1050,18 +1054,32 @@ export const CatPopup: React.FC = () => {
                   />
                   <ReminderDateTimePicker
                     valueMs={remDraftMs}
-                    onChangeMs={setRemDraftMs}
+                    onChangeMs={(ms) => {
+                      setRemDraftMs(ms);
+                      setRemDraftError(null);
+                    }}
                     calendarSystem={settings.calendarSystem ?? 'gregorian'}
                     clockFormat={settings.clockFormat ?? '24h'}
                     uiLanguage={lang}
                     compact
                   />
+                  {remDraftError && (
+                    <p className="text-xs text-[var(--vc-redline)] leading-5">{remDraftError}</p>
+                  )}
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       data-testid="cat-offline-reminder-save"
-                      disabled={!remDraftText.trim() || remDraftMs <= Date.now()}
+                      disabled={!remDraftText.trim()}
                       onClick={async () => {
+                        if (remDraftMs <= Date.now()) {
+                          setRemDraftError(
+                            lang.toLowerCase().startsWith('fa')
+                              ? 'زمان انتخاب‌شده گذشته است؛ یک ساعت آینده انتخاب کن.'
+                              : 'Selected time is in the past. Pick a future time.'
+                          );
+                          return;
+                        }
                         if (
                           !isTauriDesktop() &&
                           !isCapacitorNative() &&
@@ -1075,6 +1093,7 @@ export const CatPopup: React.FC = () => {
                         });
                         if (saved) {
                           setRemDraftText('');
+                          setRemDraftError(null);
                           setFallbackTool(null);
                         }
                       }}
@@ -1162,13 +1181,13 @@ export const CatPopup: React.FC = () => {
             <div className="flex items-end gap-1.5 sm:gap-2">
               <textarea
                 ref={inputRef}
-                rows={2}
+                rows={1}
                 data-testid="void-chat-input"
                 value={message}
                 onChange={(e) => {
                   setMessage(e.target.value);
                   e.target.style.height = 'auto';
-                  e.target.style.height = `${Math.min(144, Math.max(60, e.target.scrollHeight))}px`;
+                  e.target.style.height = `${Math.min(160, Math.max(44, e.target.scrollHeight))}px`;
                 }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
@@ -1178,7 +1197,7 @@ export const CatPopup: React.FC = () => {
                   }
                 }}
                 placeholder={translate(lang, 'catPopup.inputPlaceholder')}
-                className="flex-1 min-w-0 min-h-[60px] max-h-36 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-4 py-3 text-sm leading-6 text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] resize-none overflow-y-auto"
+                className="flex-1 min-w-0 min-h-[44px] h-[44px] max-h-40 rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-sm leading-6 text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)] resize-none overflow-y-auto transition-[height] duration-75"
               />
               <button
                 type="button"

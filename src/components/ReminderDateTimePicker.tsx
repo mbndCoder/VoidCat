@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Calendar, Clock } from 'lucide-react';
+import { Clock } from 'lucide-react';
+import { MatteSelect } from './MatteSelect';
 import {
   formatDateWithPreferences,
   fromCalendarToGregorian,
@@ -21,7 +22,7 @@ interface ReminderDateTimePickerProps {
 }
 
 /**
- * Clean, zero-dependency, bug-free Reminder Date/Time Picker supporting:
+ * Clean, minimal Reminder Date/Time Picker (zero default preset chips, bespoke MatteSelect controls):
  * - Gregorian (default), Jalali (Shamsi), and Hijri (Islamic) calendars
  * - 24-hour (default) and 12-hour AM/PM clocks
  * - Always emits canonical UTC epoch ms so AI and OS schedulers never conflict.
@@ -36,8 +37,7 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
 }) => {
   const isFa = (uiLanguage || '').toLowerCase().startsWith('fa');
   const safeDate = useMemo(() => {
-    const d = new Date(Number.isFinite(valueMs) ? valueMs : Date.now() + 3_600_000);
-    return d;
+    return new Date(Number.isFinite(valueMs) ? valueMs : Date.now() + 3_600_000);
   }, [valueMs]);
 
   const gy = safeDate.getFullYear();
@@ -90,29 +90,6 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
     }
   };
 
-  const applyPreset = (offsetType: '30m' | '1h' | 'tonight' | 'tomorrow') => {
-    const now = new Date();
-    if (offsetType === '30m') {
-      const next = new Date(now.getTime() + 30 * 60_000);
-      next.setSeconds(0, 0);
-      onChangeMs(next.getTime());
-    } else if (offsetType === '1h') {
-      const next = new Date(now.getTime() + 60 * 60_000);
-      next.setSeconds(0, 0);
-      onChangeMs(next.getTime());
-    } else if (offsetType === 'tonight') {
-      const next = new Date(now);
-      next.setHours(20, 0, 0, 0);
-      if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
-      onChangeMs(next.getTime());
-    } else {
-      const next = new Date(now);
-      next.setDate(next.getDate() + 1);
-      next.setHours(9, 0, 0, 0);
-      onChangeMs(next.getTime());
-    }
-  };
-
   const isPm = hour24 >= 12;
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
 
@@ -125,126 +102,76 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
   });
 
   const numLabel = (n: number | string) => (isFa ? toPersianDigits(n) : String(n));
-  const selectCls =
-    'py-2 px-1.5 leading-5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text)] focus:outline-none focus:border-[var(--vc-amber)]';
 
   return (
     <div className={compact ? 'space-y-2' : 'space-y-2.5'} data-testid="reminder-datetime-picker">
-      {/* Quick 1-tap presets */}
-      <div className="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={() => applyPreset('30m')}
-          className="min-h-[30px] px-2.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text-muted)] hover:border-[var(--vc-amber)] hover:text-[var(--vc-text)] transition-colors"
-        >
-          {isFa ? '+۳۰ دقیقه' : '+30m'}
-        </button>
-        <button
-          type="button"
-          onClick={() => applyPreset('1h')}
-          className="min-h-[30px] px-2.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text-muted)] hover:border-[var(--vc-amber)] hover:text-[var(--vc-text)] transition-colors"
-        >
-          {isFa ? '+۱ ساعت' : '+1h'}
-        </button>
-        <button
-          type="button"
-          onClick={() => applyPreset('tonight')}
-          className="min-h-[30px] px-2.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text-muted)] hover:border-[var(--vc-amber)] hover:text-[var(--vc-text)] transition-colors"
-        >
-          {isFa ? 'امشب ۲۰:۰۰' : clockFormat === '12h' ? '8 PM' : '20:00'}
-        </button>
-        <button
-          type="button"
-          onClick={() => applyPreset('tomorrow')}
-          className="min-h-[30px] px-2.5 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text-muted)] hover:border-[var(--vc-amber)] hover:text-[var(--vc-text)] transition-colors"
-        >
-          {isFa ? 'فردا' : 'Tomorrow'}
-        </button>
-      </div>
-
-      {/* Date row: Year / Month / Day in selected calendar (single clean row even on narrow phones) */}
-      <div className="grid grid-cols-[auto_56px_minmax(0,1fr)_72px] items-center gap-1.5">
-        <Calendar className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
-        <select
-          aria-label="Day"
-          data-testid="reminder-picker-day"
+      {/* Row 1: Date (Day / Month / Year — all 3 values unclipped even on ultra-narrow viewports) */}
+      <div className="grid grid-cols-[58px_minmax(0,1fr)_78px] items-center gap-1.5">
+        <MatteSelect
+          ariaLabel="Day"
+          testId="reminder-picker-day"
           value={ymd.day}
-          onChange={(e) => commitYmdTime(ymd.year, ymd.month, Number(e.target.value), hour24, minute)}
-          className={`${selectCls} w-full`}
-        >
-          {Array.from({ length: maxDays }, (_, idx) => idx + 1).map((d) => (
-            <option key={d} value={d}>
-              {numLabel(d)}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Month"
-          data-testid="reminder-picker-month"
+          onChange={(d) => commitYmdTime(ymd.year, ymd.month, d, hour24, minute)}
+          options={Array.from({ length: maxDays }, (_, idx) => ({
+            value: idx + 1,
+            label: numLabel(idx + 1),
+          }))}
+          compact
+        />
+        <MatteSelect
+          ariaLabel="Month"
+          testId="reminder-picker-month"
           value={ymd.month}
-          onChange={(e) => commitYmdTime(ymd.year, Number(e.target.value), ymd.day, hour24, minute)}
-          className={`${selectCls} w-full min-w-0`}
-        >
-          {monthNames.map((mName, idx) => (
-            <option key={mName} value={idx + 1}>
-              {mName}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Year"
-          data-testid="reminder-picker-year"
+          onChange={(m) => commitYmdTime(ymd.year, m, ymd.day, hour24, minute)}
+          options={monthNames.map((mName, idx) => ({ value: idx + 1, label: mName }))}
+          className="min-w-0"
+          compact
+        />
+        <MatteSelect
+          ariaLabel="Year"
+          testId="reminder-picker-year"
           value={ymd.year}
-          onChange={(e) => commitYmdTime(Number(e.target.value), ymd.month, ymd.day, hour24, minute)}
-          className={`${selectCls} w-full`}
-        >
-          {yearOptions.map((y) => (
-            <option key={y} value={y}>
-              {numLabel(y)}
-            </option>
-          ))}
-        </select>
+          onChange={(y) => commitYmdTime(y, ymd.month, ymd.day, hour24, minute)}
+          options={yearOptions.map((y) => ({ value: y, label: numLabel(y) }))}
+          menuAlign="end"
+          compact
+        />
       </div>
 
-      {/* Time row: 24h OR 12h AM/PM */}
-      <div className="flex items-center gap-1.5 flex-wrap">
-        <Clock className="w-3.5 h-3.5 text-[var(--vc-amber)] shrink-0" />
+      {/* Row 2: Time (24h or 12h AM/PM) + Live Preview */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Clock className="w-4 h-4 text-[var(--vc-amber)] shrink-0" aria-hidden="true" />
         {clockFormat === '12h' ? (
-          <>
-            <select
-              aria-label="Hour"
-              data-testid="reminder-picker-hour"
+          <div className="flex items-center gap-1.5">
+            <MatteSelect
+              ariaLabel="Hour"
+              testId="reminder-picker-hour"
               value={hour12}
-              onChange={(e) => {
-                const h12 = Number(e.target.value);
+              onChange={(h12) => {
                 const nextH24 = isPm ? (h12 === 12 ? 12 : h12 + 12) : h12 === 12 ? 0 : h12;
                 commitYmdTime(ymd.year, ymd.month, ymd.day, nextH24, minute);
               }}
-              className={`${selectCls} w-[66px]`}
-            >
-              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((h) => (
-                <option key={h} value={h}>
-                  {numLabel(h)}
-                </option>
-              ))}
-            </select>
-            <span className="text-xs text-[var(--vc-text-faint)]">:</span>
-            <select
-              aria-label="Minute"
-              data-testid="reminder-picker-minute"
+              options={Array.from({ length: 12 }, (_, idx) => ({
+                value: idx + 1,
+                label: numLabel(idx + 1),
+              }))}
+              className="w-[68px]"
+              buttonClassName="px-2.5 font-timer"
+            />
+            <span className="text-xs font-semibold text-[var(--vc-text-faint)]">:</span>
+            <MatteSelect
+              ariaLabel="Minute"
+              testId="reminder-picker-minute"
               value={minute}
-              onChange={(e) => commitYmdTime(ymd.year, ymd.month, ymd.day, hour24, Number(e.target.value))}
-              className={`${selectCls} w-[66px]`}
-            >
-              {Array.from({ length: 60 }, (_, idx) => idx).map((m) => (
-                <option key={m} value={m}>
-                  {numLabel(pad2(m))}
-                </option>
-              ))}
-            </select>
-            <div className="inline-flex rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] p-0.5">
+              onChange={(min) => commitYmdTime(ymd.year, ymd.month, ymd.day, hour24, min)}
+              options={Array.from({ length: 60 }, (_, idx) => ({
+                value: idx,
+                label: numLabel(pad2(idx)),
+              }))}
+              className="w-[70px]"
+              buttonClassName="px-2.5 font-timer"
+            />
+            <div className="inline-flex h-10 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] p-0.5">
               <button
                 type="button"
                 data-testid="reminder-picker-am"
@@ -252,9 +179,9 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
                   const nextH24 = hour24 >= 12 ? hour24 - 12 : hour24;
                   commitYmdTime(ymd.year, ymd.month, ymd.day, nextH24, minute);
                 }}
-                className={`min-h-[32px] px-2.5 rounded-md text-xs transition-colors ${
+                className={`px-2.5 rounded-lg text-xs transition-colors ${
                   !isPm
-                    ? 'bg-[var(--vc-amber)]/18 text-[var(--vc-amber)] font-medium'
+                    ? 'bg-[var(--vc-amber)]/18 text-[var(--vc-amber)] font-semibold'
                     : 'text-[var(--vc-text-muted)]'
                 }`}
               >
@@ -267,46 +194,44 @@ export const ReminderDateTimePicker: React.FC<ReminderDateTimePickerProps> = ({
                   const nextH24 = hour24 < 12 ? hour24 + 12 : hour24;
                   commitYmdTime(ymd.year, ymd.month, ymd.day, nextH24, minute);
                 }}
-                className={`min-h-[32px] px-2.5 rounded-md text-xs transition-colors ${
+                className={`px-2.5 rounded-lg text-xs transition-colors ${
                   isPm
-                    ? 'bg-[var(--vc-amber)]/18 text-[var(--vc-amber)] font-medium'
+                    ? 'bg-[var(--vc-amber)]/18 text-[var(--vc-amber)] font-semibold'
                     : 'text-[var(--vc-text-muted)]'
                 }`}
               >
                 {isFa ? 'ب.ظ' : 'PM'}
               </button>
             </div>
-          </>
+          </div>
         ) : (
-          <>
-            <select
-              aria-label="Hour"
-              data-testid="reminder-picker-hour"
+          <div className="flex items-center gap-1.5">
+            <MatteSelect
+              ariaLabel="Hour"
+              testId="reminder-picker-hour"
               value={hour24}
-              onChange={(e) => commitYmdTime(ymd.year, ymd.month, ymd.day, Number(e.target.value), minute)}
-              className={`${selectCls} w-[68px]`}
-            >
-              {Array.from({ length: 24 }, (_, idx) => idx).map((h) => (
-                <option key={h} value={h}>
-                  {numLabel(pad2(h))}
-                </option>
-              ))}
-            </select>
-            <span className="text-xs text-[var(--vc-text-faint)]">:</span>
-            <select
-              aria-label="Minute"
-              data-testid="reminder-picker-minute"
+              onChange={(h) => commitYmdTime(ymd.year, ymd.month, ymd.day, h, minute)}
+              options={Array.from({ length: 24 }, (_, idx) => ({
+                value: idx,
+                label: numLabel(pad2(idx)),
+              }))}
+              className="w-[72px]"
+              buttonClassName="px-2.5 font-timer"
+            />
+            <span className="text-xs font-semibold text-[var(--vc-text-faint)]">:</span>
+            <MatteSelect
+              ariaLabel="Minute"
+              testId="reminder-picker-minute"
               value={minute}
-              onChange={(e) => commitYmdTime(ymd.year, ymd.month, ymd.day, hour24, Number(e.target.value))}
-              className={`${selectCls} w-[68px]`}
-            >
-              {Array.from({ length: 60 }, (_, idx) => idx).map((m) => (
-                <option key={m} value={m}>
-                  {numLabel(pad2(m))}
-                </option>
-              ))}
-            </select>
-          </>
+              onChange={(min) => commitYmdTime(ymd.year, ymd.month, ymd.day, hour24, min)}
+              options={Array.from({ length: 60 }, (_, idx) => ({
+                value: idx,
+                label: numLabel(pad2(idx)),
+              }))}
+              className="w-[72px]"
+              buttonClassName="px-2.5 font-timer"
+            />
+          </div>
         )}
 
         <span

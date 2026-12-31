@@ -214,6 +214,7 @@ let standbyTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let standbyListenersAttached = false;
 let notifHeartbeatHandle: ReturnType<typeof setInterval> | null = null;
 let tauriNotifListenerAttached = false;
+let capNotifListenerAttached = false;
 const taskReminderHandles = new Map<string, ReturnType<typeof setTimeout>>();
 const timedNotificationHandles = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -274,6 +275,51 @@ export function subscribeReminderFired(listener: ReminderFiredListener): () => v
   };
 }
 
+function getNativeAndroidReminders(): {
+  schedule?: (id: string, triggerAtMs: number, title: string, body: string) => boolean;
+  cancel?: (id: string) => void;
+  requestPermissionIfNeeded?: () => void;
+} | null {
+  if (typeof window === 'undefined') return null;
+  const r = (
+    window as unknown as {
+      VoidCatReminders?: {
+        schedule?: (id: string, triggerAtMs: number, title: string, body: string) => boolean;
+        cancel?: (id: string) => void;
+        requestPermissionIfNeeded?: () => void;
+      };
+    }
+  ).VoidCatReminders;
+  return r && typeof r.schedule === 'function' ? r : null;
+}
+
+export function dispatchReminderNotificationIfNeeded(
+  reminderId: string,
+  title: string,
+  body: string,
+  triggerAtMs: number
+): void {
+  if (typeof window === 'undefined') return;
+  if (!claimNotificationDispatch(`task:${reminderId}:${triggerAtMs}`)) return;
+  const isNative = Boolean(getCapacitorLocalNotifications() || getNativeAndroidReminders() || isTauriDesktop());
+  if (isNative) {
+    // Always display in-app toast & soft chime if app is visible when fireDueReminders converts the card;
+    // native AlarmManager/Rust scheduler already handles background OS notification when closed.
+    emitInAppNotification({
+      title: title || 'VoidCat',
+      body,
+      tag: `voidcat-task-${reminderId}`,
+      isReminder: true,
+      triggerAtMs: Date.now(),
+    });
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      playVoidSoundCue(true, 'gentle_ping');
+    }
+    return;
+  }
+  void dispatchGentleNotification(title || 'VoidCat', body, `voidcat-task-${reminderId}`);
+}
+
 function emitReminderFired(reminderId: string): void {
   reminderFiredListeners.forEach((fn) => {
     try {
@@ -319,6 +365,10 @@ type CapacitorLocalNotificationsPlugin = {
   deleteChannel?: (opts: { id: string }) => Promise<void>;
   schedule: (opts: unknown) => Promise<void>;
   cancel?: (opts: unknown) => Promise<void>;
+  addListener?: (
+    eventName: string,
+    listenerFunc: (event: unknown) => void
+  ) => Promise<{ remove: () => Promise<void> }>;
 };
 
 let androidNotifChannelReady = false;
@@ -649,6 +699,14 @@ export async function requestNotificationPermissionIfNeeded(): Promise<VoidNotif
   if (typeof window === 'undefined') return 'unsupported';
 
   // Prefer native Capacitor LocalNotifications permission prompt on Android/iOS
+  const nativeRem = getNativeAndroidReminders();
+  if (nativeRem?.requestPermissionIfNeeded) {
+    try {
+      nativeRem.requestPermissionIfNeeded();
+    } catch {
+      // fall through
+    }
+  }
   const capNotif = getCapacitorLocalNotifications();
   if (capNotif) {
     try {
@@ -1097,6 +1155,7 @@ function armTaskRemindersFromStorage(): void {
   for (const item of dueList) {
     if (
       !getCapacitorLocalNotifications() &&
+      !getNativeAndroidReminders() &&
       !isTauriDesktop() &&
       claimNotificationDispatch(`task:${item.taskId}:${item.triggerAtMs}`)
     ) {
@@ -1105,10 +1164,12 @@ function armTaskRemindersFromStorage(): void {
         item.body,
         `voidcat-task-${item.taskId}`
       );
-      emitReminderFired(item.taskId);
     }
+    // ALWAYS notify the store on ALL platforms so db.reminders deletes the fired item
+    // and converts it into a real persistent TaskItem card immediately!
+    emitReminderFired(item.taskId);
   }
-  if (getCapacitorLocalNotifications()) return;
+  if (getCapacitorLocalNotifications() || getNativeAndroidReminders()) return;
 
   for (const item of remainingList) {
     const delay = Math.max(1000, item.triggerAtMs - now);
@@ -1250,6 +1311,31 @@ function ensureStandbyLifecycleListeners(): void {
   // Wall-clock reconciliation heartbeat so background-throttled tabs/webviews catch up promptly
   if (!notifHeartbeatHandle) {
     notifHeartbeatHandle = setInterval(recheck, 10_000);
+  }
+
+  // Subscribe to native Capacitor local notifications (Android/iOS) so open app converts card immediately
+  const capNotif = getCapacitorLocalNotifications();
+  if (capNotif?.addListener && !capNotifListenerAttached) {
+    capNotifListenerAttached = true;
+    const handleCapNotif = (ev: unknown) => {
+      const payload = (ev as { notification?: { extra?: { reminderId?: string }; id?: number; title?: string; body?: string }; extra?: { reminderId?: string }; title?: string; body?: string }) ?? {};
+      const notif = payload.notification ?? payload;
+      const remId = notif?.extra?.reminderId;
+      if (remId) {
+        emitReminderFired(remId);
+      }
+      if (notif?.body) {
+        emitInAppNotification({
+          title: notif.title || 'VoidCat',
+          body: notif.body,
+          tag: remId ? `voidcat-task-${remId}` : 'voidcat-native',
+          isReminder: Boolean(remId),
+          triggerAtMs: Date.now(),
+        });
+      }
+    };
+    void capNotif.addListener('localNotificationReceived', handleCapNotif).catch(() => undefined);
+    void capNotif.addListener('localNotificationActionPerformed', handleCapNotif).catch(() => undefined);
   }
 
   // Subscribe to native Tauri Rust scheduler fired events so in-app toast & gentle chime sync cleanly
@@ -1568,13 +1654,28 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     writeStoredTaskReminders(nextList);
 
     let nativeScheduled = false;
+    const nativeRem = getNativeAndroidReminders();
+    if (nativeRem?.schedule) {
+      try {
+        nativeRem.requestPermissionIfNeeded?.();
+        const ok = nativeRem.schedule(taskId, safeTrigger, title || 'VoidCat', cleanBody);
+        if (ok !== false) {
+          nativeScheduled = true;
+        }
+      } catch {
+        // fall through to Capacitor plugin
+      }
+    }
     const capNotif = getCapacitorLocalNotifications();
-    if (capNotif) {
+    if (!nativeScheduled && capNotif) {
       try {
         await ensureAndroidNotificationChannel(capNotif);
         const taskNotifId = stableTaskNotifId(taskId);
         await capNotif.cancel?.({ notifications: [{ id: taskNotifId }] }).catch(() => undefined);
-        const perm = await capNotif.checkPermissions?.();
+        let perm = await capNotif.checkPermissions?.();
+        if (perm?.display !== 'granted') {
+          perm = await capNotif.requestPermissions?.();
+        }
         if (perm?.display === 'granted') {
           await capNotif.schedule({
             notifications: [
@@ -1586,6 +1687,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
                 smallIcon: 'ic_stat_voidcat',
                 largeIcon: 'vc_notif_large',
                 iconColor: '#24272D',
+                extra: { reminderId: taskId },
                 schedule: { at: new Date(safeTrigger), allowWhileIdle: true },
               },
             ],
@@ -1617,6 +1719,7 @@ class DefaultWebPlatformBridge implements PlatformBridge {
     const nextList = readStoredTaskReminders().filter((r) => r.taskId !== taskId);
     writeStoredTaskReminders(nextList);
     cancelTauriDesktopNotif(`task-${taskId}`);
+    getNativeAndroidReminders()?.cancel?.(taskId);
 
     if (typeof window !== 'undefined') {
       const cap = (

@@ -1,5 +1,5 @@
 import { translate } from '../locales';
-import { formatDateWithPreferences, gregorianToJalaliYMD } from './calendar';
+import { formatDateWithPreferences, gregorianToJalaliYMD, jalaliToGregorianYMD } from './calendar';
 import type {
   AITaskMutation,
   AITaskMutationOp,
@@ -1031,22 +1031,46 @@ export function resolveDeferralTimestampMs(params: {
   const nowMs = params.nowMs ?? Date.now();
   if (params.deferUntilWake) return 'next_wake_up';
 
-  const rawIso = (params.deferUntilIso ?? '').trim();
+  const rawIso = normalizeDigits((params.deferUntilIso ?? '').trim());
   if (rawIso) {
     if (rawIso.toLowerCase() === 'next_wake_up') return 'next_wake_up';
-    // Match explicit local date + optional time: YYYY-MM-DD or YYYY-MM-DD[T ]HH:mm(:ss)?
+
+    // Support time-only values like "23:40", "23:40:00", or "11:40 PM" (today if future, else tomorrow)
+    const timeOnly = rawIso.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm|ق\.ظ|ب\.ظ)?$/i);
+    if (timeOnly) {
+      let hour = Number(timeOnly[1]);
+      const minute = Number(timeOnly[2]);
+      const second = timeOnly[3] !== undefined ? Number(timeOnly[3]) : 0;
+      const meridiem = (timeOnly[4] ?? '').toLowerCase();
+      if (meridiem === 'pm' || meridiem === 'ب.ظ') {
+        if (hour >= 1 && hour <= 11) hour += 12;
+      } else if (meridiem === 'am' || meridiem === 'ق.ظ') {
+        if (hour === 12) hour = 0;
+      }
+      if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59) {
+        const candidate = new Date(nowMs);
+        candidate.setHours(hour, minute, second, 0);
+        if (candidate.getTime() <= nowMs) {
+          candidate.setDate(candidate.getDate() + 1);
+        }
+        return candidate.getTime();
+      }
+    }
+
+    // Match explicit date + optional time: YYYY-MM-DD or YYYY-MM-DD[T ]HH:mm(:ss)? (Gregorian OR Jalali 1350..1500)
     const localMatch = rawIso.match(
-      /^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:Z|[+-]\d{2}:?\d{2})?$/
+      /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?(?:Z|[+-]\d{2}:?\d{2})?$/
     );
     if (localMatch) {
       const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(rawIso);
+      let year = Number(localMatch[1]);
+      let month = Number(localMatch[2]);
+      let day = Number(localMatch[3]);
+      const hour = localMatch[4] !== undefined ? Number(localMatch[4]) : 9;
+      const minute = localMatch[5] !== undefined ? Number(localMatch[5]) : 0;
+      const second = localMatch[6] !== undefined ? Number(localMatch[6]) : 0;
+
       if (hasExplicitOffset) {
-        const year = Number(localMatch[1]);
-        const month = Number(localMatch[2]);
-        const day = Number(localMatch[3]);
-        const hour = localMatch[4] !== undefined ? Number(localMatch[4]) : 0;
-        const minute = localMatch[5] !== undefined ? Number(localMatch[5]) : 0;
-        const second = localMatch[6] !== undefined ? Number(localMatch[6]) : 0;
         const checkDate = new Date(Date.UTC(year, month - 1, day));
         const validCal =
           checkDate.getUTCFullYear() === year &&
@@ -1063,12 +1087,13 @@ export function resolveDeferralTimestampMs(params: {
           if (Number.isFinite(parsed) && parsed > nowMs) return parsed;
         }
       } else {
-        const year = Number(localMatch[1]);
-        const month = Number(localMatch[2]);
-        const day = Number(localMatch[3]);
-        const hour = localMatch[4] !== undefined ? Number(localMatch[4]) : 9;
-        const minute = localMatch[5] !== undefined ? Number(localMatch[5]) : 0;
-        const second = localMatch[6] !== undefined ? Number(localMatch[6]) : 0;
+        // Auto-convert accidental Jalali years (e.g. 1405-10-10T23:40) to canonical Gregorian
+        if (year >= 1350 && year <= 1500 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+          const g = jalaliToGregorianYMD(year, month, day);
+          year = g.year;
+          month = g.month;
+          day = g.day;
+        }
         if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59) {
           const localDate = new Date(year, month - 1, day, hour, minute, second, 0);
           const validRoundTrip =
@@ -1088,10 +1113,75 @@ export function resolveDeferralTimestampMs(params: {
   if (
     typeof params.deferMinutes === 'number' &&
     Number.isFinite(params.deferMinutes) &&
-    params.deferMinutes >= 5
+    params.deferMinutes >= 1
   ) {
     const clamped = Math.min(525_600, Math.round(params.deferMinutes));
     return nowMs + clamped * 60 * 1000;
+  }
+
+  return null;
+}
+
+/**
+ * Pure structural parser extracting an explicit future clock time (e.g. "23:40", "۲۳:۴۰", "8:15 pm")
+ * or explicit future relative offset ("in 15 min", "۲ دقیقه دیگه", "1 hour later") from a user message.
+ * Contains zero hardcoded task nouns; avoids treating durations like "20 min reading" as scheduled times.
+ */
+export function extractExplicitClockScheduleFromMessage(
+  userMessage: string | null | undefined,
+  nowMs: number = Date.now()
+): { triggerAtMs: number; iso: string } | null {
+  const norm = normalizeDigits((userMessage ?? '').trim());
+  if (!norm) return null;
+
+  const toLocalIso = (ts: number) => {
+    const d = new Date(ts);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+
+  // 1. Explicit relative offset phrasing (requires explicit future indicator like "in", "later", "دیگه", "دیگر", "بعد")
+  const relFa = norm.match(/(\d{1,3})\s*(دقیقه|ساعت)\s*(?:دیگه|دیگر|بعد)/);
+  const relFaPrefix = norm.match(/(?:بعد\s*از|تا)\s*(\d{1,3})\s*(دقیقه|ساعت)(?:\s*(?:دیگه|دیگر))?/);
+  const relEn = norm.match(/\bin\s+(\d{1,3})\s*(min(?:ute)?s?|hr?s?|hours?)\b/i);
+  const relEnAfter = norm.match(/(\d{1,3})\s*(min(?:ute)?s?|hr?s?|hours?)\s+(?:from\s+now|later)\b/i);
+  const relHit = relFa ?? relFaPrefix ?? relEn ?? relEnAfter;
+  if (relHit) {
+    const amount = Number(relHit[1]);
+    const unit = relHit[2].toLowerCase();
+    const isHour = unit.startsWith('ساعت') || unit.startsWith('h');
+    const mins = isHour ? amount * 60 : amount;
+    if (Number.isFinite(mins) && mins >= 1 && mins <= 10_080) {
+      const target = new Date(nowMs + mins * 60_000);
+      target.setSeconds(0, 0);
+      if (target.getTime() <= nowMs) target.setTime(nowMs + mins * 60_000);
+      return { triggerAtMs: target.getTime(), iso: toLocalIso(target.getTime()) };
+    }
+  }
+
+  // 2. Explicit clock time HH:mm (with optional AM/PM or Persian ق.ظ / ب.ظ, plus optional tomorrow keyword)
+  const clockMatch = norm.match(
+    /(?:^|[^\d:])([01]?\d|2[0-3]):([0-5]\d)(?:\s*(am|pm|ق\.ظ|ب\.ظ))?(?=$|[^\d:])/i
+  );
+  if (clockMatch) {
+    let hour = Number(clockMatch[1]);
+    const minute = Number(clockMatch[2]);
+    const meridiem = (clockMatch[3] ?? '').toLowerCase();
+    if (meridiem === 'pm' || meridiem === 'ب.ظ') {
+      if (hour >= 1 && hour <= 11) hour += 12;
+    } else if (meridiem === 'am' || meridiem === 'ق.ظ') {
+      if (hour === 12) hour = 0;
+    }
+    const candidate = new Date(nowMs);
+    candidate.setHours(hour, minute, 0, 0);
+    const mentionsTomorrow = /(فردا|tomorrow|غدا|بكرة|yarın|mañana|demain|morgen|завтра|明天|明日|내일|amanhã)/i.test(norm);
+    const mentionsDayAfter = /(پس[\s\u200c]*فردا|day\s+after\s+tomorrow|بعد\s*غد)/i.test(norm);
+    if (mentionsDayAfter) {
+      candidate.setDate(candidate.getDate() + 2);
+    } else if (mentionsTomorrow || candidate.getTime() <= nowMs) {
+      candidate.setDate(candidate.getDate() + 1);
+    }
+    return { triggerAtMs: candidate.getTime(), iso: toLocalIso(candidate.getTime()) };
   }
 
   return null;
@@ -1122,8 +1212,27 @@ export function sanitizeRawTaskMutations(raw: RawAITaskMutation[] | undefined): 
     if (item.op === 'edit_active' && cleanedTitle && isMetaPlaceholderTaskTitle(cleanedTitle)) {
       continue;
     }
+    const deferUntilIso =
+      typeof item.defer_until_iso === 'string' && item.defer_until_iso.trim()
+        ? item.defer_until_iso.trim()
+        : null;
+    const deferMinutes =
+      typeof item.defer_minutes === 'number' && Number.isFinite(item.defer_minutes) && item.defer_minutes > 0
+        ? Math.min(525_600, Math.round(item.defer_minutes))
+        : null;
+    const deferUntilWake = Boolean(item.defer_until_wake);
+
+    // If AI mistakenly emitted add_and_activate/add_to_queue/replace_active WITH a future schedule timestamp,
+    // promote it to schedule_task automatically so it NEVER spawns an immediate card on screen.
+    const hasFutureScheduleFields = Boolean(deferUntilIso || (deferMinutes !== null && deferMinutes >= 1) || deferUntilWake);
+    const effectiveOp: AITaskMutationOp =
+      hasFutureScheduleFields &&
+      (item.op === 'add_and_activate' || item.op === 'add_to_queue' || item.op === 'replace_active')
+        ? 'schedule_task'
+        : (item.op as AITaskMutationOp);
+
     result.push({
-      op: item.op as AITaskMutationOp,
+      op: effectiveOp,
       targetTaskId: item.target_task_id ?? null,
       title: cleanedTitle,
       estimatedMinutes:
@@ -1138,15 +1247,9 @@ export function sanitizeRawTaskMutations(raw: RawAITaskMutation[] | undefined): 
           ? item.category
           : null,
       requiresUserConfirm: Boolean(item.requires_user_confirm),
-      deferUntilIso:
-        typeof item.defer_until_iso === 'string' && item.defer_until_iso.trim()
-          ? item.defer_until_iso.trim()
-          : null,
-      deferMinutes:
-        typeof item.defer_minutes === 'number' && Number.isFinite(item.defer_minutes) && item.defer_minutes > 0
-          ? Math.min(525_600, Math.round(item.defer_minutes))
-          : null,
-      deferUntilWake: Boolean(item.defer_until_wake),
+      deferUntilIso,
+      deferMinutes,
+      deferUntilWake,
       reason: typeof item.reason === 'string' && item.reason.trim() ? item.reason.trim() : null,
     });
   }
@@ -4883,7 +4986,9 @@ export function filterUnsolicitedChatMutations(params: {
 
   const msg = (userMessage ?? '').trim();
   const userAskedTaskOrSuggestion =
-    hasExplicitSuggestionOrTaskRequest(msg) || awaitingUserTaskInput;
+    hasExplicitSuggestionOrTaskRequest(msg) ||
+    awaitingUserTaskInput ||
+    extractExplicitClockScheduleFromMessage(msg) !== null;
   const sleepOrNapIntent = detectSleepOrNapIntent(msg);
   const isPureChat = intent === 'playful_or_chat';
   const userAskedDelete =

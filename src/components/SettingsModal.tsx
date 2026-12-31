@@ -83,7 +83,7 @@ import {
   type BiometricAvailability,
 } from '../services/biometricService';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { NumericStepper } from './NumericStepper';
+import { MatteSelect } from './MatteSelect';
 import { ReminderDateTimePicker } from './ReminderDateTimePicker';
 import { formatDateWithPreferences } from '../core/calendar';
 import { ErrorActionBanner } from './ErrorActionBanner';
@@ -194,6 +194,7 @@ export const SettingsModal: React.FC = () => {
   const toggleReqIdRef = useRef(0);
   const [modeFeedback, setModeFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [demoStatus, setDemoStatus] = useState<DemoStatusPayload | null>(null);
+  const [remError, setRemError] = useState<string | null>(null);
   const pingAbortRef = useRef<AbortController | null>(null);
   const pingReqIdRef = useRef(0);
 
@@ -204,14 +205,19 @@ export const SettingsModal: React.FC = () => {
     !window.matchMedia?.('(display-mode: standalone)').matches &&
     !(navigator as { standalone?: boolean }).standalone;
 
+  const isDemoActive = shouldUseDemoMode(settings);
   useEffect(() => {
     if (!open || tab !== 'ai') return;
+    if (!isDemoActive) {
+      setDemoStatus(null);
+      return;
+    }
     const controller = new AbortController();
     void fetchDemoStatus(controller.signal).then((st) => {
       if (!controller.signal.aborted) setDemoStatus(st);
     });
     return () => controller.abort();
-  }, [open, tab]);
+  }, [open, tab, isDemoActive]);
 
   // Permanent Living Void Memory (read-only by default, pencil edit + 2-step delete)
   const [editingCoreMemory, setEditingCoreMemory] = useState(false);
@@ -223,7 +229,6 @@ export const SettingsModal: React.FC = () => {
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [exportStatus, setExportStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const [debugCopied, setDebugCopied] = useState(false);
-  const [cutoffPickerOpen, setCutoffPickerOpen] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
@@ -333,7 +338,6 @@ export const SettingsModal: React.FC = () => {
       }
       setProviderMenuOpen(false);
       setLangMenuOpen(false);
-      setCutoffPickerOpen(false);
       setExportStatus(null);
       setEditingCoreMemory(false);
       setMemoryDeleteConfirmOpen(false);
@@ -664,16 +668,25 @@ export const SettingsModal: React.FC = () => {
 
   const handleAddManualReminder = async (e: React.FormEvent) => {
     e.preventDefault();
+    setRemError(null);
     const clean = remTextDraft.trim();
     if (!clean) return;
     // Preserve synchronous user gesture on Web when asking for notification permission!
     if (!isTauriDesktop() && !isCapacitorNative() && getCurrentNotificationPermission() === 'default') {
       void requestNotificationPermissionSafe().then(applyNotifPermFeedback);
     }
-    if (!Number.isFinite(remTriggerMs) || remTriggerMs <= Date.now()) return;
+    if (!Number.isFinite(remTriggerMs) || remTriggerMs <= Date.now()) {
+      setRemError(
+        lang.toLowerCase().startsWith('fa')
+          ? 'زمان انتخاب‌شده گذشته است؛ یک تاریخ و ساعت آینده انتخاب کن.'
+          : 'Selected time is in the past. Pick a future date and time.'
+      );
+      return;
+    }
     const saved = await addReminder({ text: clean, triggerAtMs: remTriggerMs });
     if (saved) {
       setRemTextDraft('');
+      setRemError(null);
       setScheduledRemindersCount(getScheduledRemindersCount());
     }
   };
@@ -1100,7 +1113,7 @@ export const SettingsModal: React.FC = () => {
                           ? `${translate(lang, 'settings.pingFail')} ${translate(lang, 'settings.modelRequired')}`
                           : errKind === 'model'
                             ? `${translate(lang, 'settings.pingFail')} ${translate(lang, 'errors.modelNotFound')}`
-                            : errKind === 'demo_quota_exceeded'
+                            : errKind === 'demo_quota_exceeded' && isDemoActive
                               ? (() => {
                                   const t = formatDemoResetLocalTime(
                                     demoStatus?.resetsAtUtc ?? getLastDemoQuotaResetIso(),
@@ -1115,7 +1128,11 @@ export const SettingsModal: React.FC = () => {
                                     ? `${base} ${translate(lang, 'errors.demoResetTime', { time: t })}`
                                     : base;
                                 })()
-                              : `${translate(lang, 'settings.pingFail')} ${pingResult.detail}`}
+                              : `${translate(lang, 'settings.pingFail')} ${
+                                  errKind === 'demo_quota_exceeded'
+                                    ? translate(lang, 'errors.quotaOrRateLimit')
+                                    : pingResult.detail
+                                }`}
                       </p>
                       <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                         <button
@@ -1289,218 +1306,153 @@ export const SettingsModal: React.FC = () => {
             </section>
           )}
 
-          {/* TAB 2: Timer, Focus Behavior & Reminders */}
+          {/* TAB 2: Timer, Focus Behavior & Voice (Minimal, Calm, Zero Button Soup) */}
           {tab === 'timer' && (
-            <>
-              <section className="space-y-4">
-                <div>
-                  <span className="block text-xs text-[var(--vc-text-muted)] mb-2">
+            <div className="space-y-5 text-xs">
+              {/* Timer Style: clean 2-segment switch */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium text-[var(--vc-text)]">
                     {translate(lang, 'settings.timerModeLabel')}
                   </span>
-                  <div className="grid sm:grid-cols-2 gap-2.5">
-                    {(['ascending', 'pomodoro'] as TimerMode[]).map((mode) => {
-                      const active = (settings.timerMode ?? 'ascending') === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          data-testid={`timer-mode-${mode}`}
-                          onClick={() => void updateSettings({ timerMode: mode })}
-                          className={`rounded-xl border p-3.5 text-start transition-colors ${
-                            active
-                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/12'
-                              : 'border-[var(--vc-border)] bg-[var(--vc-bg)] hover:border-[var(--vc-border-strong)]'
-                          }`}
-                        >
-                          <div className="text-xs font-medium text-[var(--vc-text)]">
-                            {translate(
-                              lang,
-                              mode === 'ascending'
-                                ? 'settings.timerModeAscending'
-                                : 'settings.timerModePomodoro'
-                            )}
-                          </div>
-                          <p className="text-xs text-[var(--vc-text-faint)] mt-1 leading-5">
-                            {translate(
-                              lang,
-                              mode === 'ascending'
-                                ? 'settings.timerModeAscendingDesc'
-                                : 'settings.timerModePomodoroDesc'
-                            )}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
+                <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-1">
+                  {(['ascending', 'pomodoro'] as TimerMode[]).map((mode) => {
+                    const active = (settings.timerMode ?? 'ascending') === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-testid={`timer-mode-${mode}`}
+                        onClick={() => void updateSettings({ timerMode: mode })}
+                        className={`min-h-[42px] px-3 rounded-xl text-xs transition-all ${
+                          active
+                            ? 'bg-[var(--vc-surface)] text-[var(--vc-text)] font-semibold border border-[var(--vc-amber)]/60 shadow-sm'
+                            : 'text-[var(--vc-text-muted)] hover:text-[var(--vc-text)] border border-transparent'
+                        }`}
+                      >
+                        {translate(
+                          lang,
+                          mode === 'ascending'
+                            ? 'settings.timerModeAscending'
+                            : 'settings.timerModePomodoro'
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-[var(--vc-text-faint)] leading-5 px-0.5">
+                  {translate(
+                    lang,
+                    (settings.timerMode ?? 'ascending') === 'ascending'
+                      ? 'settings.timerModeAscendingDesc'
+                      : 'settings.timerModePomodoroDesc'
+                  )}
+                </p>
 
+                {/* Pomodoro durations: calm grouped rows with clean native number selects */}
                 {settings.timerMode === 'pomodoro' && (
-                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 text-xs">
-                    <div className="space-y-1.5">
-                      <span className="block text-xs text-[var(--vc-text-faint)]">
-                        {translate(lang, 'settings.pomoWork')}
-                      </span>
-                      <NumericStepper
-                        value={settings.pomodoroConfig?.workMinutes ?? 25}
-                        onChange={(v) => updatePomodoroField('workMinutes', v)}
-                        min={5}
-                        max={120}
-                        maxDigits={3}
-                        unit={translate(lang, 'restPrompt.minutesLabel')}
-                        ariaLabel={translate(lang, 'settings.pomoWork')}
-                        testId="pomo-work-stepper"
-                        compact
-                        className="w-full justify-between"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <span className="block text-xs text-[var(--vc-text-faint)]">
-                        {translate(lang, 'settings.pomoShortBreak')}
-                      </span>
-                      <NumericStepper
-                        value={settings.pomodoroConfig?.shortBreakMinutes ?? 5}
-                        onChange={(v) => updatePomodoroField('shortBreakMinutes', v)}
-                        min={1}
-                        max={30}
-                        maxDigits={2}
-                        unit={translate(lang, 'restPrompt.minutesLabel')}
-                        ariaLabel={translate(lang, 'settings.pomoShortBreak')}
-                        testId="pomo-short-stepper"
-                        compact
-                        className="w-full justify-between"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <span className="block text-xs text-[var(--vc-text-faint)]">
-                        {translate(lang, 'settings.pomoLongBreak')}
-                      </span>
-                      <NumericStepper
-                        value={settings.pomodoroConfig?.longBreakMinutes ?? 15}
-                        onChange={(v) => updatePomodoroField('longBreakMinutes', v)}
-                        min={5}
-                        max={60}
-                        maxDigits={2}
-                        unit={translate(lang, 'restPrompt.minutesLabel')}
-                        ariaLabel={translate(lang, 'settings.pomoLongBreak')}
-                        testId="pomo-long-stepper"
-                        compact
-                        className="w-full justify-between"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <span className="block text-xs text-[var(--vc-text-faint)]">
-                        {translate(lang, 'settings.pomoCycles')}
-                      </span>
-                      <NumericStepper
-                        value={settings.pomodoroConfig?.cyclesBeforeLongBreak ?? 4}
-                        onChange={(v) => updatePomodoroField('cyclesBeforeLongBreak', v)}
-                        min={2}
-                        max={8}
-                        maxDigits={1}
-                        unit={translate(lang, 'settings.pomoCyclesUnit')}
-                        ariaLabel={translate(lang, 'settings.pomoCycles')}
-                        testId="pomo-cycles-stepper"
-                        compact
-                        className="w-full justify-between"
-                      />
-                    </div>
+                  <div className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] divide-y divide-[var(--vc-border)]/70">
+                    {(
+                      [
+                        {
+                          key: 'workMinutes' as const,
+                          label: translate(lang, 'settings.pomoWork'),
+                          unit: translate(lang, 'restPrompt.minutesLabel'),
+                          value: settings.pomodoroConfig?.workMinutes ?? 25,
+                          options: [10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 75, 90, 120],
+                          testId: 'pomo-work-select',
+                        },
+                        {
+                          key: 'shortBreakMinutes' as const,
+                          label: translate(lang, 'settings.pomoShortBreak'),
+                          unit: translate(lang, 'restPrompt.minutesLabel'),
+                          value: settings.pomodoroConfig?.shortBreakMinutes ?? 5,
+                          options: [2, 3, 5, 7, 10, 15, 20],
+                          testId: 'pomo-short-select',
+                        },
+                        {
+                          key: 'longBreakMinutes' as const,
+                          label: translate(lang, 'settings.pomoLongBreak'),
+                          unit: translate(lang, 'restPrompt.minutesLabel'),
+                          value: settings.pomodoroConfig?.longBreakMinutes ?? 15,
+                          options: [10, 15, 20, 25, 30, 45, 60],
+                          testId: 'pomo-long-select',
+                        },
+                        {
+                          key: 'cyclesBeforeLongBreak' as const,
+                          label: translate(lang, 'settings.pomoCycles'),
+                          unit: translate(lang, 'settings.pomoCyclesUnit'),
+                          value: settings.pomodoroConfig?.cyclesBeforeLongBreak ?? 4,
+                          options: [2, 3, 4, 5, 6, 8],
+                          testId: 'pomo-cycles-select',
+                        },
+                      ] as const
+                    ).map((row) => (
+                      <div key={row.key} className="flex items-center justify-between gap-3 px-4 py-3">
+                        <span className="text-xs text-[var(--vc-text)]">{row.label}</span>
+                        <MatteSelect
+                          ariaLabel={row.label}
+                          testId={row.testId}
+                          value={row.value}
+                          onChange={(val) => updatePomodoroField(row.key, val)}
+                          options={Array.from(new Set([...row.options, row.value]))
+                            .sort((a, b) => a - b)
+                            .map((n) => ({ value: n, label: `${n} ${row.unit}` }))}
+                          className="w-[116px] shrink-0"
+                          buttonClassName="h-9 font-timer"
+                          menuAlign="end"
+                        />
+                      </div>
+                    ))}
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-[var(--vc-border)] space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <span className="block font-medium text-[var(--vc-text)]">
-                        {translate(lang, 'settings.dayCutoffLabel')}
-                      </span>
-                      <p className="text-xs text-[var(--vc-text-faint)] leading-5">
-                        {translate(lang, 'settings.dayCutoffDesc')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      data-testid="day-cutoff-trigger"
-                      aria-expanded={cutoffPickerOpen}
-                      onClick={() => setCutoffPickerOpen((v) => !v)}
-                      className="shrink-0 min-h-[40px] px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] text-xs text-[var(--vc-text)] inline-flex items-center gap-2 hover:border-[var(--vc-amber)] transition-colors"
-                    >
-                      <span className="font-timer">
-                        {typeof settings.dayCutoffHour === 'number' && Number.isFinite(settings.dayCutoffHour)
-                          ? `${String(settings.dayCutoffHour).padStart(2, '0')}:00`
-                          : translate(lang, 'settings.dayCutoffAuto')}
-                      </span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 text-[var(--vc-text-faint)] transition-transform ${
-                          cutoffPickerOpen ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
+                {/* Day Reset Time: single clean dropdown replacing the 24-button grid */}
+                <div className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="block font-medium text-[var(--vc-text)]">
+                      {translate(lang, 'settings.dayCutoffLabel')}
+                    </span>
+                    <p className="text-xs text-[var(--vc-text-faint)] leading-5">
+                      {translate(lang, 'settings.dayCutoffDesc')}
+                    </p>
                   </div>
-
-                  {cutoffPickerOpen && (
-                    <div
-                      data-testid="day-cutoff-grid"
-                      className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3 space-y-2.5"
-                    >
-                      <button
-                        type="button"
-                        data-testid="day-cutoff-auto-btn"
-                        onClick={() => {
-                          void updateSettings({ dayCutoffHour: null });
-                          setCutoffPickerOpen(false);
-                        }}
-                        className={`w-full min-h-[38px] px-3 rounded-lg border text-xs flex items-center justify-between transition-colors ${
-                          settings.dayCutoffHour === null || settings.dayCutoffHour === undefined
-                            ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
-                            : 'border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
-                        }`}
-                      >
-                        <span>{translate(lang, 'settings.dayCutoffAuto')}</span>
-                        {(settings.dayCutoffHour === null || settings.dayCutoffHour === undefined) && (
-                          <Check className="w-3.5 h-3.5 text-[var(--vc-amber)]" />
-                        )}
-                      </button>
-
-                      <div dir="ltr" className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                        {Array.from({ length: 24 }, (_, hr) => {
-                          const active = settings.dayCutoffHour === hr;
-                          return (
-                            <button
-                              key={hr}
-                              type="button"
-                              data-testid={`day-cutoff-hour-${hr}`}
-                              aria-label={`${String(hr).padStart(2, '0')}:00`}
-                              onClick={() => {
-                                void updateSettings({ dayCutoffHour: hr });
-                                setCutoffPickerOpen(false);
-                              }}
-                              className={`min-h-[36px] rounded-lg border font-timer text-xs transition-colors ${
-                                active
-                                  ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/16 text-[var(--vc-text)] font-semibold'
-                                  : 'border-[var(--vc-border)]/80 bg-[var(--vc-surface)] text-[var(--vc-text-muted)] hover:border-[var(--vc-border-strong)] hover:text-[var(--vc-text)]'
-                              }`}
-                            >
-                              {String(hr).padStart(2, '0')}:00
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                  <MatteSelect
+                    ariaLabel={translate(lang, 'settings.dayCutoffLabel')}
+                    testId="day-cutoff-select"
+                    value={
+                      typeof settings.dayCutoffHour === 'number' && Number.isFinite(settings.dayCutoffHour)
+                        ? String(settings.dayCutoffHour)
+                        : 'auto'
+                    }
+                    onChange={(v) => {
+                      void updateSettings({ dayCutoffHour: v === 'auto' ? null : Number(v) });
+                    }}
+                    options={[
+                      { value: 'auto', label: translate(lang, 'settings.dayCutoffAuto') },
+                      ...Array.from({ length: 24 }, (_, hr) => ({
+                        value: String(hr),
+                        label: `${String(hr).padStart(2, '0')}:00`,
+                      })),
+                    ]}
+                    className="w-full sm:w-[172px] shrink-0"
+                    menuAlign="end"
+                  />
                 </div>
               </section>
 
-              {/* Focus Behavior & Quiet Reminders */}
+              {/* Focus & Alerts: grouped matte card with crisp hairline dividers */}
               <section
                 id="vc-notif-section"
-                className={`space-y-4 pt-4 border-t border-[var(--vc-border)] text-xs transition-shadow ${
+                className={`rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] divide-y divide-[var(--vc-border)]/70 transition-shadow ${
                   highlightedTarget === 'notifications'
-                    ? 'rounded-xl ring-2 ring-[var(--vc-amber)]/45 p-3 bg-[var(--vc-bg)]/40'
+                    ? 'ring-2 ring-[var(--vc-amber)]/45'
                     : ''
                 }`}
               >
-                <label className="flex items-start justify-between gap-3 py-1 cursor-pointer">
-                  <div className="space-y-0.5">
+                <label className="flex items-center justify-between gap-4 px-4 py-3.5 cursor-pointer">
+                  <div className="min-w-0 space-y-0.5">
                     <span className="block text-[var(--vc-text)] font-medium">
                       {translate(lang, 'settings.stealthMode')}
                     </span>
@@ -1511,99 +1463,14 @@ export const SettingsModal: React.FC = () => {
                   <input
                     type="checkbox"
                     data-testid="settings-stealth-toggle"
-                    className="vc-check mt-0.5"
+                    className="vc-check shrink-0"
                     checked={settings.stealthModeEnabled}
                     onChange={(e) => void updateSettings({ stealthModeEnabled: e.target.checked })}
                   />
                 </label>
 
-                <div className="space-y-2.5 pt-2 border-t border-[var(--vc-border)]/60">
-                  <label className="flex items-start justify-between gap-3 py-1 cursor-pointer">
-                    <div className="space-y-0.5">
-                      <span className="block text-[var(--vc-text)] font-medium">
-                        {translate(lang, 'settings.standbyPing')}
-                      </span>
-                      <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
-                        {translate(lang, 'settings.standbyPingDesc')}
-                      </span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      data-testid="settings-standby-toggle"
-                      className="vc-check mt-0.5"
-                      checked={settings.silentStandbyPingEnabled}
-                      onChange={(e) =>
-                        void handleNotificationToggle('silentStandbyPingEnabled', e.target.checked)
-                      }
-                    />
-                  </label>
-
-                  {settings.silentStandbyPingEnabled && (
-                    <div className="flex flex-wrap items-center gap-2.5 ps-1">
-                      <label htmlFor="vc-standby-hours" className="text-xs text-[var(--vc-text-muted)]">
-                        {translate(lang, 'settings.standbyDelayLabel')}
-                      </label>
-                      <NumericStepper
-                        id="vc-standby-hours"
-                        testId="standby-hours-input"
-                        value={settings.standbyPingHours ?? 12}
-                        onChange={(v) => {
-                          const curMin = settings.standbyPingMinutes ?? 0;
-                          void updateSettings({
-                            standbyPingHours: v,
-                            ...(v === 0 && curMin === 0 ? { standbyPingMinutes: 15 } : {}),
-                          });
-                        }}
-                        min={0}
-                        max={72}
-                        maxDigits={2}
-                        unit={translate(lang, 'catPopup.deferHoursUnit')}
-                        ariaLabel={translate(lang, 'settings.standbyDelayLabel')}
-                        compact
-                      />
-                      <NumericStepper
-                        id="vc-standby-minutes"
-                        testId="standby-minutes-input"
-                        value={settings.standbyPingMinutes ?? 0}
-                        onChange={(v) => {
-                          const curHr = settings.standbyPingHours ?? 12;
-                          void updateSettings({
-                            standbyPingMinutes: curHr === 0 && v === 0 ? 1 : v,
-                          });
-                        }}
-                        min={0}
-                        max={59}
-                        maxDigits={2}
-                        unit={translate(lang, 'settings.standbyMinUnit')}
-                        ariaLabel={translate(lang, 'settings.standbyMinUnit')}
-                        compact
-                      />
-                    </div>
-                  )}
-                </div>
-
-                <label className="flex items-start justify-between gap-3 py-1 pt-2 border-t border-[var(--vc-border)]/60 cursor-pointer">
-                  <div className="space-y-0.5">
-                    <span className="block text-[var(--vc-text)] font-medium">
-                      {translate(lang, 'settings.breakEndNudge')}
-                    </span>
-                    <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
-                      {translate(lang, 'settings.breakEndNudgeDesc')}
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    data-testid="settings-break-nudge-toggle"
-                    className="vc-check mt-0.5"
-                    checked={Boolean(settings.breakEndNudgeEnabled)}
-                    onChange={(e) =>
-                      void handleNotificationToggle('breakEndNudgeEnabled', e.target.checked)
-                    }
-                  />
-                </label>
-
-                <label className="flex items-start justify-between gap-3 py-1 pt-2 border-t border-[var(--vc-border)]/60 cursor-pointer">
-                  <div className="space-y-0.5">
+                <label className="flex items-center justify-between gap-4 px-4 py-3.5 cursor-pointer">
+                  <div className="min-w-0 space-y-0.5">
                     <span className="block text-[var(--vc-text)] font-medium">
                       {translate(lang, 'settings.soundEffects')}
                     </span>
@@ -1614,7 +1481,7 @@ export const SettingsModal: React.FC = () => {
                   <input
                     type="checkbox"
                     data-testid="settings-sound-toggle"
-                    className="vc-check mt-0.5"
+                    className="vc-check shrink-0"
                     checked={Boolean(settings.soundEffectsEnabled)}
                     onChange={(e) => {
                       const nextEnabled = e.target.checked;
@@ -1626,14 +1493,102 @@ export const SettingsModal: React.FC = () => {
                   />
                 </label>
 
-                <TinyAsrSettingsCard highlighted={highlightedTarget === 'stt'} />
+                <label className="flex items-center justify-between gap-4 px-4 py-3.5 cursor-pointer">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="block text-[var(--vc-text)] font-medium">
+                      {translate(lang, 'settings.breakEndNudge')}
+                    </span>
+                    <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
+                      {translate(lang, 'settings.breakEndNudgeDesc')}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="settings-break-nudge-toggle"
+                    className="vc-check shrink-0"
+                    checked={Boolean(settings.breakEndNudgeEnabled)}
+                    onChange={(e) =>
+                      void handleNotificationToggle('breakEndNudgeEnabled', e.target.checked)
+                    }
+                  />
+                </label>
 
+                <div className="px-4 py-3.5 space-y-3">
+                  <label className="flex items-center justify-between gap-4 cursor-pointer">
+                    <div className="min-w-0 space-y-0.5">
+                      <span className="block text-[var(--vc-text)] font-medium">
+                        {translate(lang, 'settings.standbyPing')}
+                      </span>
+                      <span className="block text-xs text-[var(--vc-text-faint)] leading-5">
+                        {translate(lang, 'settings.standbyPingDesc')}
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      data-testid="settings-standby-toggle"
+                      className="vc-check shrink-0"
+                      checked={settings.silentStandbyPingEnabled}
+                      onChange={(e) =>
+                        void handleNotificationToggle('silentStandbyPingEnabled', e.target.checked)
+                      }
+                    />
+                  </label>
+
+                  {settings.silentStandbyPingEnabled && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <span className="text-xs text-[var(--vc-text-muted)]">
+                        {translate(lang, 'settings.standbyDelayLabel')}
+                      </span>
+                      <MatteSelect
+                        ariaLabel={translate(lang, 'catPopup.deferHoursUnit')}
+                        testId="standby-hours-input"
+                        value={settings.standbyPingHours ?? 12}
+                        onChange={(v) => {
+                          const curMin = settings.standbyPingMinutes ?? 0;
+                          void updateSettings({
+                            standbyPingHours: v,
+                            ...(v === 0 && curMin === 0 ? { standbyPingMinutes: 15 } : {}),
+                          });
+                        }}
+                        options={Array.from({ length: 73 }, (_, h) => ({
+                          value: h,
+                          label: `${h} ${translate(lang, 'catPopup.deferHoursUnit')}`,
+                        }))}
+                        className="w-[96px]"
+                        buttonClassName="h-9 font-timer"
+                      />
+                      <MatteSelect
+                        ariaLabel={translate(lang, 'settings.standbyMinUnit')}
+                        testId="standby-minutes-input"
+                        value={settings.standbyPingMinutes ?? 0}
+                        onChange={(v) => {
+                          const curHr = settings.standbyPingHours ?? 12;
+                          void updateSettings({
+                            standbyPingMinutes: curHr === 0 && v === 0 ? 1 : v,
+                          });
+                        }}
+                        options={(
+                          [0, 1, 5, 10, 15, 20, 30, 45].includes(settings.standbyPingMinutes ?? 0)
+                            ? [0, 1, 5, 10, 15, 20, 30, 45]
+                            : Array.from({ length: 60 }, (_, m) => m)
+                        ).map((m) => ({
+                          value: m,
+                          label: `${m} ${translate(lang, 'settings.standbyMinUnit')}`,
+                        }))}
+                        className="w-[104px]"
+                        buttonClassName="h-9 font-timer"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Calm Notification Status Row */}
                 <div
                   data-testid="settings-notif-status"
-                  className="rounded-xl border border-[var(--vc-border-strong)] bg-[var(--vc-bg)] px-3.5 py-2.5 text-xs text-[var(--vc-text-muted)] leading-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
+                  className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 min-w-0"
                 >
-                  <div className="w-full sm:w-auto sm:flex-1 min-w-0 space-y-1">
-                    <p className="break-words">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-xs text-[var(--vc-text-muted)] leading-5 break-words">
                       {notifStatus ||
                         ((notifPermState ?? getCurrentNotificationPermission()) === 'denied'
                           ? translate(lang, 'settings.notifDenied')
@@ -1670,7 +1625,7 @@ export const SettingsModal: React.FC = () => {
                         type="button"
                         data-testid="settings-notif-retry-btn"
                         onClick={() => void handleRetryNotificationPermission()}
-                        className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
+                        className="vc-btn min-h-[36px] px-3.5 rounded-xl text-xs shrink-0"
                       >
                         {translate(lang, 'settings.notifRetryBtn')}
                       </button>
@@ -1679,115 +1634,97 @@ export const SettingsModal: React.FC = () => {
                       type="button"
                       data-testid="settings-notif-test-btn"
                       onClick={() => void handleSendTestNotification()}
-                      className="vc-btn min-h-[34px] px-3 rounded-lg text-xs shrink-0"
+                      className="vc-btn min-h-[36px] px-3.5 rounded-xl text-xs shrink-0"
                     >
                       {translate(lang, 'settings.notifTestBtn')}
                     </button>
                   </div>
                 </div>
               </section>
-            </>
+
+              {/* Separated Voice Input Section */}
+              <TinyAsrSettingsCard highlighted={highlightedTarget === 'stt'} />
+            </div>
           )}
 
-          {/* TAB 3: Dedicated Scheduled Reminders (Completely Separate from Void Memory) */}
+          {/* TAB 3: Dedicated Scheduled Reminders (Apple/Things-grade minimal layout, zero default cards) */}
           {tab === 'reminders' && (
             <section className="space-y-4 text-xs" data-testid="settings-reminders-section">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-medium text-[var(--vc-text)] inline-flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[var(--vc-amber)]" />
-                  <span>{translate(lang, 'reminders.title')}</span>
-                </h3>
-                {reminders.length > 0 && (
-                  <span dir="ltr" className="font-timer text-xs text-[var(--vc-text-faint)]">
-                    {reminders.length}
-                  </span>
-                )}
-              </div>
-
-              {/* Compact Calendar & Clock Format Toggles (Gregorian default / Jalali / Hijri + 24h / 12h AM-PM) */}
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3 py-2.5">
-                <div className="space-y-1.5 sm:space-y-0 sm:flex sm:items-center sm:gap-1.5">
-                  <span className="block text-xs text-[var(--vc-text-faint)] sm:me-1">
+              {/* Top Bar: Calendar & Clock Format as two sleek aligned dropdowns */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <span className="block text-xs text-[var(--vc-text-faint)] px-0.5">
                     {translate(lang, 'settings.calendarSystem')}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    {(['gregorian', 'jalali', 'hijri'] as const).map((cal) => {
-                      const active = (settings.calendarSystem ?? 'gregorian') === cal;
-                      const labelKey =
-                        cal === 'jalali'
-                          ? 'settings.calendarJalali'
-                          : cal === 'hijri'
-                            ? 'settings.calendarHijri'
-                            : 'settings.calendarGregorian';
-                      return (
-                        <button
-                          key={cal}
-                          type="button"
-                          data-testid={`settings-calendar-${cal}`}
-                          onClick={() => void updateSettings({ calendarSystem: cal })}
-                          className={`min-h-[30px] px-2.5 rounded-lg text-xs border whitespace-nowrap transition-colors ${
-                            active
-                              ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
-                              : 'border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]'
-                          }`}
-                        >
-                          {translate(lang, labelKey)}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <MatteSelect
+                    ariaLabel={translate(lang, 'settings.calendarSystem')}
+                    testId="settings-calendar-select"
+                    value={(settings.calendarSystem ?? 'gregorian') as 'gregorian' | 'jalali' | 'hijri'}
+                    onChange={(cal) => void updateSettings({ calendarSystem: cal })}
+                    options={[
+                      { value: 'gregorian', label: translate(lang, 'settings.calendarGregorian') },
+                      { value: 'jalali', label: translate(lang, 'settings.calendarJalali') },
+                      { value: 'hijri', label: translate(lang, 'settings.calendarHijri') },
+                    ]}
+                    buttonClassName="bg-[var(--vc-bg)]"
+                  />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-[var(--vc-text-faint)] me-1">
+                <div className="space-y-1">
+                  <span className="block text-xs text-[var(--vc-text-faint)] px-0.5">
                     {translate(lang, 'settings.clockFormat')}
                   </span>
-                  {(['24h', '12h'] as const).map((fmt) => {
-                    const active = (settings.clockFormat ?? '24h') === fmt;
-                    return (
-                      <button
-                        key={fmt}
-                        type="button"
-                        data-testid={`settings-clock-${fmt}`}
-                        onClick={() => void updateSettings({ clockFormat: fmt })}
-                        className={`min-h-[30px] px-2.5 rounded-lg text-xs font-timer border whitespace-nowrap transition-colors ${
-                          active
-                            ? 'border-[var(--vc-amber)] bg-[var(--vc-amber)]/14 text-[var(--vc-text)] font-medium'
-                            : 'border-[var(--vc-border)] text-[var(--vc-text-muted)] hover:text-[var(--vc-text)]'
-                        }`}
-                      >
-                        {fmt === '24h' ? '24h' : 'AM/PM'}
-                      </button>
-                    );
-                  })}
+                  <MatteSelect
+                    ariaLabel={translate(lang, 'settings.clockFormat')}
+                    testId="settings-clock-select"
+                    value={(settings.clockFormat ?? '24h') as '24h' | '12h'}
+                    onChange={(fmt) => void updateSettings({ clockFormat: fmt })}
+                    options={[
+                      { value: '24h', label: '24h' },
+                      { value: '12h', label: 'AM/PM' },
+                    ]}
+                    buttonClassName="bg-[var(--vc-bg)]"
+                    menuAlign="end"
+                  />
                 </div>
               </div>
 
-              {/* Inline Add Reminder Card with Reusable Gregorian/Jalali/Hijri & 12h/24h Picker */}
+              {/* Clean Add Reminder Card (zero default preset chips) */}
               <form
                 onSubmit={(e) => void handleAddManualReminder(e)}
-                className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3 space-y-2.5"
+                className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 space-y-3"
               >
                 <input
                   type="text"
                   data-testid="reminder-text-input"
                   value={remTextDraft}
-                  onChange={(e) => setRemTextDraft(e.target.value)}
+                  onChange={(e) => {
+                    setRemTextDraft(e.target.value);
+                    setRemError(null);
+                  }}
                   placeholder={translate(lang, 'reminders.addPlaceholder')}
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)]"
+                  className="w-full h-11 px-3.5 rounded-xl border border-[var(--vc-border)] bg-[var(--vc-surface)] text-xs text-[var(--vc-text)] placeholder:text-[var(--vc-text-faint)] focus:outline-none focus:border-[var(--vc-amber)]"
                 />
                 <ReminderDateTimePicker
                   valueMs={remTriggerMs}
-                  onChangeMs={setRemTriggerMs}
+                  onChangeMs={(ms) => {
+                    setRemTriggerMs(ms);
+                    setRemError(null);
+                  }}
                   calendarSystem={settings.calendarSystem ?? 'gregorian'}
                   clockFormat={settings.clockFormat ?? '24h'}
                   uiLanguage={lang}
                 />
+                {remError && (
+                  <p data-testid="reminder-error" className="text-xs text-[var(--vc-redline)] leading-5">
+                    {remError}
+                  </p>
+                )}
                 <div className="flex justify-end">
                   <button
                     type="submit"
                     data-testid="reminder-add-btn"
                     disabled={!remTextDraft.trim()}
-                    className="vc-btn vc-btn-primary min-h-[38px] px-4 rounded-lg text-xs inline-flex items-center gap-1 disabled:opacity-40"
+                    className="vc-btn vc-btn-primary min-h-[40px] px-5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{translate(lang, 'reminders.addBtn')}</span>
@@ -1795,53 +1732,67 @@ export const SettingsModal: React.FC = () => {
                 </div>
               </form>
 
-              {/* Clean Localized Reminder Cards (Honors user's Calendar & Clock Preference) */}
-              {reminders.length === 0 ? (
-                <p
-                  data-testid="reminders-empty-state"
-                  className="text-xs text-[var(--vc-text-faint)] py-4 text-center"
-                >
-                  {translate(lang, 'reminders.empty')}
-                </p>
-              ) : (
-                <ul className="space-y-2" data-testid="reminders-list">
-                  {reminders.map((rem) => (
-                    <li
-                      key={rem.id}
-                      data-testid="reminder-card"
-                      className="rounded-xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-3.5 py-2.5 flex items-start justify-between gap-3"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--vc-amber)]">
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span>
-                            {formatDateWithPreferences(rem.isoDate, lang, {
-                              calendarSystem: settings.calendarSystem ?? 'gregorian',
-                              clockFormat: settings.clockFormat ?? '24h',
-                              time24h: rem.time24h,
-                            })}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[var(--vc-text)] leading-5 break-words [overflow-wrap:anywhere]">
-                          {rem.text}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid={`reminder-delete-${rem.id}`}
-                        onClick={() => void deleteReminder(rem.id)}
-                        aria-label={translate(lang, 'hud.close')}
-                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] shrink-0"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* Upcoming Reminders List */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <h3 className="text-xs font-medium text-[var(--vc-text-muted)] inline-flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5 text-[var(--vc-amber)]" />
+                    <span>{translate(lang, 'reminders.title')}</span>
+                  </h3>
+                  {reminders.length > 0 && (
+                    <span dir="ltr" className="font-timer text-xs text-[var(--vc-text-faint)]">
+                      {reminders.length}
+                    </span>
+                  )}
+                </div>
 
-              {/* Quick OS Notification Status Strip */}
-              <div className="pt-3 border-t border-[var(--vc-border)]/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                {reminders.length === 0 ? (
+                  <p
+                    data-testid="reminders-empty-state"
+                    className="rounded-2xl border border-dashed border-[var(--vc-border)] px-4 py-6 text-xs text-[var(--vc-text-faint)] text-center"
+                  >
+                    {translate(lang, 'reminders.empty')}
+                  </p>
+                ) : (
+                  <ul className="space-y-2" data-testid="reminders-list">
+                    {reminders.map((rem) => (
+                      <li
+                        key={rem.id}
+                        data-testid="reminder-card"
+                        className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-4 py-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--vc-amber)]">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {formatDateWithPreferences(rem.isoDate, lang, {
+                                calendarSystem: settings.calendarSystem ?? 'gregorian',
+                                clockFormat: settings.clockFormat ?? '24h',
+                                time24h: rem.time24h,
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--vc-text)] leading-5 break-words [overflow-wrap:anywhere]">
+                            {rem.text}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`reminder-delete-${rem.id}`}
+                          onClick={() => void deleteReminder(rem.id)}
+                          aria-label={translate(lang, 'hud.close')}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:bg-[var(--vc-surface)] transition-colors shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Clean Footer OS Notification Strip */}
+              <div className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <p className="text-xs text-[var(--vc-text-muted)] leading-5 min-w-0 flex-1 break-words">
                   {notifStatus ||
                     ((notifPermState ?? getCurrentNotificationPermission()) === 'denied'
@@ -1858,7 +1809,7 @@ export const SettingsModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleRetryNotificationPermission()}
-                        className="vc-btn min-h-[34px] px-3 rounded-lg text-xs"
+                        className="vc-btn min-h-[36px] px-3.5 rounded-xl text-xs"
                       >
                         {translate(lang, 'settings.notifRetryBtn')}
                       </button>
@@ -1867,7 +1818,7 @@ export const SettingsModal: React.FC = () => {
                     type="button"
                     data-testid="settings-reminders-notif-test-btn"
                     onClick={() => void handleSendTestNotification()}
-                    className="vc-btn min-h-[34px] px-3 rounded-lg text-xs"
+                    className="vc-btn min-h-[36px] px-3.5 rounded-xl text-xs"
                   >
                     {translate(lang, 'settings.notifTestBtn')}
                   </button>

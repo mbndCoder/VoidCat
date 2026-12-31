@@ -32,6 +32,7 @@ import {
   detectSleepOrNapIntent,
   detectSuspectFakeSwipe,
   evaluateNextTaskContext,
+  extractExplicitClockScheduleFromMessage,
   extractReminderLinesFromText,
   extractSafeAiDialogue,
   filterHallucinatedSuggestedActions,
@@ -113,15 +114,18 @@ import { translate } from '../locales';
 import {
   type AIErrorKind,
   cancelActiveAiRequests,
+  clearDemoQuotaState,
   formatDemoResetLocalTime,
   getAiCancelEpoch,
   getLastDemoQuotaResetIso,
   invokeVoidCatAI,
   pingAIProvider,
   setQaSimulatedFailure,
+  shouldUseDemoMode,
 } from '../services/aiAdapter';
 import {
   cancelStandbyPing,
+  dispatchReminderNotificationIfNeeded,
   getCurrentNotificationPermission,
   platformBridge,
   registerNotificationServiceWorker,
@@ -699,6 +703,10 @@ function scheduleAiErrorAutoClear(clearFn: () => void, ms = 10_000) {
 }
 
 function getLocalizedErrorMessage(lang: string, kind?: AIErrorKind | null): string {
+  const isDemo = shouldUseDemoMode(useVoidCatStore.getState().settings);
+  if (kind === 'demo_quota_exceeded' && !isDemo) {
+    return translate(lang, resolveAiErrorTranslationKey('quota_or_rate_limit'));
+  }
   const base = translate(lang, resolveAiErrorTranslationKey(kind));
   if (kind === 'demo_quota_exceeded') {
     const localTime = formatDemoResetLocalTime(getLastDemoQuotaResetIso(), lang);
@@ -1902,6 +1910,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
           patch.baseUrl !== undefined ||
           patch.apiKey !== undefined ||
           patch.customModelId !== undefined;
+        if (aiConfigChanged && !shouldUseDemoMode(next)) {
+          clearDemoQuotaState();
+        }
         set({
           settings: next,
           ...(aiConfigChanged
@@ -5662,8 +5673,42 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeTask: freshActiveTask,
           awaitingUserTaskInput: awaitingTaskReply,
         });
+        const msgClockSchedule = extractExplicitClockScheduleFromMessage(cleanMsg, Date.now());
+        const deferralFallbackMs = (() => {
+          const fromAiDeferral = resolveDeferralTimestampMs({
+            deferUntilIso: d.deferral?.defer_until_iso,
+            deferMinutes: d.deferral?.suggested_defer_minutes,
+            nowMs: Date.now(),
+          });
+          if (typeof fromAiDeferral === 'number' && fromAiDeferral > Date.now()) {
+            return { triggerAtMs: fromAiDeferral, iso: d.deferral?.defer_until_iso ?? undefined };
+          }
+          return msgClockSchedule;
+        })();
+
+        // Upgrade any task-creating mutation to schedule_task when the user asked for a specific future clock time
+        // (e.g. "ساعت ۲۳:۴۰ ست کن شام بخورم") even if a smaller model emitted add_and_activate/add_to_queue.
+        const promotedSanitized = filteredSanitized.map((m) => {
+          if (
+            deferralFallbackMs &&
+            (m.op === 'add_and_activate' || m.op === 'add_to_queue' || m.op === 'replace_active') &&
+            !m.deferUntilIso &&
+            !m.deferMinutes &&
+            !m.deferUntilWake &&
+            m.title
+          ) {
+            return {
+              ...m,
+              op: 'schedule_task' as const,
+              deferUntilIso: deferralFallbackMs.iso ?? new Date(deferralFallbackMs.triggerAtMs).toISOString(),
+              deferMinutes: null,
+            };
+          }
+          return m;
+        });
+
         const reconciledDeleteSwap = reconcileDeleteWithOrphanedReplacementChip({
-          mutations: filteredSanitized,
+          mutations: promotedSanitized,
           suggestedActions,
           userMessage: cleanMsg,
         });
@@ -5830,8 +5875,16 @@ export const useVoidCatStore = create<VoidCatStore>()(
             });
           } else {
             for (const qt of queued) {
-              await get().addMidDayThought(qt.title, qt.priority);
-              appliedMidDayQueue = true;
+              if (msgClockSchedule && msgClockSchedule.triggerAtMs > Date.now()) {
+                await get().addReminder({
+                  text: qt.title,
+                  triggerAtMs: msgClockSchedule.triggerAtMs,
+                });
+                appliedMidDayQueue = true;
+              } else {
+                await get().addMidDayThought(qt.title, qt.priority);
+                appliedMidDayQueue = true;
+              }
             }
           }
         }
@@ -7386,6 +7439,7 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const { due, remaining, createdCards, nextSession, targetSessionId } = txResult;
         for (const r of due) {
           platformBridge.cancelTaskReminder?.(r.id);
+          dispatchReminderNotificationIfNeeded(r.id, 'VoidCat', r.text, r.triggerAtMs);
         }
 
         const latestState = get();

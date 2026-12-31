@@ -6,14 +6,23 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
-#[cfg(target_os = "linux")]
-use tauri::Manager;
-use tauri::{AppHandle, Emitter, State};
+#[cfg(not(mobile))]
+use tauri::menu::{Menu, MenuItem};
+#[cfg(not(mobile))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 const NATIVE_MIC_CHUNK_SAMPLES: usize = 1280; // 80ms @ 16 kHz = 2,560 bytes raw Int16 LE PCM
 
 struct NativeMicState {
     stop_flag: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+#[cfg(not(mobile))]
+#[derive(Default)]
+struct TrayCloseGuard {
+    tray_ready: AtomicBool,
+    allow_exit: AtomicBool,
 }
 
 impl Default for NativeMicState {
@@ -567,9 +576,70 @@ pub fn run() {
     tauri::Builder::default()
         .manage(NativeMicState::default())
         .manage(DesktopNotifScheduler::default())
+        .manage(TrayCloseGuard::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            #[cfg(not(mobile))]
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let guard = window.app_handle().state::<TrayCloseGuard>();
+                if guard.tray_ready.load(Ordering::Relaxed)
+                    && !guard.allow_exit.load(Ordering::Relaxed)
+                {
+                    let _ = window.hide();
+                    api.prevent_close();
+                }
+            }
+        })
         .setup(|app| {
+            #[cfg(not(mobile))]
+            {
+                let open_item = MenuItem::with_id(app, "open_voidcat", "Open VoidCat", true, None::<&str>);
+                let quit_item = MenuItem::with_id(app, "quit_voidcat", "Quit VoidCat", true, None::<&str>);
+                if let (Ok(open_i), Ok(quit_i)) = (open_item, quit_item) {
+                    if let Ok(menu) = Menu::with_items(app, &[&open_i, &quit_i]) {
+                        let mut builder = TrayIconBuilder::new()
+                            .menu(&menu)
+                            .tooltip("VoidCat")
+                            .on_menu_event(|app_h, ev| {
+                                if ev.id.as_ref() == "open_voidcat" {
+                                    if let Some(w) = app_h.get_webview_window("main") {
+                                        let _ = w.show();
+                                        let _ = w.unminimize();
+                                        let _ = w.set_focus();
+                                    }
+                                } else if ev.id.as_ref() == "quit_voidcat" {
+                                    let g = app_h.state::<TrayCloseGuard>();
+                                    g.allow_exit.store(true, Ordering::Relaxed);
+                                    app_h.exit(0);
+                                }
+                            })
+                            .on_tray_icon_event(|tray, event| {
+                                if let TrayIconEvent::Click {
+                                    button: MouseButton::Left,
+                                    button_state: MouseButtonState::Up,
+                                    ..
+                                } = event
+                                {
+                                    let app_h = tray.app_handle();
+                                    if let Some(w) = app_h.get_webview_window("main") {
+                                        let _ = w.show();
+                                        let _ = w.unminimize();
+                                        let _ = w.set_focus();
+                                    }
+                                }
+                            });
+                        if let Some(icon) = app.default_window_icon().cloned() {
+                            builder = builder.icon(icon);
+                        }
+                        if builder.build(app).is_ok() {
+                            app.state::<TrayCloseGuard>()
+                                .tray_ready
+                                .store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
             #[cfg(target_os = "linux")]
             {
                 if let Some(window) = app.get_webview_window("main") {
