@@ -160,30 +160,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev libsoup-3.0-dev libasound2-dev rpm
       - run: npm ci
-      - name: Build Tauri bundle
+      - name: Build Tauri bundle (macOS app + reliable DMG)
+        if: runner.os == 'macOS'
+        shell: bash
         run: |
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            npx tauri build --target ${{ matrix.target }} --bundles app
-            APP_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
-            APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name '*.app' | head -n 1)
-            VERSION=$(node -p "require('./package.json').version")
-            DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
-            mkdir -p "$DMG_DIR"
-            DMG_PATH="$DMG_DIR/VoidCat_${VERSION}_x64.dmg"
-            for attempt in 1 2 3; do
-              hdiutil detach /Volumes/VoidCat -force 2>/dev/null || true
-              rm -f "$DMG_PATH"
-              if hdiutil create -volname "VoidCat" -srcfolder "$APP_PATH" -ov -format UDZO "$DMG_PATH"; then
-                break
-              fi
-              echo "hdiutil create attempt $attempt failed; retrying..."
-              sleep 5
-            done
-            test -f "$DMG_PATH"
-            ls -lh "$DMG_PATH"
-          else
-            npx tauri build --target ${{ matrix.target }}
-          fi
+          npx tauri build --target ${{ matrix.target }} --bundles app
+          APP_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/macos"
+          APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name '*.app' | head -n 1)
+          VERSION=$(node -p "require('./package.json').version")
+          DMG_DIR="src-tauri/target/${{ matrix.target }}/release/bundle/dmg"
+          mkdir -p "$DMG_DIR"
+          DMG_PATH="$DMG_DIR/VoidCat_${VERSION}_x64.dmg"
+          for attempt in 1 2 3; do
+            hdiutil detach /Volumes/VoidCat -force 2>/dev/null || true
+            rm -f "$DMG_PATH"
+            if hdiutil create -volname "VoidCat" -srcfolder "$APP_PATH" -ov -format UDZO "$DMG_PATH"; then
+              break
+            fi
+            echo "hdiutil create attempt $attempt failed; retrying..."
+            sleep 5
+          done
+          test -f "$DMG_PATH"
+          ls -lh "$DMG_PATH"
+      - name: Build Tauri bundle
+        if: runner.os != 'macOS'
+        run: npx tauri build --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: VoidCat-${{ matrix.label }}
