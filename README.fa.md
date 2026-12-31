@@ -467,11 +467,11 @@ VoidCat بدون هیچ کلید API منتشر می‌شود (`.env.example` م
 
 - **Express (`server.ts`):** `.env.example` را به `.env.local` کپی و `GEMINI_API_KEY` را تنظیم کنید (هرگز `.env.local` را کامیت نکنید).
 - **Cloudflare Workers (`worker/index.ts` و `wrangler.jsonc`):** برای **دمو رایگان محدود روزانه** (`/api/demo/status` و `/api/demo/dispatch`) از **هر سرویس‌دهنده‌ای** پشتیبانی می‌کند:
-  - **سهمیه رایگان خود کلادفلر (`env.AI` بدون نیاز به کلید):** با `"ai": { "binding": "AI" }` وصل است (`۱۰,۰۰۰` نرون رایگان در روز، ریست ساعت `00:00 UTC`، مدل پیش‌فرض `@cf/google/gemma-4-26b-a4b-it`، قابل استفاده روی وب، اندروید، iOS و دسکتاپ با CORS امن و failover بین `voidcat.mbnd-coder.workers.dev` و `voidcat.mbnd.ir`). پاسخ دمو رایگان گاهی ۱ تا ۲ دقیقه (یا زودتر) زمان می‌برد.
+  - **سهمیه رایگان خود کلادفلر (`env.AI` بدون نیاز به کلید):** با `"ai": { "binding": "AI" }` وصل است (`۱۰,۰۰۰` نرون رایگان در روز، ریست ساعت `00:00 UTC`، مدل پیش‌فرض `@cf/google/gemma-4-26b-a4b-it`، قابل استفاده روی وب، اندروید، iOS و دسکتاپ با CORS امن و failover بین `voidcat.mbnd-coder.workers.dev` و `voidcat.mbnd.ir`). پاسخ دمو رایگان گاهی ۱ تا ۲ دقیقه (یا زودتر) زمان می‌برد. در حالت دمو **همهٔ قابلیت‌های AI فعال هستند** و اگر سرور پاسخ خالی یا خطای 5xx/404/410 برگرداند، سهمیه به‌صورت اتمیک برگردانده می‌شود.
   - **هر لینک OpenAI-compatible** (Groq، OpenRouter، DeepSeek، Cerebras و غیره): `DEMO_PROVIDER=openai_compatible`، `DEMO_BASE_URL`، `DEMO_MODEL` و سکرت `DEMO_API_KEY`.
   - **Gemini:** سکرت `GEMINI_API_KEY` (یا `DEMO_API_KEY`) به همراه `DEMO_MODEL` / `DEMO_BASE_URL` اختیاری.
   - **Anthropic:** مقدار `DEMO_PROVIDER=anthropic`، `DEMO_MODEL` و سکرت `DEMO_API_KEY`.
-  - **سقف روزانه ماندگار:** یک KV Namespace با نام binding دقیق `DEMO_QUOTA_KV` بسازید و وصل کنید (پیش‌فرض: `200` درخواست کل و `10` درخواست برای هر کاربر بر اساس هش SHA-256 نمک‌خورده از IP + تاریخ UTC). بدون KV، شمارش فقط موقتاً در حافظه هر isolate انجام می‌شود.
+  - **سقف روزانه سخت‌گیرانه و ماندگار (بدون نیاز به ساخت دستی KV):** `wrangler.jsonc` به‌صورت خودکار یک **Durable Object با SQLite** (`DEMO_QUOTA_DO` / `DemoQuotaDurableObject` با `new_sqlite_classes` روی پلن رایگان کلادفلر) می‌سازد (`150` درخواست کل و `8` درخواست برای هر کاربر؛ پیش‌فرض کد در صورت نبود متغیر: `200` / `10`). شمارش سهمیه اتمیک و سراسری است (کوکی امضاشده `HttpOnly` + هش SHA-256 نمک‌خورده از IP + تاریخ UTC)، بنابراین پر شدن دوباره سهمیه (`8/8`) بر اثر ساخت isolate جدید، تأخیر همگام‌سازی KV یا جابه‌جایی دامنه به‌طور کامل رفع شده است. در فورک‌های بدون Durable Object، اتصال `DEMO_QUOTA_KV` همچنان به‌عنوان fallback پشتیبانی می‌شود. اگر چند کاربر روی یک **IP مشترک VPN یا CGNAT** باشند، سهمیه آن IP مشترک محسوب می‌شود و با وارد کردن کلید API رایگان شخصی در تنظیمات، محدودیت دمو به‌طور کامل کنار گذاشته می‌شود.
 
 ---
 

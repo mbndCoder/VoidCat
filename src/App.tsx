@@ -42,22 +42,55 @@ const QaTimeTravelDrawer = import.meta.env.DEV
     )
   : null;
 
+const ERROR_AUTO_RELOAD_KEY = 'vc_auto_reload_ts';
+const ERROR_AUTO_RELOAD_COUNT_KEY = 'vc_auto_reload_count';
+const ERROR_AUTO_RELOAD_WINDOW_MS = 60_000;
+const ERROR_AUTO_RELOAD_MAX_ATTEMPTS = 2;
+
 class AppErrorBoundary extends Component<
   { children: ReactNode },
-  { hasError: boolean }
+  { hasError: boolean; autoReloading: boolean }
 > {
-  state = { hasError: false };
+  state = { hasError: false, autoReloading: false };
 
-  static getDerivedStateFromError(): { hasError: boolean } {
-    return { hasError: true };
+  static getDerivedStateFromError(): { hasError: boolean; autoReloading: boolean } {
+    return { hasError: true, autoReloading: false };
   }
 
   componentDidCatch(): void {
     // Keep error local; never phone home or leak local tasks.
+    // Automatically reload up to 2 times per 60s (handles stale lazy chunks or transient view crashes seamlessly).
+    if (typeof window === 'undefined') return;
+    try {
+      const now = Date.now();
+      const last = Number(window.sessionStorage.getItem(ERROR_AUTO_RELOAD_KEY) || '0');
+      const prevCount = Number(window.sessionStorage.getItem(ERROR_AUTO_RELOAD_COUNT_KEY) || '0');
+      const withinWindow = Number.isFinite(last) && now - last < ERROR_AUTO_RELOAD_WINDOW_MS;
+      const count = withinWindow && Number.isFinite(prevCount) ? prevCount : 0;
+      if (count < ERROR_AUTO_RELOAD_MAX_ATTEMPTS) {
+        window.sessionStorage.setItem(ERROR_AUTO_RELOAD_KEY, String(now));
+        window.sessionStorage.setItem(ERROR_AUTO_RELOAD_COUNT_KEY, String(count + 1));
+        this.setState({ autoReloading: true });
+        window.location.reload();
+      }
+    } catch {
+      // Fall back to the quiet retry screen only if sessionStorage is unavailable
+    }
   }
 
   render() {
     if (this.state.hasError) {
+      if (this.state.autoReloading) {
+        return (
+          <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center gap-3 px-6 bg-[var(--vc-bg)] text-[var(--vc-text-muted)]">
+            <img
+              src="/cat/voidcat_icon_192.png"
+              alt="VoidCat"
+              className="w-16 h-16 rounded-2xl vc-breathe select-none"
+            />
+          </main>
+        );
+      }
       return (
         <main className="min-h-[100dvh] w-full flex flex-col items-center justify-center gap-4 px-6 text-center bg-[var(--vc-bg)] text-[var(--vc-text)]">
           <h1 className="text-lg font-semibold">VoidCat</h1>

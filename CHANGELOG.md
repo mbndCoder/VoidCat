@@ -2,6 +2,16 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.3` (2027-01-01)
+
+### Fixed
+- **Cloudflare Demo quota refill/bypass bug (`kvBound: false` in production)**:
+  - Live `/api/demo/status` reported `"kvBound": false`, causing the Worker to fall back to isolate-local `memoryBuckets` and silently refill users back to `8/8` on every new Worker isolate, PoP switch, or deploy (allowing far more than 8 requests/day).
+  - Added a globally strongly-consistent **SQLite-backed Durable Object** (`DemoQuotaDurableObject`, bound as `DEMO_QUOTA_DO` in `wrangler.jsonc` with Free-plan `new_sqlite_classes` migration) that atomically reserves/releases quota across all edge regions and domains (`voidcat.mbnd.ir` & `voidcat.mbnd-coder.workers.dev`) with zero manual KV setup required and automatic pruning of previous UTC days.
+  - Fixed the KV fallback eviction sort order to retain the highest-count entries first (instead of dropping arbitrary entries back to `0` quota), kept all VoidCat AI features fully enabled in Demo mode, and refunded empty/5xx/404/410 upstream replies atomically (`502 DEMO_EMPTY_RESPONSE`).
+  - Added `storageBackend` (`durable_object` | `kv` | `memory`) to `/api/demo/status` and dispatch metadata.
+- **Seamless automatic recovery instead of manual Reload screen**: added `Cache-Control: no-cache, no-store, must-revalidate` for `/` and `/index.html` in `public/_headers`, plus bounded auto-reload recovery (`vc_auto_reload_ts`, `vc_auto_reload_count`, up to 2 attempts per 60s) on `vite:preloadError`, chunk-load `unhandledrejection` (`src/main.tsx`), and `AppErrorBoundary` (`src/App.tsx`).
+
 ## `v1.1.2` (2027-01-01)
 
 ### Fixed

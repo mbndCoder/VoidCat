@@ -22,11 +22,40 @@ interface WorkersAiLike {
   run(model: string, input: Record<string, unknown>): Promise<unknown>;
 }
 
+interface SqlCursorLike {
+  toArray(): Array<Record<string, unknown>>;
+}
+
+interface SqlStorageLike {
+  exec(query: string, ...bindings: unknown[]): SqlCursorLike;
+}
+
+interface DurableObjectStorageLike {
+  sql: SqlStorageLike;
+  transactionSync?<T>(closure: () => T): T;
+}
+
+interface DurableObjectStateLike {
+  storage: DurableObjectStorageLike;
+}
+
+interface DurableObjectStubLike {
+  fetch(request: Request): Promise<Response>;
+}
+
+interface DurableObjectNamespaceLike {
+  idFromName(name: string): unknown;
+  get(id: unknown): DurableObjectStubLike;
+}
+
 export type DemoProviderKind = 'cloudflare_ai' | 'gemini' | 'openai_compatible' | 'anthropic';
 
 export interface WorkerEnv {
   ASSETS: AssetsLike;
   AI?: WorkersAiLike;
+  /** Primary strongly-consistent SQLite Durable Object limiter (auto-provisioned via wrangler.jsonc). */
+  DEMO_QUOTA_DO?: DurableObjectNamespaceLike;
+  /** Optional fallback KV binding for forks without Durable Objects. */
   DEMO_QUOTA_KV?: KVLike;
   /** Optional explicit override: cloudflare_ai | gemini | openai_compatible | anthropic */
   DEMO_PROVIDER?: string;
@@ -56,8 +85,228 @@ interface DailyQuotaBucket {
   u: Record<string, number>;
 }
 
-// Isolate-local fallback when DEMO_QUOTA_KV is not yet bound in Cloudflare Dashboard.
+// Isolate-local fallback ONLY when neither DEMO_QUOTA_DO nor DEMO_QUOTA_KV is bound.
 const memoryBuckets = new Map<string, DailyQuotaBucket>();
+
+interface QuotaCounts {
+  g: number;
+  ipCount: number;
+  cookieCount: number;
+}
+
+interface QuotaReserveResult extends QuotaCounts {
+  allowed: boolean;
+  scope?: 'global' | 'user';
+}
+
+const DO_SINGLETON_NAME = 'global';
+const DO_GLOBAL_KEY = '__global__';
+
+/**
+ * Strongly-consistent, single-threaded SQLite Durable Object for demo daily quotas.
+ * Eliminates isolate-memory resets (8/8 refills), KV eventual-consistency lag, and lost-update races.
+ */
+export class DemoQuotaDurableObject {
+  private readonly state: DurableObjectStateLike;
+  private initialized = false;
+
+  constructor(state: DurableObjectStateLike) {
+    this.state = state;
+  }
+
+  private ensureSchema(): void {
+    if (this.initialized) return;
+    this.state.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS quota_counts (
+        day TEXT NOT NULL,
+        bucket_key TEXT NOT NULL,
+        count INTEGER NOT NULL,
+        PRIMARY KEY (day, bucket_key)
+      )`
+    );
+    this.initialized = true;
+  }
+
+  private readCount(day: string, key: string): number {
+    const rows = this.state.storage.sql
+      .exec(`SELECT count FROM quota_counts WHERE day = ? AND bucket_key = ?`, day, key)
+      .toArray();
+    const val = Number(rows[0]?.count ?? 0);
+    return Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+  }
+
+  private setCount(day: string, key: string, count: number): void {
+    const safe = Math.max(0, Math.floor(count));
+    if (safe === 0) {
+      this.state.storage.sql.exec(
+        `DELETE FROM quota_counts WHERE day = ? AND bucket_key = ?`,
+        day,
+        key
+      );
+      return;
+    }
+    this.state.storage.sql.exec(
+      `INSERT INTO quota_counts (day, bucket_key, count)
+       VALUES (?, ?, ?)
+       ON CONFLICT(day, bucket_key) DO UPDATE SET count = excluded.count`,
+      day,
+      key,
+      safe
+    );
+  }
+
+  private runAtomic<T>(fn: () => T): T {
+    if (typeof this.state.storage.transactionSync === 'function') {
+      return this.state.storage.transactionSync(fn);
+    }
+    return fn();
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    this.ensureSchema();
+    const url = new URL(request.url);
+
+    if (url.pathname === '/status' && request.method === 'GET') {
+      const day = url.searchParams.get('day') || '';
+      const ip = url.searchParams.get('ip') || '';
+      const ck = url.searchParams.get('ck') || '';
+      const g = this.readCount(day, DO_GLOBAL_KEY);
+      const ipCount = ip ? this.readCount(day, ip) : 0;
+      const cookieCount = ck ? this.readCount(day, ck) : 0;
+      return Response.json({ g, ipCount, cookieCount });
+    }
+
+    if (url.pathname === '/reserve' && request.method === 'POST') {
+      const body = (await request.json()) as {
+        day: string;
+        ip: string;
+        ck: string;
+        globalLimit: number;
+        userLimit: number;
+      };
+      const result: QuotaReserveResult = this.runAtomic(() => {
+        // Keep storage tiny by dropping expired UTC day buckets automatically.
+        this.state.storage.sql.exec(`DELETE FROM quota_counts WHERE day != ?`, body.day);
+        const g = this.readCount(body.day, DO_GLOBAL_KEY);
+        const ipCount = this.readCount(body.day, body.ip);
+        const cookieCount = this.readCount(body.day, body.ck);
+        const userCount = Math.max(ipCount, cookieCount);
+
+        if (g >= body.globalLimit) {
+          return { allowed: false, scope: 'global' as const, g, ipCount, cookieCount };
+        }
+        if (userCount >= body.userLimit) {
+          return { allowed: false, scope: 'user' as const, g, ipCount, cookieCount };
+        }
+        const nextG = g + 1;
+        const nextIp = ipCount + 1;
+        const nextCk = cookieCount + 1;
+        this.setCount(body.day, DO_GLOBAL_KEY, nextG);
+        this.setCount(body.day, body.ip, nextIp);
+        if (body.ck !== body.ip) {
+          this.setCount(body.day, body.ck, nextCk);
+        }
+        return { allowed: true, g: nextG, ipCount: nextIp, cookieCount: nextCk };
+      });
+      return Response.json(result);
+    }
+
+    if (url.pathname === '/release' && request.method === 'POST') {
+      const body = (await request.json()) as { day: string; ip: string; ck: string };
+      const counts: QuotaCounts = this.runAtomic(() => {
+        const g = Math.max(0, this.readCount(body.day, DO_GLOBAL_KEY) - 1);
+        const ipCount = Math.max(0, this.readCount(body.day, body.ip) - 1);
+        const cookieCount = Math.max(0, this.readCount(body.day, body.ck) - 1);
+        this.setCount(body.day, DO_GLOBAL_KEY, g);
+        this.setCount(body.day, body.ip, ipCount);
+        if (body.ck !== body.ip) {
+          this.setCount(body.day, body.ck, cookieCount);
+        }
+        return { g, ipCount, cookieCount };
+      });
+      return Response.json(counts);
+    }
+
+    return new Response('Not found', { status: 404 });
+  }
+}
+
+function getQuotaStorageBackend(env: WorkerEnv): 'durable_object' | 'kv' | 'memory' {
+  if (env.DEMO_QUOTA_DO) return 'durable_object';
+  if (env.DEMO_QUOTA_KV) return 'kv';
+  return 'memory';
+}
+
+function getDemoQuotaStub(env: WorkerEnv): DurableObjectStubLike | null {
+  if (!env.DEMO_QUOTA_DO) return null;
+  return env.DEMO_QUOTA_DO.get(env.DEMO_QUOTA_DO.idFromName(DO_SINGLETON_NAME));
+}
+
+async function readQuotaCountsFromDO(
+  env: WorkerEnv,
+  dayKey: string,
+  ipHash: string,
+  cookieHash: string
+): Promise<QuotaCounts> {
+  const stub = getDemoQuotaStub(env)!;
+  const url = `https://demo-quota.internal/status?day=${encodeURIComponent(dayKey)}&ip=${encodeURIComponent(ipHash)}&ck=${encodeURIComponent(cookieHash)}`;
+  const res = await stub.fetch(new Request(url, { method: 'GET' }));
+  return (await res.json()) as QuotaCounts;
+}
+
+async function reserveQuotaSlotInDO(
+  env: WorkerEnv,
+  params: { dayKey: string; ipHash: string; cookieHash: string; globalLimit: number; userLimit: number }
+): Promise<QuotaReserveResult> {
+  const stub = getDemoQuotaStub(env)!;
+  const res = await stub.fetch(
+    new Request('https://demo-quota.internal/reserve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        day: params.dayKey,
+        ip: params.ipHash,
+        ck: params.cookieHash,
+        globalLimit: params.globalLimit,
+        userLimit: params.userLimit,
+      }),
+    })
+  );
+  return (await res.json()) as QuotaReserveResult;
+}
+
+async function releaseQuotaSlotInDO(
+  env: WorkerEnv,
+  dayKey: string,
+  ipHash: string,
+  cookieHash: string
+): Promise<void> {
+  const stub = getDemoQuotaStub(env)!;
+  await stub.fetch(
+    new Request('https://demo-quota.internal/release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ day: dayKey, ip: ipHash, ck: cookieHash }),
+    })
+  );
+}
+
+// Isolate-local inflight reservation counters used only in the non-DO KV/memory fallback.
+const inflightGlobal = new Map<string, number>();
+const inflightPerKey = new Map<string, number>();
+
+function getInflight(map: Map<string, number>, key: string): number {
+  return map.get(key) ?? 0;
+}
+
+function addInflight(map: Map<string, number>, key: string, delta: number): void {
+  const next = (map.get(key) ?? 0) + delta;
+  if (next <= 0) {
+    map.delete(key);
+  } else {
+    map.set(key, next);
+  }
+}
 
 const ALLOWED_CORS_ORIGINS = new Set([
   'https://voidcat.mbnd.ir',
@@ -184,10 +433,12 @@ async function readDailyBucket(env: WorkerEnv, dayKey: string): Promise<DailyQuo
 }
 
 async function writeDailyBucket(env: WorkerEnv, dayKey: string, bucket: DailyQuotaBucket): Promise<void> {
-  // Cap map size to keep KV payload compact even under bot sprays
+  // Cap map size to keep KV payload compact; retain highest counts first so active heavy users
+  // can never be evicted back to 0 quota under bot sprays.
   const entries = Object.entries(bucket.u);
   if (entries.length > 500) {
-    bucket = { g: bucket.g, u: Object.fromEntries(entries.slice(-500)) };
+    entries.sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
+    bucket = { g: bucket.g, u: Object.fromEntries(entries.slice(0, 500)) };
   }
   if (env.DEMO_QUOTA_KV) {
     await env.DEMO_QUOTA_KV.put(dayKey, JSON.stringify(bucket), { expirationTtl: KV_TTL_SECONDS });
@@ -238,7 +489,8 @@ async function resolveQuotaKeys(request: Request, env: WorkerEnv, nowMs: number)
 async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Response> {
   const nowMs = Date.now();
   const cfg = resolveDemoConfig(env);
-  const kvBound = Boolean(env.DEMO_QUOTA_KV);
+  const storageBackend = getQuotaStorageBackend(env);
+  const kvBound = storageBackend !== 'memory';
 
   const cors = buildCorsHeaders(request);
   if (!cfg.enabled) {
@@ -246,6 +498,7 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
       {
         enabled: false,
         kvBound,
+        storageBackend,
         provider: cfg.provider,
         model: cfg.model,
         globalLimit: cfg.globalLimit,
@@ -266,9 +519,17 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
   }
 
   const { dayKey, ipHash, cookieHash, setCookieHeader } = await resolveQuotaKeys(request, env, nowMs);
-  const bucket = await readDailyBucket(env, dayKey);
-  const globalCount = bucket.g;
-  const userCount = Math.max(Number(bucket.u[ipHash] ?? 0) || 0, Number(bucket.u[cookieHash] ?? 0) || 0);
+  let globalCount: number;
+  let userCount: number;
+  if (storageBackend === 'durable_object') {
+    const counts = await readQuotaCountsFromDO(env, dayKey, ipHash, cookieHash);
+    globalCount = counts.g;
+    userCount = Math.max(counts.ipCount, counts.cookieCount);
+  } else {
+    const bucket = await readDailyBucket(env, dayKey);
+    globalCount = bucket.g;
+    userCount = Math.max(Number(bucket.u[ipHash] ?? 0) || 0, Number(bucket.u[cookieHash] ?? 0) || 0);
+  }
   const quota = evaluateDemoQuota({
     globalCount,
     userCount,
@@ -281,7 +542,8 @@ async function handleDemoStatus(request: Request, env: WorkerEnv): Promise<Respo
     {
       enabled: true,
       kvBound,
-      kvWriteWarning: kvBound && cfg.globalLimit > 900,
+      storageBackend,
+      kvWriteWarning: storageBackend === 'kv' && cfg.globalLimit > 900,
       provider: cfg.provider,
       model: cfg.model,
       globalLimit: cfg.globalLimit,
@@ -312,7 +574,14 @@ async function callCloudflareWorkersAi(params: {
     if (typeof raw === 'string') return stripThink(raw);
     const obj = raw as Record<string, any> | null;
     if (!obj) return '';
-    if (typeof obj.response === 'string') return stripThink(obj.response);
+    if (typeof obj.response === 'string') {
+      const s = stripThink(obj.response);
+      if (s) return s;
+    }
+    if (typeof obj.result?.response === 'string') {
+      const s = stripThink(obj.result.response);
+      if (s) return s;
+    }
     if (obj.response && typeof obj.response === 'object') return JSON.stringify(obj.response);
     const choice = obj.choices?.[0]?.message?.content;
     if (typeof choice === 'string') return stripThink(choice);
@@ -587,91 +856,170 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
 
   const nowMs = Date.now();
   const { dayKey, ipHash, cookieHash, setCookieHeader } = await resolveQuotaKeys(request, env, nowMs);
-  const bucket = await readDailyBucket(env, dayKey);
-  const globalCount = bucket.g;
-  const ipCount = Number(bucket.u[ipHash] ?? 0) || 0;
-  const cookieCount = Number(bucket.u[cookieHash] ?? 0) || 0;
-  const userCount = Math.max(ipCount, cookieCount);
-  const quota = evaluateDemoQuota({
-    globalCount,
-    userCount,
-    globalLimit: cfg.globalLimit,
-    userLimit: cfg.userLimit,
-    nowMs,
-  });
-
+  const storageBackend = getQuotaStorageBackend(env);
   const respHeaders: Record<string, string> = {
     ...cors,
     ...(setCookieHeader ? { 'Set-Cookie': setCookieHeader } : {}),
   };
 
-  if (!quota.allowed) {
-    return apiJson(
-      {
-        error: 'DEMO_QUOTA_EXCEEDED',
-        scope: quota.scope,
-        message:
-          quota.scope === 'global'
-            ? 'Demo daily quota exceeded globally. Add your own free API key in Settings to continue.'
-            : 'Demo daily quota exceeded for your device today. Add your own free API key in Settings to continue.',
-        resetsAtUtc: quota.resetsAtUtc,
+  const resetMeta = evaluateDemoQuota({
+    globalCount: 0,
+    userCount: 0,
+    globalLimit: cfg.globalLimit,
+    userLimit: cfg.userLimit,
+    nowMs,
+  });
+
+  const ipInflightKey = `${dayKey}|${ipHash}`;
+  const cookieInflightKey = `${dayKey}|${cookieHash}`;
+  let reservedInDO = false;
+  let finalGlobalCount = 0;
+  let finalUserCount = 0;
+
+  if (storageBackend === 'durable_object') {
+    let reservation: QuotaReserveResult;
+    try {
+      reservation = await reserveQuotaSlotInDO(env, {
+        dayKey,
+        ipHash,
+        cookieHash,
         globalLimit: cfg.globalLimit,
         userLimit: cfg.userLimit,
+      });
+    } catch {
+      return apiJson(
+        {
+          error: 'DEMO_QUOTA_UNAVAILABLE',
+          message: 'Demo quota service is temporarily unavailable. Please try again in a moment.',
+        },
+        503,
+        respHeaders
+      );
+    }
+    if (!reservation.allowed) {
+      return apiJson(
+        {
+          error: 'DEMO_QUOTA_EXCEEDED',
+          scope: reservation.scope,
+          message:
+            reservation.scope === 'global'
+              ? 'Demo daily quota exceeded globally. Add your own free API key in Settings to continue.'
+              : 'Demo daily quota exceeded for your device today. Add your own free API key in Settings to continue.',
+          resetsAtUtc: resetMeta.resetsAtUtc,
+          globalLimit: cfg.globalLimit,
+          userLimit: cfg.userLimit,
+        },
+        429,
+        { ...respHeaders, 'Retry-After': String(resetMeta.retryAfterSeconds) }
+      );
+    }
+    reservedInDO = true;
+    finalGlobalCount = reservation.g;
+    finalUserCount = Math.max(reservation.ipCount, reservation.cookieCount);
+  } else {
+    const bucket = await readDailyBucket(env, dayKey);
+    const globalCount = bucket.g + getInflight(inflightGlobal, dayKey);
+    const ipCount = (Number(bucket.u[ipHash] ?? 0) || 0) + getInflight(inflightPerKey, ipInflightKey);
+    const cookieCount = (Number(bucket.u[cookieHash] ?? 0) || 0) + getInflight(inflightPerKey, cookieInflightKey);
+    const userCount = Math.max(ipCount, cookieCount);
+    const quota = evaluateDemoQuota({
+      globalCount,
+      userCount,
+      globalLimit: cfg.globalLimit,
+      userLimit: cfg.userLimit,
+      nowMs,
+    });
+
+    if (!quota.allowed) {
+      return apiJson(
+        {
+          error: 'DEMO_QUOTA_EXCEEDED',
+          scope: quota.scope,
+          message:
+            quota.scope === 'global'
+              ? 'Demo daily quota exceeded globally. Add your own free API key in Settings to continue.'
+              : 'Demo daily quota exceeded for your device today. Add your own free API key in Settings to continue.',
+          resetsAtUtc: quota.resetsAtUtc,
+          globalLimit: cfg.globalLimit,
+          userLimit: cfg.userLimit,
+        },
+        429,
+        { ...respHeaders, 'Retry-After': String(quota.retryAfterSeconds) }
+      );
+    }
+    addInflight(inflightGlobal, dayKey, 1);
+    addInflight(inflightPerKey, ipInflightKey, 1);
+    addInflight(inflightPerKey, cookieInflightKey, 1);
+  }
+
+  let result: { ok: true; text: string } | { ok: false; status: number; message: string };
+  let releasedDO = false;
+  const releaseIfNeeded = async () => {
+    if (reservedInDO && !releasedDO) {
+      releasedDO = true;
+      await releaseQuotaSlotInDO(env, dayKey, ipHash, cookieHash).catch(() => {});
+    }
+  };
+
+  try {
+    if (cfg.provider === 'cloudflare_ai' && env.AI) {
+      result = await callCloudflareWorkersAi({
+        ai: env.AI,
+        model: cfg.model,
+        systemInstruction,
+        userPrompt,
+      });
+    } else if (cfg.provider === 'openai_compatible') {
+      result = await callOpenAICompatibleDemo({
+        baseUrl: cfg.baseUrl,
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        systemInstruction,
+        userPrompt,
+      });
+    } else if (cfg.provider === 'anthropic') {
+      result = await callAnthropicDemo({
+        baseUrl: cfg.baseUrl,
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        systemInstruction,
+        userPrompt,
+      });
+    } else {
+      result = await callGeminiDemo({
+        apiKey: cfg.apiKey,
+        baseUrl: cfg.baseUrl,
+        model: cfg.model,
+        systemInstruction,
+        userPrompt,
+      });
+    }
+  } catch (err) {
+    await releaseIfNeeded();
+    throw err;
+  } finally {
+    if (!reservedInDO) {
+      addInflight(inflightGlobal, dayKey, -1);
+      addInflight(inflightPerKey, ipInflightKey, -1);
+      addInflight(inflightPerKey, cookieInflightKey, -1);
+    }
+  }
+
+  if (result.ok && !result.text.trim()) {
+    await releaseIfNeeded();
+    return apiJson(
+      {
+        error: 'DEMO_EMPTY_RESPONSE',
+        message: 'Demo AI returned an empty reply. Your daily quota was refunded; please try again.',
       },
-      429,
-      { ...respHeaders, 'Retry-After': String(quota.retryAfterSeconds) }
+      502,
+      respHeaders
     );
   }
 
-  // Single KV write per dispatch halves free-tier KV write consumption (1,000 writes/day limit)
-  const nextBucket: DailyQuotaBucket = {
-    g: globalCount + 1,
-    u: {
-      ...bucket.u,
-      [ipHash]: ipCount + 1,
-      [cookieHash]: cookieCount + 1,
-    },
-  };
-  await writeDailyBucket(env, dayKey, nextBucket);
-
-  let result: { ok: true; text: string } | { ok: false; status: number; message: string };
-  if (cfg.provider === 'cloudflare_ai' && env.AI) {
-    result = await callCloudflareWorkersAi({
-      ai: env.AI,
-      model: cfg.model,
-      systemInstruction,
-      userPrompt,
-    });
-  } else if (cfg.provider === 'openai_compatible') {
-    result = await callOpenAICompatibleDemo({
-      baseUrl: cfg.baseUrl,
-      apiKey: cfg.apiKey,
-      model: cfg.model,
-      systemInstruction,
-      userPrompt,
-    });
-  } else if (cfg.provider === 'anthropic') {
-    result = await callAnthropicDemo({
-      baseUrl: cfg.baseUrl,
-      apiKey: cfg.apiKey,
-      model: cfg.model,
-      systemInstruction,
-      userPrompt,
-    });
-  } else {
-    result = await callGeminiDemo({
-      apiKey: cfg.apiKey,
-      baseUrl: cfg.baseUrl,
-      model: cfg.model,
-      systemInstruction,
-      userPrompt,
-    });
-  }
-
   if (!result.ok) {
-    // Refund quota on upstream provider failure (5xx, deprecated 410, missing model 404) so users never lose turns to server errors.
     if (result.status >= 500 || result.status === 410 || result.status === 404) {
-      await writeDailyBucket(env, dayKey, bucket);
+      await releaseIfNeeded();
     }
     if (result.message === 'DEMO_QUOTA_EXCEEDED' || result.status === 429) {
       return apiJson(
@@ -679,10 +1027,10 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
           error: 'DEMO_QUOTA_EXCEEDED',
           scope: 'global',
           message: 'Demo daily quota exceeded. Add your own free API key in Settings to continue.',
-          resetsAtUtc: quota.resetsAtUtc,
+          resetsAtUtc: resetMeta.resetsAtUtc,
         },
         429,
-        { ...respHeaders, 'Retry-After': String(quota.retryAfterSeconds) }
+        { ...respHeaders, 'Retry-After': String(resetMeta.retryAfterSeconds) }
       );
     }
     return apiJson(
@@ -695,18 +1043,37 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
     );
   }
 
+  if (!reservedInDO) {
+    // Re-read fresh bucket right before persisting in the non-DO KV/memory fallback.
+    const latestBucket = await readDailyBucket(env, dayKey);
+    const nextGlobalCount = latestBucket.g + 1;
+    const nextIpCount = (Number(latestBucket.u[ipHash] ?? 0) || 0) + 1;
+    const nextCookieCount = (Number(latestBucket.u[cookieHash] ?? 0) || 0) + 1;
+    await writeDailyBucket(env, dayKey, {
+      g: nextGlobalCount,
+      u: {
+        ...latestBucket.u,
+        [ipHash]: nextIpCount,
+        [cookieHash]: nextCookieCount,
+      },
+    });
+    finalGlobalCount = nextGlobalCount;
+    finalUserCount = Math.max(nextIpCount, nextCookieCount);
+  }
+
   return apiJson(
     {
       text: result.text,
       demo: {
-        kvBound: Boolean(env.DEMO_QUOTA_KV),
+        kvBound: storageBackend !== 'memory',
+        storageBackend,
         provider: cfg.provider,
         model: cfg.model,
         globalLimit: cfg.globalLimit,
-        globalRemaining: Math.max(0, cfg.globalLimit - (globalCount + 1)),
+        globalRemaining: Math.max(0, cfg.globalLimit - finalGlobalCount),
         userLimit: cfg.userLimit,
-        userRemaining: Math.max(0, cfg.userLimit - (userCount + 1)),
-        resetsAtUtc: quota.resetsAtUtc,
+        userRemaining: Math.max(0, cfg.userLimit - finalUserCount),
+        resetsAtUtc: resetMeta.resetsAtUtc,
       },
     },
     200,

@@ -3654,7 +3654,7 @@ test('Chat dialogue extraction, explicit Void self-suggestions, strict urge expi
         id: 'singleton',
         aiAdapter: 'gemini_rest',
         baseUrl: '',
-        apiKey: '',
+        apiKey: 'test-byok-key',
         customModelId: '',
         sttEngine: 'web_speech_patched',
         localSttModelPack: null,
@@ -7921,6 +7921,127 @@ test('v1.1.2: per-task AI reminder extraction in boot_up/audit/chat, wrong-scrip
   assert.ok(storeSrc.includes('extractScheduleFromTaskTitle'));
   assert.ok(storeSrc.includes('isWrongScriptHallucinatedTask'));
   assert.ok(storeSrc.includes('createMutCount === 1'));
+});
+
+test('v1.1.3: atomic SQLite Durable Object demo quota (blocks >8/day refill bypass, prunes old days, atomic release) & auto-reload recovery', async () => {
+  const { DemoQuotaDurableObject } = await import('../../worker/index.ts');
+
+  // Lightweight in-memory SQL mock matching Cloudflare DO state.storage.sql
+  const rows = new Map<string, number>();
+  const mockState = {
+    storage: {
+      sql: {
+        exec(query: string, ...bindings: unknown[]) {
+          const q = query.replace(/\s+/g, ' ').trim();
+          if (q.startsWith('CREATE TABLE')) {
+            return { toArray: () => [] };
+          }
+          if (q.startsWith('SELECT count FROM quota_counts')) {
+            const [day, key] = bindings as [string, string];
+            const val = rows.get(`${day}|${key}`);
+            return { toArray: () => (val === undefined ? [] : [{ count: val }]) };
+          }
+          if (q.startsWith('DELETE FROM quota_counts WHERE day !=')) {
+            const [keepDay] = bindings as [string];
+            for (const k of Array.from(rows.keys())) {
+              if (!k.startsWith(`${keepDay}|`)) rows.delete(k);
+            }
+            return { toArray: () => [] };
+          }
+          if (q.startsWith('DELETE FROM quota_counts WHERE day =')) {
+            const [day, key] = bindings as [string, string];
+            rows.delete(`${day}|${key}`);
+            return { toArray: () => [] };
+          }
+          if (q.startsWith('INSERT INTO quota_counts')) {
+            const [day, key, count] = bindings as [string, string, number];
+            rows.set(`${day}|${key}`, count);
+            return { toArray: () => [] };
+          }
+          throw new Error(`Unexpected SQL: ${q}`);
+        },
+      },
+      transactionSync<T>(fn: () => T): T {
+        return fn();
+      },
+    },
+  };
+
+  const limiter = new DemoQuotaDurableObject(mockState);
+  const reserve = async (day: string, ip: string, ck: string, globalLimit = 150, userLimit = 8) => {
+    const res = await limiter.fetch(
+      new Request('https://demo-quota.internal/reserve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day, ip, ck, globalLimit, userLimit }),
+      })
+    );
+    return (await res.json()) as { allowed: boolean; scope?: string; g: number; ipCount: number; cookieCount: number };
+  };
+  const release = async (day: string, ip: string, ck: string) => {
+    const res = await limiter.fetch(
+      new Request('https://demo-quota.internal/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ day, ip, ck }),
+      })
+    );
+    return (await res.json()) as { g: number; ipCount: number; cookieCount: number };
+  };
+
+  // Same user (even rotating cookies or rotating IPs) can NEVER exceed 8 turns per day
+  const results = await Promise.all(
+    Array.from({ length: 12 }, (_, i) => reserve('demo:day:2027-01-01', 'ip_same', `ck_${i}`))
+  );
+  assert.equal(results.filter((r) => r.allowed).length, 8);
+  assert.equal(results.filter((r) => !r.allowed && r.scope === 'user').length, 4);
+
+  // Switching IP on every request while keeping the same cookie can NEVER exceed 8 turns
+  const vpnResults = await Promise.all(
+    Array.from({ length: 10 }, (_, i) => reserve('demo:day:2027-01-01', `ip_vpn_${i}`, 'ck_shared'))
+  );
+  assert.equal(vpnResults.filter((r) => r.allowed).length, 8);
+  assert.equal(vpnResults.filter((r) => !r.allowed && r.scope === 'user').length, 2);
+
+  // One more VPN switch with the exhausted cookie is still strictly blocked
+  const vpnSwitch = await reserve('demo:day:2027-01-01', 'ip_new_vpn', 'ck_shared');
+  assert.equal(vpnSwitch.allowed, false);
+  assert.equal(vpnSwitch.scope, 'user');
+
+  // Releasing 1 failed slot restores exactly 1 turn
+  const afterRelease = await release('demo:day:2027-01-01', 'ip_same', 'ck_0');
+  assert.equal(afterRelease.g, 15);
+  const retrySlot = await reserve('demo:day:2027-01-01', 'ip_same', 'ck_retry');
+  assert.equal(retrySlot.allowed, true);
+  assert.equal(retrySlot.g, 16);
+
+  // Next UTC day prunes old day and cleanly resets
+  const nextDay = await reserve('demo:day:2027-01-02', 'ip_same', 'ck_shared');
+  assert.equal(nextDay.allowed, true);
+  assert.equal(nextDay.g, 1);
+
+  // Verify wrangler.jsonc binds DEMO_QUOTA_DO with Free-plan new_sqlite_classes migration
+  const wranglerSrc = fs.readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
+  assert.ok(wranglerSrc.includes('"name": "DEMO_QUOTA_DO"'));
+  assert.ok(wranglerSrc.includes('"class_name": "DemoQuotaDurableObject"'));
+  assert.ok(wranglerSrc.includes('new_sqlite_classes'));
+
+  // Verify public/_headers prevents stale index.html caching after deploys
+  const headersSrc = fs.readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8');
+  assert.ok(headersSrc.includes('/index.html'));
+
+  // Verify seamless auto-reload recovery remains wired in main.tsx and App.tsx
+  const mainSrc = fs.readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('vite:preloadError'));
+  assert.ok(mainSrc.includes('unhandledrejection'));
+  assert.ok(mainSrc.includes('vc_auto_reload_ts'));
+  assert.ok(mainSrc.includes('vc_auto_reload_count'));
+
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('ERROR_AUTO_RELOAD_KEY'));
+  assert.ok(appSrc.includes('ERROR_AUTO_RELOAD_COUNT_KEY'));
+  assert.ok(appSrc.includes('autoReloading: true'));
+  assert.ok(appSrc.includes('window.location.reload()'));
 });
 
 
