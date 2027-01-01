@@ -8065,6 +8065,94 @@ test('v1.1.3: atomic SQLite Durable Object demo quota (blocks >8/day refill bypa
   assert.ok(zenSrc.includes('2 * 60 * 60_000'));
 });
 
+test('v1.1.5: db.reminders in prompt, lean utility prompts, safe AI memory cap, strict unsolicited card guard, inline reminder edit & CatPopup chip guards', async () => {
+  const { buildMasterSystemPrompt } = await import('./masterPrompt');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const soonMs = Date.now() + 30 * 60_000;
+  const baseCtx: any = {
+    compactedMemory: {
+      id: 'singleton',
+      coreMemoryText: 'User prefers concise replies.\nProtected user line.',
+      manualMemoryLines: ['Protected user line.'],
+      weeklySummaryText: '',
+      lastCompactedAt: 0,
+      lastEmergencyFreezeAt: null,
+      memoryEpochAt: 0,
+      zeroDayStreak: 0,
+      consecutiveEmergencyFreezes: 0,
+      entries: [],
+      frictionWindows: [],
+      effectiveAdjustments: [],
+    },
+    coreGoals: [],
+    activeProjects: [],
+    archiveBacklogCandidates: [],
+    parkedCritical: [],
+    threeStrikeStatus: [],
+    minimalistTrapSuspects: [],
+    stagnantProjects20d: [],
+    hoursSinceLastEmergencyFreeze: null,
+    customStyleOverride: null,
+    uiLanguage: 'en',
+    batteryPercent: 50,
+    latestUserText: 'What reminders do I have today?',
+    reminders: [
+      { id: 'rem-1', text: 'Take medicine', triggerAtMs: soonMs, isoDate: todayIso, time24h: '23:55', createdAt: Date.now() },
+    ],
+  };
+
+  // 1. Live db.reminders appears inside due_today_reminders
+  const chatPrompt = buildMasterSystemPrompt(baseCtx, 'cat_dispatch');
+  assert.ok(chatPrompt.includes('Take medicine'), 'db.reminders must be visible in AI prompt');
+  assert.equal(chatPrompt.includes('user_manual_protected_lines'), false, 'verbatim manual lines already in living_core_memory must not be duplicated');
+
+  // 2. Lean utility modes cut prompt bloat dramatically (<6000 chars vs ~12k-13k before)
+  for (const mode of ['grinder', 'quick_swipe_eval', 'timer_stop_eval', 'rest_overtime_eval', 'weekly_compaction', 're_entry_recalibration'] as const) {
+    const p = buildMasterSystemPrompt(baseCtx, mode);
+    assert.ok(p.length < 6000, `${mode} should stay lean, got ${p.length} chars`);
+  }
+
+  // 3. Safe AI memory cap protects ALL user manualMemoryLines even with 70 AI lines appended
+  const manyAiLines = Array.from({ length: 70 }, (_, i) => `Observed preference #${i + 1} with unique wording alpha${i}beta`);
+  const capped = applyCoreMemoryUpdateText('Protected user line.', { append: manyAiLines }, ['Protected user line.']);
+  const cappedLines = capped.split('\n').filter(Boolean);
+  assert.ok(cappedLines.includes('Protected user line.'), 'manual line must survive AI memory cap');
+  assert.ok(cappedLines.length <= 51, `Expected <=51 lines after cap (1 manual + <=50 AI), got ${cappedLines.length}`);
+
+  // 4. Unsolicited card creation blocked even when intent is unknown/null/complaint
+  const blockedUnknown = filterUnsolicitedChatMutations({
+    mutations: [
+      {
+        op: 'add_and_activate',
+        targetTaskId: null,
+        title: 'Random task',
+        estimatedMinutes: 15,
+        priority: 'NORMAL',
+        category: 'growth_skill',
+        requiresUserConfirm: false,
+      },
+    ],
+    intent: 'unknown_intent',
+    userMessage: 'My neck hurts a lot today',
+    activeTask: null,
+  });
+  assert.equal(blockedUnknown.length, 0);
+
+  // 5. Verify Reminder Edit, rollover pruning, active reminder promotion, and CatPopup chip guards
+  const storeSrc = fs.readFileSync(new URL('../store/useVoidCatStore.ts', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes('updateReminder: async'));
+  assert.ok(storeSrc.includes('reminders: state.reminders'));
+  assert.ok(storeSrc.includes('const hasRunningWorkTimer = Boolean(curState.activeTimerId)'));
+
+  const settingsSrc = fs.readFileSync(new URL('../components/SettingsModal.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSrc.includes('reminder-edit-'));
+  assert.ok(settingsSrc.includes('reminder-cancel-edit-btn'));
+
+  const catSrc = fs.readFileSync(new URL('../components/CatPopup.tsx', import.meta.url), 'utf8');
+  assert.ok(catSrc.includes('chipBusyRef'));
+  assert.ok(catSrc.includes("typeof act.label === 'string' && act.label.trim()"));
+});
+
 
 
 

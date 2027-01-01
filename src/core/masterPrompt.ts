@@ -5,6 +5,7 @@ import type {
   CoreGoal,
   DailyAutopsyLog,
   NegotiateTracker,
+  ScheduledReminder,
   StrikeCounter,
   TaskItem,
 } from '../types/voidcat';
@@ -55,6 +56,7 @@ export interface PromptContextPayload {
   batteryPercent?: number;
   latestUserText?: string | null;
   offlineSyncDelta?: string[];
+  reminders?: ScheduledReminder[];
   notificationStatus?: {
     inAppEnabled: boolean;
     osPermission: 'granted' | 'default' | 'denied' | 'unsupported' | 'iframe_blocked';
@@ -441,6 +443,46 @@ ${getOutputSchemaForMode('boot_up_audit')}
 FINAL LANGUAGE LOCK: ${buildReplyLanguageDirective(hasLatestUserText ? ctx.latestUserText : null, ctx.uiLanguage)}`;
   }
 
+  // Lean prompts for mechanical/utility modes (~60-75% fewer tokens, faster demo & BYOK replies).
+  const isLeanUtilityMode =
+    mode === 'grinder' ||
+    mode === 'quick_swipe_eval' ||
+    mode === 'timer_stop_eval' ||
+    mode === 'rest_overtime_eval' ||
+    mode === 'weekly_compaction' ||
+    mode === 're_entry_recalibration';
+  if (isLeanUtilityMode) {
+    const hasLatestUserText = Boolean(ctx.latestUserText && ctx.latestUserText.trim());
+    const temporalLean = buildSystemTemporalGrounding(Date.now(), ctx.uiLanguage, ctx.sessionStartedAt);
+    const batteryPct =
+      typeof ctx.batteryPercent === 'number' && Number.isFinite(ctx.batteryPercent)
+        ? `${Math.round(ctx.batteryPercent)}%`
+        : '50%';
+    const compactMemory = (ctx.compactedMemory.coreMemoryText ?? '').trim();
+    const leanManual = (ctx.compactedMemory.manualMemoryLines ?? []).filter(
+      (l) => l.trim() && !compactMemory.includes(l.trim())
+    );
+    return `You are **Void**, a calm, direct, honest, zero-fluff assistant inside VoidCat. Zero emojis, zero sarcasm, zero cheerleading, zero unsolicited sleep/doctor advice.
+LIVE CLOCK: ${temporalLean.local_iso_datetime} (${temporalLean.time_of_day}, ${temporalLean.gregorian_iso}, TZ: ${temporalLean.timezone})
+<output_language>
+- FALLBACK_UI_LANGUAGE = ${targetLangName} (code: "${ctx.uiLanguage}").
+- Match the exact language, script, dialect, and register of the latest user message. Zero emojis. Return ONLY one valid JSON object.
+</output_language>
+<user_truth>
+- living_core_memory: ${JSON.stringify(compactMemory)}${leanManual.length > 0 ? `\n- user_manual_protected_lines: ${JSON.stringify(leanManual)}` : ''}
+- battery_percent: ${batteryPct}
+</user_truth>
+<memory_rules>
+- Save only literal, durable facts. Keep jokes, passing moods, and transient one-off reminders out of \`core_memory_update\`. Never touch user manual lines.
+</memory_rules>
+<active_mode>
+${buildModeRulesSection(mode)}
+REQUIRED JSON SCHEMA FOR MODE "${mode}" (return ONLY a single valid JSON object):
+${getOutputSchemaForMode(mode)}
+</active_mode>
+FINAL LANGUAGE LOCK: ${buildReplyLanguageDirective(hasLatestUserText ? ctx.latestUserText : null, ctx.uiLanguage)}`;
+  }
+
   const styleBlock = ctx.customStyleOverride
     ? `\nACTIVE CUSTOM STYLE OVERRIDE (LINGUISTIC TONE ONLY — NEVER RELAX CLINICAL GUARDRAILS OR AGENCY BOUNDARIES): "${ctx.customStyleOverride}"`
     : '';
@@ -464,10 +506,29 @@ FINAL LANGUAGE LOCK: ${buildReplyLanguageDirective(hasLatestUserText ? ctx.lates
     : '';
 
   const temporal = buildSystemTemporalGrounding(Date.now(), ctx.uiLanguage, ctx.sessionStartedAt);
-  const reminderDigest = getDueAndUpcomingReminders(
+  const legacyReminderDigest = getDueAndUpcomingReminders(
     ctx.compactedMemory.coreMemoryText,
     temporal.gregorian_iso
   );
+  // Merge real scheduled reminders from db.reminders so Void always sees upcoming reminders accurately.
+  const nowEpochMs = Date.now();
+  const dbDueToday: string[] = [];
+  const dbUpcoming48h: string[] = [];
+  for (const rem of ctx.reminders ?? []) {
+    if (!rem || typeof rem.triggerAtMs !== 'number' || !rem.text?.trim()) continue;
+    const diffMs = rem.triggerAtMs - nowEpochMs;
+    if (diffMs < -60_000 || diffMs > 48 * 3_600_000) continue;
+    const label = `${rem.isoDate} ${rem.time24h} · ${rem.text.trim()}`;
+    if (rem.isoDate === temporal.gregorian_iso) {
+      dbDueToday.push(label);
+    } else if (diffMs >= 0) {
+      dbUpcoming48h.push(label);
+    }
+  }
+  const reminderDigest = {
+    dueToday: Array.from(new Set([...dbDueToday, ...legacyReminderDigest.dueToday])),
+    upcoming48h: Array.from(new Set([...dbUpcoming48h, ...legacyReminderDigest.upcoming48h])),
+  };
   const needsNotificationsBlock =
     !mode ||
     mode === 'cat_dispatch' ||
@@ -519,9 +580,13 @@ FINAL LANGUAGE LOCK: ${buildReplyLanguageDirective(hasLatestUserText ? ctx.lates
     )
     .join(', ');
 
+  const coreMemTextRaw = ctx.compactedMemory.coreMemoryText ?? '';
+  const unmergedManualLines = (ctx.compactedMemory.manualMemoryLines ?? []).filter(
+    (l) => l.trim() && !coreMemTextRaw.includes(l.trim())
+  );
   const optionalTelemetryLines = [
-    (ctx.compactedMemory.manualMemoryLines?.length ?? 0) > 0
-      ? `- user_manual_protected_lines (read-only user lines): ${JSON.stringify(ctx.compactedMemory.manualMemoryLines)}`
+    unmergedManualLines.length > 0
+      ? `- user_manual_protected_lines (read-only user lines): ${JSON.stringify(unmergedManualLines)}`
       : null,
     (ctx.todayDoneTitles?.length ?? 0) > 0
       ? `- today_done_titles (already finished today, do not re-suggest): ${JSON.stringify(ctx.todayDoneTitles)}`

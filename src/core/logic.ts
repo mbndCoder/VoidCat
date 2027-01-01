@@ -2623,7 +2623,6 @@ export function applyCoreMemoryUpdateText(
     if (cleaned) incomingLines.push(cleaned);
   }
 
-  // First deduplicate existing lines while preserving order
   const out: string[] = [];
   const seenExact = new Set<string>();
   for (const line of lines) {
@@ -2682,7 +2681,32 @@ export function applyCoreMemoryUpdateText(
     seenExact.add(incKey);
     out.push(incoming);
   }
-  return out.join('\n');
+
+  // Safe rolling cap strictly on AI-authored lines so coreMemoryText never bloats prompts
+  // indefinitely across months; user-authored manualMemoryLines are 100% immune and never dropped.
+  const MAX_AI_CORE_MEMORY_LINES = 50;
+  const MAX_AI_CORE_MEMORY_CHARS = 4000;
+  let aiLinesCount = 0;
+  let aiCharsCount = 0;
+  const boundedReversed: string[] = [];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const line = out[i];
+    const k = normalizeMemoryComparable(line);
+    if (k && protectedKeys.has(k)) {
+      boundedReversed.push(line);
+      continue;
+    }
+    if (
+      aiLinesCount >= MAX_AI_CORE_MEMORY_LINES ||
+      aiCharsCount + line.length > MAX_AI_CORE_MEMORY_CHARS
+    ) {
+      continue;
+    }
+    aiLinesCount += 1;
+    aiCharsCount += line.length + 1;
+    boundedReversed.push(line);
+  }
+  return boundedReversed.reverse().join('\n');
 }
 
 /**
@@ -5053,6 +5077,8 @@ export function filterUnsolicitedChatMutations(params: {
     extractExplicitClockScheduleFromMessage(msg) !== null;
   const sleepOrNapIntent = detectSleepOrNapIntent(msg);
   const isPureChat = intent === 'playful_or_chat';
+  const allowUnsolicitedCreate =
+    intent === 'mid_day_dump' || intent === 'negotiate';
   const userAskedDelete =
     intent === 'critical_removal' ||
     DELETE_OR_REMOVE_USER_PATTERN.test(msg) ||
@@ -5062,14 +5088,16 @@ export function filterUnsolicitedChatMutations(params: {
 
   const result: AITaskMutation[] = [];
   for (const m of mutations) {
-    // Drop hallucinated task creation/replacement during pure casual chat when user never asked for a task
+    // Drop hallucinated task creation/replacement whenever the user never asked for a task
+    // (covers playful_or_chat, unknown/null intent, complaints, and greetings alike).
     if (
-      isPureChat &&
       !userAskedTaskOrSuggestion &&
       (m.op === 'add_to_queue' ||
         m.op === 'add_and_activate' ||
         m.op === 'replace_active' ||
-        m.op === 'schedule_task')
+        m.op === 'schedule_task') &&
+      (isPureChat ||
+        (!allowUnsolicitedCreate && !(m.op === 'schedule_task' && intent === 'critical_deferral')))
     ) {
       continue;
     }

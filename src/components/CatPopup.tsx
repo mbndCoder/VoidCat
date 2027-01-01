@@ -91,6 +91,8 @@ export const CatPopup: React.FC = () => {
   const [urgeReplacementDraft, setUrgeReplacementDraft] = useState('');
   const [remDraftText, setRemDraftText] = useState('');
   const [remDraftError, setRemDraftError] = useState<string | null>(null);
+  const chipBusyRef = useRef(false);
+  const [chipBusy, setChipBusy] = useState(false);
   const [remDraftMs, setRemDraftMs] = useState<number>(() => {
     const d = new Date(Date.now() + 60 * 60_000);
     d.setSeconds(0, 0);
@@ -248,11 +250,19 @@ export const CatPopup: React.FC = () => {
   };
 
   const handleSuggestedActionClick = async (action: SuggestedVoidAction) => {
+    if (isAiBusy || chipBusyRef.current) return;
     if (action.kind === 'defer_critical') {
       setFallbackTool('defer');
       return;
     }
-    await executeSuggestedVoidAction(action);
+    chipBusyRef.current = true;
+    setChipBusy(true);
+    try {
+      await executeSuggestedVoidAction(action);
+    } finally {
+      chipBusyRef.current = false;
+      setChipBusy(false);
+    }
   };
 
   return (
@@ -429,19 +439,23 @@ export const CatPopup: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Dynamic AI-offered action buttons strictly for Void replies (max 2 concise chips) */}
+                  {/* Dynamic AI-offered action buttons strictly for Void replies (max 2 non-empty concise chips) */}
                   {msg.role === 'void' && msg.suggestedActions && msg.suggestedActions.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5 max-w-full">
-                      {msg.suggestedActions.slice(0, 2).map((act, idx) => (
-                        <button
-                          key={`${msg.id}-act-${idx}`}
-                          type="button"
-                          onClick={() => void handleSuggestedActionClick(act)}
-                          className="vc-btn min-h-[38px] max-w-full px-3.5 rounded-xl text-xs text-start break-words [overflow-wrap:anywhere] border-[var(--vc-amber)]/45"
-                        >
-                          {act.label}
-                        </button>
-                      ))}
+                      {msg.suggestedActions
+                        .filter((act) => Boolean(act && typeof act.label === 'string' && act.label.trim()))
+                        .slice(0, 2)
+                        .map((act, idx) => (
+                          <button
+                            key={`${msg.id}-act-${idx}`}
+                            type="button"
+                            disabled={isAiBusy || chipBusy}
+                            onClick={() => void handleSuggestedActionClick(act)}
+                            className="vc-btn min-h-[38px] max-w-full px-3.5 rounded-xl text-xs text-start break-words [overflow-wrap:anywhere] border-[var(--vc-amber)]/45 disabled:opacity-50"
+                          >
+                            {act.label}
+                          </button>
+                        ))}
                     </div>
                   )}
                 </div>

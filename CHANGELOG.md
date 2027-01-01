@@ -2,6 +2,19 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.5` (2027-01-01)
+
+### Fixed
+- **Live `db.reminders` visibility in Void AI prompts**: passed `state.reminders` into `buildMasterSystemPrompt` so `due_today_reminders` and `upcoming_reminders_48h` reflect real reminders scheduled in `Settings > Reminders`, `CatPopup`, Brain Dump, or Void Chat (not only legacy inline `[REMIND:...]` lines).
+- **Immediate offline-first fired reminder display on reopen**: `fireDueReminders()` now promotes a newly-fired reminder straight to the active card on screen (demoting an idle previous card safely to `hidden_queue`, while leaving any actively ticking focus timer uninterrupted) with zero network or AI dependency.
+- **Stricter anti-hallucination card guard**: `filterUnsolicitedChatMutations` now blocks unsolicited `add_to_queue`, `add_and_activate`, `replace_active`, and `schedule_task` mutations even when a model emits an unknown/null/complaint intent (not only `playful_or_chat`).
+- **Safe rolling AI memory cap & rollover pruning**: capped AI-authored lines in `applyCoreMemoryUpdateText` (`50` lines / `4,000` chars) while keeping user-authored `manualMemoryLines` 100% immune and never dropped; ran `pruneExpiredMemoryReminders` inside `checkDueScheduledTasks` across midnight rollovers too.
+- **`CatPopup` suggestion chip guards**: prevented empty-label buttons and guarded suggestion chip clicks against `isAiBusy` / rapid double-taps.
+
+### Improved
+- **~65–75% fewer prompt tokens in utility modes**: switched `grinder`, `quick_swipe_eval`, `timer_stop_eval`, `rest_overtime_eval`, `weekly_compaction`, and `re_entry_recalibration` to focused lean system prompts (~700–1,000 tokens instead of ~3,100–3,400) and deduplicated `user_manual_protected_lines` when already present verbatim inside `living_core_memory`.
+- **Inline Reminder Edit (`Settings > Reminders`)**: added a clean pencil Edit button (`updateReminder`) next to Delete to update reminder text and time in place with automatic OS alarm rescheduling.
+
 ## `v1.1.4` (2027-01-01)
 
 ### Fixed

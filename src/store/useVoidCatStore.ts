@@ -600,6 +600,7 @@ export interface VoidCatStore {
   ) => Promise<void>;
   checkDueScheduledTasks: () => Promise<number>;
   addReminder: (input: { text: string; triggerAtMs: number }) => Promise<ScheduledReminder | null>;
+  updateReminder: (id: string, input: { text: string; triggerAtMs: number }) => Promise<ScheduledReminder | null>;
   deleteReminder: (id: string) => Promise<void>;
   fireDueReminders: (nowMs?: number, firedId?: string) => Promise<number>;
   addMidDayThought: (
@@ -1028,6 +1029,7 @@ async function buildCurrentPromptContext(
       batteryPercent,
       latestUserText: latestUserText ?? null,
       offlineSyncDelta: unsyncedGhost.map((g) => g.payloadJson),
+      reminders: state.reminders,
       notificationStatus: { inAppEnabled, osPermission, deviceHint },
     },
     mode
@@ -7487,6 +7489,37 @@ export const useVoidCatStore = create<VoidCatStore>()(
         return rem;
       },
 
+      updateReminder: async (id, { text, triggerAtMs }) => {
+        const cleanText = stripInternalMemoryTags(stripEmojis(text)).trim();
+        if (!id || !cleanText || !Number.isFinite(triggerAtMs) || triggerAtMs <= Date.now()) {
+          return null;
+        }
+        const existing = await db.reminders.get(id);
+        if (!existing) return null;
+        const { isoDate, time24h } = toIsoDateAndTime24(triggerAtMs);
+        const updated: ScheduledReminder = {
+          ...existing,
+          text: cleanText,
+          triggerAtMs,
+          isoDate,
+          time24h,
+        };
+        platformBridge.cancelTaskReminder?.(id);
+        await db.reminders.put(updated);
+        const nextList = get()
+          .reminders.map((r) => (r.id === id ? updated : r))
+          .sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+        set({ reminders: nextList });
+        await platformBridge.scheduleTaskReminder?.(
+          updated.id,
+          updated.triggerAtMs,
+          'VoidCat',
+          updated.text
+        );
+        broadcastChange('reminders');
+        return updated;
+      },
+
       deleteReminder: async (id) => {
         if (!id) return;
         platformBridge.cancelTaskReminder?.(id);
@@ -7552,7 +7585,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 .filter((t) => t.status === 'active' || t.status === 'hidden_queue')
                 .map((t) => t.normalizedKey)
             );
-            let hasActiveInSession = dbSessionTasks.some((t) => t.status === 'active');
+            const activeInSession = dbSessionTasks.find((t) => t.status === 'active') ?? null;
+            const hasRunningWorkTimer = Boolean(curState.activeTimerId);
+            // If no focus timer is running, promote the newly-fired reminder straight to the screen
+            // immediately (zero AI/network delay) and safely park the idle previous card in hidden_queue.
+            const demotedTasks: TaskItem[] = [];
+            let hasActiveInSession = Boolean(activeInSession && hasRunningWorkTimer);
 
             const createdCards: TaskItem[] = [];
             for (let i = 0; i < due.length; i++) {
@@ -7562,7 +7600,12 @@ export const useVoidCatStore = create<VoidCatStore>()(
               if (!cleanTitle || !normKey || existingKeys.has(normKey)) continue;
               existingKeys.add(normKey);
               const becomeActive = !hasActiveInSession;
-              if (becomeActive) hasActiveInSession = true;
+              if (becomeActive) {
+                hasActiveInSession = true;
+                if (activeInSession && demotedTasks.length === 0) {
+                  demotedTasks.push({ ...activeInSession, status: 'hidden_queue' });
+                }
+              }
               createdCards.push({
                 id: createId(),
                 sessionId: targetSessionId,
@@ -7588,22 +7631,23 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 createdAt: nowMs + i,
               });
             }
-            if (createdCards.length > 0) {
-              await db.tasks.bulkPut(createdCards);
+            if (demotedTasks.length > 0 || createdCards.length > 0) {
+              await db.tasks.bulkPut([...demotedTasks, ...createdCards]);
             }
 
-            return { due, remaining, createdCards, nextSession, targetSessionId, createdNewSession };
+            return { due, remaining, createdCards, demotedTasks, nextSession, targetSessionId, createdNewSession };
           }
         );
 
         if (!txResult) return 0;
-        const { due, remaining, createdCards, nextSession, targetSessionId } = txResult;
+        const { due, remaining, createdCards, demotedTasks, nextSession, targetSessionId } = txResult;
         for (const r of due) {
           platformBridge.cancelTaskReminder?.(r.id);
           dispatchReminderNotificationIfNeeded(r.id, 'VoidCat', r.text, r.triggerAtMs);
         }
 
         const latestState = get();
+        const demotedIds = new Set(demotedTasks.map((t) => t.id));
         const existingTaskIds = new Set(latestState.tasks.map((t) => t.id));
         const newCardsOnly = createdCards.filter((c) => !existingTaskIds.has(c.id));
         const shouldOpenTunnel =
@@ -7614,9 +7658,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
 
         set({
           reminders: remaining,
-          ...(newCardsOnly.length > 0
+          ...(newCardsOnly.length > 0 || demotedIds.size > 0
             ? {
-                tasks: [...latestState.tasks, ...newCardsOnly],
+                tasks: [
+                  ...latestState.tasks.map((t) =>
+                    demotedIds.has(t.id) ? { ...t, status: 'hidden_queue' as const } : t
+                  ),
+                  ...newCardsOnly,
+                ],
                 currentSession: nextSession,
                 activeSessionId: targetSessionId,
               }
@@ -7631,6 +7680,20 @@ export const useVoidCatStore = create<VoidCatStore>()(
         const state = get();
         const now = Date.now();
         await get().fireDueReminders(now);
+
+        // Keep legacy inline dated memory reminders pruned even when app stays open across midnight
+        const todayIsoNow = buildSystemTemporalGrounding(now, state.settings.uiLanguage).gregorian_iso;
+        const curMem = get().memory;
+        const prunedMem = pruneExpiredMemoryReminders(
+          curMem.coreMemoryText,
+          curMem.manualMemoryLines,
+          todayIsoNow
+        );
+        if (prunedMem.removedCount > 0) {
+          const nextMem = { ...curMem, coreMemoryText: prunedMem.prunedText };
+          await db.compactedMemory.put(nextMem);
+          set({ memory: nextMem });
+        }
 
         // Auto-rollover stale sessions from an earlier local calendar day when waking the app without reload
         const safeRolloverStation =

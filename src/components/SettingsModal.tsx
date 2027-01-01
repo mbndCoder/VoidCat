@@ -160,6 +160,7 @@ export const SettingsModal: React.FC = () => {
   const memory = useVoidCatStore((s) => s.memory);
   const reminders = useVoidCatStore((s) => s.reminders);
   const addReminder = useVoidCatStore((s) => s.addReminder);
+  const updateReminder = useVoidCatStore((s) => s.updateReminder);
   const deleteReminder = useVoidCatStore((s) => s.deleteReminder);
   const isOfflineDumbMode = useVoidCatStore((s) => s.isOfflineDumbMode);
   const isAiBusy = useVoidCatStore((s) => s.isAiBusy);
@@ -195,6 +196,7 @@ export const SettingsModal: React.FC = () => {
   const [modeFeedback, setModeFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [demoStatus, setDemoStatus] = useState<DemoStatusPayload | null>(null);
   const [remError, setRemError] = useState<string | null>(null);
+  const [editingRemId, setEditingRemId] = useState<string | null>(null);
   const pingAbortRef = useRef<AbortController | null>(null);
   const pingReqIdRef = useRef(0);
 
@@ -683,9 +685,12 @@ export const SettingsModal: React.FC = () => {
       );
       return;
     }
-    const saved = await addReminder({ text: clean, triggerAtMs: remTriggerMs });
+    const saved = editingRemId
+      ? await updateReminder(editingRemId, { text: clean, triggerAtMs: remTriggerMs })
+      : await addReminder({ text: clean, triggerAtMs: remTriggerMs });
     if (saved) {
       setRemTextDraft('');
+      setEditingRemId(null);
       setRemError(null);
       setScheduledRemindersCount(getScheduledRemindersCount());
     }
@@ -1719,15 +1724,33 @@ export const SettingsModal: React.FC = () => {
                     {remError}
                   </p>
                 )}
-                <div className="flex justify-end">
+                <div className="flex items-center justify-end gap-2">
+                  {editingRemId && (
+                    <button
+                      type="button"
+                      data-testid="reminder-cancel-edit-btn"
+                      onClick={() => {
+                        setEditingRemId(null);
+                        setRemTextDraft('');
+                        setRemError(null);
+                      }}
+                      className="vc-btn min-h-[40px] px-4 rounded-xl text-xs"
+                    >
+                      {translate(lang, 'hud.close')}
+                    </button>
+                  )}
                   <button
                     type="submit"
                     data-testid="reminder-add-btn"
                     disabled={!remTextDraft.trim()}
                     className="vc-btn vc-btn-primary min-h-[40px] px-5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{translate(lang, 'reminders.addBtn')}</span>
+                    {editingRemId ? <Pencil className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                    <span>
+                      {editingRemId
+                        ? translate(lang, 'hud.save')
+                        : translate(lang, 'reminders.addBtn')}
+                    </span>
                   </button>
                 </div>
               </form>
@@ -1776,15 +1799,37 @@ export const SettingsModal: React.FC = () => {
                             {rem.text}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          data-testid={`reminder-delete-${rem.id}`}
-                          onClick={() => void deleteReminder(rem.id)}
-                          aria-label={translate(lang, 'hud.close')}
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:bg-[var(--vc-surface)] transition-colors shrink-0"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            data-testid={`reminder-edit-${rem.id}`}
+                            onClick={() => {
+                              setEditingRemId(rem.id);
+                              setRemTextDraft(rem.text);
+                              setRemTriggerMs(rem.triggerAtMs);
+                              setRemError(null);
+                            }}
+                            aria-label={translate(lang, 'catPopup.quickEdit')}
+                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[var(--vc-text-muted)] hover:text-[var(--vc-amber)] hover:bg-[var(--vc-surface)] transition-colors"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`reminder-delete-${rem.id}`}
+                            onClick={() => {
+                              if (editingRemId === rem.id) {
+                                setEditingRemId(null);
+                                setRemTextDraft('');
+                              }
+                              void deleteReminder(rem.id);
+                            }}
+                            aria-label={translate(lang, 'hud.close')}
+                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-[var(--vc-text-muted)] hover:text-[var(--vc-redline)] hover:bg-[var(--vc-surface)] transition-colors"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
