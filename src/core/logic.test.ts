@@ -8208,6 +8208,10 @@ test('v1.1.6: Eitaa initData HMAC-SHA256 verification, iframe CSP, isolated buil
   assert.equal(indexHtml.includes('eitaa-web-app.js'), false, 'main index.html must stay clean');
   const privacyModal = fs.readFileSync(new URL('../components/PrivacyModal.tsx', import.meta.url), 'utf8');
   assert.ok(privacyModal.includes('eitaa-compliance-notice'));
+
+  // Verify Workbox precache matches /cat/*.png?v=9 and /?eitaa=1 URLs (prevents broken images & stale misses)
+  const viteSrc = fs.readFileSync(new URL('../../vite.config.ts', import.meta.url), 'utf8');
+  assert.ok(viteSrc.includes('ignoreURLParametersMatching'));
 });
 
 

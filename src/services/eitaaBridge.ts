@@ -46,6 +46,10 @@ export function isEitaaMode(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('eitaa') === '0') {
+      window.sessionStorage.removeItem(EITAA_SESSION_FLAG);
+      return false;
+    }
     if (params.get('eitaa') === '1') {
       window.sessionStorage.setItem(EITAA_SESSION_FLAG, '1');
       return true;

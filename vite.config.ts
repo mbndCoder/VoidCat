@@ -89,6 +89,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          ignoreURLParametersMatching: [/^v$/, /^eitaa$/, /^utm_/, /^fbclid$/],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           importScripts: ['/sw-notify.js'],
           navigateFallbackDenylist: [/^\/api\//],
