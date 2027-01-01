@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { isEitaaMode } from './services/eitaaBridge';
 import './index.css';
 
 const AUTO_RELOAD_KEY = 'vc_auto_reload_ts';
@@ -55,7 +56,7 @@ if (typeof window !== 'undefined') {
 }
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  if (import.meta.env.PROD) {
+  if (import.meta.env.PROD && !isEitaaMode()) {
     registerSW({
       immediate: true,
       // Activate new Service Workers seamlessly for next open/refresh without forcing a mid-session reload.
@@ -70,7 +71,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         });
       },
     });
-  } else {
+  } else if (!import.meta.env.PROD) {
     void navigator.serviceWorker
       .getRegistrations()
       .then((regs) => Promise.all(regs.map((r) => r.unregister())))

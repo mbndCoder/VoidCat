@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { NativeBiometric } from '@capgo/capacitor-native-biometric';
+import { isEitaaMode } from './eitaaBridge';
 
 export type BiometricBackend = 'native' | 'webauthn' | 'none';
 
@@ -27,6 +28,19 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
       return { available: false, backend: 'none', reason: 'not_enrolled' };
     } catch {
       return { available: false, backend: 'none', reason: 'plugin_error' };
+    }
+  }
+
+  // Cross-origin iframes (like Eitaa Web) block WebAuthn credentials API unless explicitly delegated.
+  if (typeof window !== 'undefined') {
+    let inCrossOriginFrame = false;
+    try {
+      inCrossOriginFrame = window.self !== window.top;
+    } catch {
+      inCrossOriginFrame = true;
+    }
+    if (inCrossOriginFrame || isEitaaMode()) {
+      return { available: false, backend: 'none', reason: 'iframe_blocked' };
     }
   }
 

@@ -2,7 +2,7 @@
   X-Content-Type-Options: nosniff
   Content-Security-Policy: frame-ancestors 'self' https://web.eitaa.com https://*.eitaa.com https://*.eitaa.ir;
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  Permissions-Policy: microphone=(self "https://web.eitaa.com"), camera=(), geolocation=()
 
 /
   Cache-Control: no-cache, no-store, must-revalidate
