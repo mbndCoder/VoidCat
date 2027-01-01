@@ -1128,14 +1128,17 @@ export async function invokeVoidCatAI<T>(params: {
   let jsonRepairAttempts = 0;
   let networkRetries = 0;
   let rateLimitRetries = 0;
-  const MAX_JSON_REPAIRS = params.options?.maxJsonRepairs ?? 2;
-  const MAX_NETWORK_RETRIES = params.options?.maxNetworkRetries ?? 2;
-  const MAX_RATE_LIMIT_RETRIES = params.options?.maxNetworkRetries === 0 ? 0 : 1;
   const requestStartedAt = Date.now();
   const isDemo = shouldUseDemoMode(params.settings);
   if (!isDemo) {
     clearDemoQuotaState();
   }
+  // In Demo mode, keep 1 JSON self-repair for reliability while disabling phantom network/429 retries
+  // that could silently double-charge the 8/day quota after a client timeout or dropped response.
+  const MAX_JSON_REPAIRS = params.options?.maxJsonRepairs ?? (isDemo ? 1 : 2);
+  const MAX_NETWORK_RETRIES = params.options?.maxNetworkRetries ?? (isDemo ? 0 : 2);
+  const MAX_RATE_LIMIT_RETRIES =
+    params.options?.maxNetworkRetries === 0 || isDemo ? 0 : 1;
   const MAX_TOTAL_WALL_MS = params.options?.timeoutMs ?? (isDemo ? DEMO_REQUEST_TIMEOUT_MS : 110_000);
   const myCancelEpoch = aiCancelEpoch;
 

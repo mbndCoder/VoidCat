@@ -2,6 +2,21 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.6` (2027-01-01)
+
+### Added
+- **Isolated Eitaa Mini-App support (zero impact on main VoidCat)**:
+  - Added `src/services/eitaaBridge.ts` activated strictly via `VITE_PLATFORM=eitaa` (`npm run build:eitaa` → `dist-eitaa/`) or `/?eitaa=1`, leaving main Web/Android/iOS/Desktop builds 100% unchanged with zero external script requests.
+  - Injects Eitaa's official `https://developer.eitaa.com/eitaa-web-app.js` directly from Eitaa's domain first in `<head>` on Eitaa builds (never bundled locally).
+  - Wires `ready()`, `expand()`, `disableVerticalSwipes()`, Void/Clay theme colors, and native `BackButton` (hidden on home screen, closes top modal/overlay on sub-views).
+  - Added `worker/eitaa.ts` and `POST /api/eitaa/auth` with exact HMAC-SHA256 `initData` verification (constant-time compare, 24h `auth_date` check), plus atomic one-time welcome message delivery (`https://eitaayar.ir/api/app/sendMessage`) tracked in `DemoQuotaDurableObject` (`eitaa_welcomed` table, requires Cloudflare Secret `EITAA_BOT_TOKEN`).
+  - Defaults language to `fa` in Eitaa mode, hides external download/GitHub/Coffee/crypto links, and displays Iranian emergency/referral numbers (`115`, `123`, `1480`, `110`) and AI limits inside Privacy.
+- **Eitaa Web `<iframe>` compatibility**: updated `public/_headers` to use `Content-Security-Policy: frame-ancestors 'self' https://web.eitaa.com https://*.eitaa.com https://*.eitaa.ir;` instead of `X-Frame-Options: SAMEORIGIN` (keeping `X-Frame-Options: DENY` on `/api/*`).
+
+### Fixed
+- **Accurate global vs device Demo quota error scope**: `getLocalizedErrorMessage` in `useVoidCatStore.ts` now checks `getLastDemoQuotaScope() === 'global'` and shows `errors.demoQuotaGlobal` when the shared daily pool is exhausted instead of misleading device-limit text.
+- **Prevented phantom Demo quota retries**: capped Demo mode at `MAX_JSON_REPAIRS = 1`, `MAX_NETWORK_RETRIES = 0`, and `MAX_RATE_LIMIT_RETRIES = 0` in `aiAdapter.ts` (BYOK unchanged).
+
 ## `v1.1.5` (2027-01-01)
 
 ### Fixed

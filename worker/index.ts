@@ -8,6 +8,11 @@ import {
   parsePositiveLimit,
   verifySignedDemoCookieToken,
 } from './quota';
+import {
+  buildEitaaWelcomeMessage,
+  sendEitaaWelcomeMessage,
+  verifyEitaaInitData,
+} from './eitaa';
 
 interface KVLike {
   get(key: string): Promise<string | null>;
@@ -68,6 +73,8 @@ export interface WorkerEnv {
   DEMO_DAILY_GLOBAL_LIMIT?: string;
   DEMO_DAILY_PER_USER_LIMIT?: string;
   DEMO_IP_SALT?: string;
+  /** Optional Eitaa Mini-App bot token (set via Cloudflare Secret for /api/eitaa/auth). */
+  EITAA_BOT_TOKEN?: string;
 }
 
 const DEFAULT_CF_MODEL = '@cf/google/gemma-4-26b-a4b-it';
@@ -122,6 +129,12 @@ export class DemoQuotaDurableObject {
         bucket_key TEXT NOT NULL,
         count INTEGER NOT NULL,
         PRIMARY KEY (day, bucket_key)
+      )`
+    );
+    this.state.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS eitaa_welcomed (
+        user_id TEXT PRIMARY KEY,
+        welcomed_at INTEGER NOT NULL
       )`
     );
     this.initialized = true;
@@ -227,6 +240,25 @@ export class DemoQuotaDurableObject {
       return Response.json(counts);
     }
 
+    if (url.pathname === '/eitaa/claim-welcome' && request.method === 'POST') {
+      const body = (await request.json()) as { userId: string; nowMs?: number };
+      const uid = String(body.userId || '').trim();
+      if (!uid) return Response.json({ shouldSend: false });
+      const shouldSend = this.runAtomic(() => {
+        const existing = this.state.storage.sql
+          .exec(`SELECT user_id FROM eitaa_welcomed WHERE user_id = ?`, uid)
+          .toArray();
+        if (existing.length > 0) return false;
+        this.state.storage.sql.exec(
+          `INSERT INTO eitaa_welcomed (user_id, welcomed_at) VALUES (?, ?)`,
+          uid,
+          Math.floor(Number(body.nowMs) || Date.now())
+        );
+        return true;
+      });
+      return Response.json({ shouldSend });
+    }
+
     return new Response('Not found', { status: 404 });
   }
 }
@@ -311,6 +343,8 @@ function addInflight(map: Map<string, number>, key: string, delta: number): void
 const ALLOWED_CORS_ORIGINS = new Set([
   'https://voidcat.mbnd.ir',
   'https://voidcat.mbnd-coder.workers.dev',
+  'https://web.eitaa.com',
+  'https://eitaa.com',
   'capacitor://localhost',
   'https://localhost',
   'http://localhost',
@@ -1081,10 +1115,90 @@ async function handleDemoDispatch(request: Request, env: WorkerEnv): Promise<Res
   );
 }
 
+const memoryEitaaWelcomed = new Set<string>();
+
+async function handleEitaaAuth(request: Request, env: WorkerEnv): Promise<Response> {
+  const cors = buildCorsHeaders(request);
+  const botToken = (env.EITAA_BOT_TOKEN || '').trim();
+  if (!botToken) {
+    return apiJson(
+      { ok: false, configured: false, message: 'EITAA_BOT_TOKEN is not configured yet.' },
+      200,
+      cors
+    );
+  }
+  const raw = await request.text();
+  if (raw.length > 16 * 1024) {
+    return apiJson({ ok: false, error: 'PAYLOAD_TOO_LARGE' }, 413, cors);
+  }
+  let parsed: { initData?: unknown };
+  try {
+    parsed = JSON.parse(raw) as { initData?: unknown };
+  } catch {
+    return apiJson({ ok: false, error: 'INVALID_JSON' }, 400, cors);
+  }
+  const initData = typeof parsed.initData === 'string' ? parsed.initData : '';
+  const verified = await verifyEitaaInitData(initData, botToken);
+  if (!verified.ok) {
+    return apiJson({ ok: false, error: verified.reason }, 401, cors);
+  }
+
+  let welcomeSent = false;
+  if (verified.user.allowsWriteToPm) {
+    const uid = String(verified.user.id);
+    let shouldSend = false;
+    const stub = getDemoQuotaStub(env);
+    if (stub) {
+      const claimRes = await stub
+        .fetch(
+          new Request('https://demo-quota.internal/eitaa/claim-welcome', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: uid, nowMs: Date.now() }),
+          })
+        )
+        .catch(() => null);
+      if (claimRes?.ok) {
+        const claimBody = (await claimRes.json().catch(() => ({}))) as { shouldSend?: boolean };
+        shouldSend = Boolean(claimBody.shouldSend);
+      }
+    } else if (!memoryEitaaWelcomed.has(uid)) {
+      memoryEitaaWelcomed.add(uid);
+      shouldSend = true;
+    }
+    if (shouldSend) {
+      const sendRes = await sendEitaaWelcomeMessage(
+        botToken,
+        verified.user.id,
+        buildEitaaWelcomeMessage(verified.user.firstName)
+      );
+      welcomeSent = sendRes.ok;
+    }
+  }
+
+  return apiJson(
+    {
+      ok: true,
+      user: {
+        id: verified.user.id,
+        firstName: verified.user.firstName,
+      },
+      welcomeSent,
+    },
+    200,
+    cors
+  );
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
-    if ((url.pathname === '/api/demo/status' || url.pathname === '/api/demo/dispatch') && request.method === 'OPTIONS') {
+    if (
+      (url.pathname === '/api/demo/status' ||
+        url.pathname === '/api/demo/dispatch' ||
+        url.pathname === '/api/eitaa/auth') &&
+      request.method === 'OPTIONS'
+    ) {
       return new Response(null, { status: 204, headers: buildCorsHeaders(request) });
     }
     if (url.pathname === '/api/demo/status' && request.method === 'GET') {
@@ -1092,6 +1206,9 @@ export default {
     }
     if (url.pathname === '/api/demo/dispatch' && request.method === 'POST') {
       return handleDemoDispatch(request, env);
+    }
+    if (url.pathname === '/api/eitaa/auth' && request.method === 'POST') {
+      return handleEitaaAuth(request, env);
     }
     return env.ASSETS.fetch(request);
   },

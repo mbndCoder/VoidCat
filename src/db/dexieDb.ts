@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { isEitaaMode } from '../services/eitaaBridge';
 import type {
   ActiveProject,
   AppSettings,
@@ -135,7 +136,7 @@ export function createDefaultSettings(): AppSettings {
     localSttModelPack: null,
     localSttDownloaded: false,
     theme: 'auto',
-    uiLanguage: detectSystemUiLanguage(),
+    uiLanguage: isEitaaMode() ? 'fa' : detectSystemUiLanguage(),
     hapticEnabled: false,
     soundEffectsEnabled: false,
     silentStandbyPingEnabled: false,

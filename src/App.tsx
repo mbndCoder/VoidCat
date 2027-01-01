@@ -6,6 +6,13 @@ import { useVoidCatStore } from './store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from './locales';
 import { setImmersiveFullscreen } from './services/platformBridge';
 import { preloadVoidCatAvatars } from './components/VoidCatAvatar';
+import {
+  authenticateEitaaAndWelcome,
+  initEitaaWebApp,
+  isEitaaMode,
+  syncEitaaBackButton,
+  syncEitaaTheme,
+} from './services/eitaaBridge';
 import { FixedHud } from './components/FixedHud';
 import { ScreenZero } from './components/ScreenZero';
 import {
@@ -118,7 +125,12 @@ export default function App() {
   const skyOverlayOpen = useVoidCatStore((s) => s.skyOverlayOpen);
   const settingsOpen = useVoidCatStore((s) => s.settingsOpen);
   const privacyModalOpen = useVoidCatStore((s) => s.privacyModalOpen);
+  const catPopupOpen = useVoidCatStore((s) => s.catPopupOpen);
   const tourActive = useVoidCatStore((s) => s.tourActive);
+  const setSettingsOpen = useVoidCatStore((s) => s.setSettingsOpen);
+  const setPrivacyModalOpen = useVoidCatStore((s) => s.setPrivacyModalOpen);
+  const setCatPopupOpen = useVoidCatStore((s) => s.setCatPopupOpen);
+  const setSkyOverlayOpen = useVoidCatStore((s) => s.setSkyOverlayOpen);
   const hydrate = useVoidCatStore((s) => s.hydrate);
   const checkDueScheduledTasks = useVoidCatStore((s) => s.checkDueScheduledTasks);
 
@@ -155,10 +167,13 @@ export default function App() {
     };
   }, [hydrated, settings.stealthModeEnabled]);
 
-  // Hydrate Local-First Dexie DB + preload Void avatar assets on mount
+  // Hydrate Local-First Dexie DB + preload Void avatar assets + optional Eitaa Mini-App init
   useEffect(() => {
     void hydrate();
     preloadVoidCatAvatars();
+    if (isEitaaMode()) {
+      void initEitaaWebApp().then(() => authenticateEitaaAndWelcome());
+    }
   }, [hydrate]);
 
   // Apply Void / Clay / Auto theme, text scale & RTL/LTR direction on <html>
@@ -178,6 +193,7 @@ export default function App() {
       if (metaTheme) {
         metaTheme.setAttribute('content', isDark ? '#0D0C0B' : '#DFD5C0');
       }
+      syncEitaaTheme(isDark);
     };
 
     applyTheme();
@@ -222,6 +238,33 @@ export default function App() {
       window.removeEventListener('resize', syncViewport);
     };
   }, []);
+
+  // Sync Eitaa native BackButton (hidden on root/home screen; closes top modal/overlay on sub-views)
+  useEffect(() => {
+    if (!isEitaaMode()) return;
+    const hasOverlay =
+      privacyModalOpen || settingsOpen || catPopupOpen || skyOverlayOpen;
+    syncEitaaBackButton(hasOverlay, () => {
+      if (privacyModalOpen) {
+        setPrivacyModalOpen(false);
+      } else if (settingsOpen) {
+        setSettingsOpen(false);
+      } else if (catPopupOpen) {
+        setCatPopupOpen(false);
+      } else if (skyOverlayOpen) {
+        setSkyOverlayOpen(false);
+      }
+    });
+  }, [
+    privacyModalOpen,
+    settingsOpen,
+    catPopupOpen,
+    skyOverlayOpen,
+    setPrivacyModalOpen,
+    setSettingsOpen,
+    setCatPopupOpen,
+    setSkyOverlayOpen,
+  ]);
 
   // Tab-Title Nudge after 15 minutes of awake idle + due scheduled/deferred task wake check
   useEffect(() => {

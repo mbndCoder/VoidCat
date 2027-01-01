@@ -5,8 +5,24 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const isEitaaBuild = process.env.VITE_PLATFORM === 'eitaa';
   return {
     plugins: [
+      ...(isEitaaBuild
+        ? [
+            {
+              name: 'eitaa-sdk-inject',
+              transformIndexHtml(html: string) {
+                // Eitaa requires loading eitaa-web-app.js directly from Eitaa's official domain
+                // before any other script in <head> (only injected in VITE_PLATFORM=eitaa builds).
+                return html.replace(
+                  '<head>',
+                  '<head>\n    <script src="https://developer.eitaa.com/eitaa-web-app.js"></script>'
+                );
+              },
+            },
+          ]
+        : []),
       react(),
       tailwindcss(),
       VitePWA({
@@ -97,6 +113,7 @@ export default defineConfig(() => {
             },
     },
     build: {
+      outDir: isEitaaBuild ? 'dist-eitaa' : 'dist',
       chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {

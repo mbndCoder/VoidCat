@@ -121,6 +121,7 @@ import {
   formatDemoResetLocalTime,
   getAiCancelEpoch,
   getLastDemoQuotaResetIso,
+  getLastDemoQuotaScope,
   invokeVoidCatAI,
   pingAIProvider,
   setQaSimulatedFailure,
@@ -711,7 +712,11 @@ function getLocalizedErrorMessage(lang: string, kind?: AIErrorKind | null): stri
   if (kind === 'demo_quota_exceeded' && !isDemo) {
     return translate(lang, resolveAiErrorTranslationKey('quota_or_rate_limit'));
   }
-  const base = translate(lang, resolveAiErrorTranslationKey(kind));
+  const resolvedKey =
+    kind === 'demo_quota_exceeded' && getLastDemoQuotaScope() === 'global'
+      ? 'errors.demoQuotaGlobal'
+      : resolveAiErrorTranslationKey(kind);
+  const base = translate(lang, resolvedKey);
   if (kind === 'demo_quota_exceeded') {
     const localTime = formatDemoResetLocalTime(getLastDemoQuotaResetIso(), lang);
     if (localTime) {

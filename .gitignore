@@ -11,3 +11,4 @@ coverage/
 launch-film/.hyperframes/
 src-tauri/target/
 src-tauri/gen/
+dist-eitaa

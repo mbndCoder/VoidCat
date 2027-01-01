@@ -7217,11 +7217,11 @@ test('Round 3 audit regressions (VPN access, PBKDF2 upgrade, offline prune, comp
     else process.env.BLOCK_TUNNEL_FAKE_IP = prevBlock;
   }
 
-  // 2. Permissive Cloudflare headers (no strict CSP locking out VPN/custom endpoints) + /sw-notify.js no-cache
+  // 2. Eitaa-compatible Cloudflare headers (frame-ancestors only; no default-src/connect-src locking out VPN/custom endpoints) + /sw-notify.js no-cache
   const headersTxt = fs.readFileSync(path.resolve('public/_headers'), 'utf8');
   assert.ok(headersTxt.includes('/sw-notify.js'));
-  assert.ok(headersTxt.includes('X-Frame-Options: SAMEORIGIN'));
-  assert.equal(/Content-Security-Policy/i.test(headersTxt), false);
+  assert.ok(headersTxt.includes("frame-ancestors 'self' https://web.eitaa.com"));
+  assert.equal(/default-src|connect-src/i.test(headersTxt), false);
 
   // 3. Tauri CSP includes blob: for AudioWorklet and http: for LAN LLMs
   const tauriConf = fs.readFileSync(path.resolve('src-tauri/tauri.conf.json'), 'utf8');
@@ -8151,6 +8151,63 @@ test('v1.1.5: db.reminders in prompt, lean utility prompts, safe AI memory cap, 
   const catSrc = fs.readFileSync(new URL('../components/CatPopup.tsx', import.meta.url), 'utf8');
   assert.ok(catSrc.includes('chipBusyRef'));
   assert.ok(catSrc.includes("typeof act.label === 'string' && act.label.trim()"));
+});
+
+test('v1.1.6: Eitaa initData HMAC-SHA256 verification, iframe CSP, isolated build flag & quota scope/retry fixes', async () => {
+  const { verifyEitaaInitData, buildEitaaWelcomeMessage } = await import('../../worker/eitaa.ts');
+  const botToken = '123456:TEST_EITAA_BOT_TOKEN';
+  const nowSec = 1_700_000_000;
+  const userJson = JSON.stringify({ id: 987654, first_name: 'مهدی', language_code: 'fa', allows_write_to_pm: true });
+  const pairs = [
+    `auth_date=${nowSec}`,
+    `chat_type=private`,
+    `user=${userJson}`,
+  ].sort();
+  const enc = new TextEncoder();
+  const skKey = await crypto.subtle.importKey('raw', enc.encode('WebAppData'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const secretBytes = await crypto.subtle.sign('HMAC', skKey, enc.encode(botToken));
+  const dataKey = await crypto.subtle.importKey('raw', secretBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sigBytes = await crypto.subtle.sign('HMAC', dataKey, enc.encode(pairs.join('\n')));
+  const validHash = Array.from(new Uint8Array(sigBytes)).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+  const qs = new URLSearchParams({
+    auth_date: String(nowSec),
+    chat_type: 'private',
+    user: userJson,
+    hash: validHash,
+  }).toString();
+
+  const okRes = await verifyEitaaInitData(qs, botToken, nowSec + 60);
+  assert.equal(okRes.ok, true);
+  if (okRes.ok) {
+    assert.equal(okRes.user.id, 987654);
+    assert.equal(okRes.user.allowsWriteToPm, true);
+  }
+
+  // Tampered hash & expired auth_date must strictly fail
+  const tampered = qs.replace(validHash, '0'.repeat(64));
+  assert.equal((await verifyEitaaInitData(tampered, botToken, nowSec + 60)).ok, false);
+  assert.equal((await verifyEitaaInitData(qs, botToken, nowSec + 90_000)).ok, false);
+
+  assert.ok(buildEitaaWelcomeMessage('مهدی').includes('مهدی'));
+
+  // Verify iframe CSP allows Eitaa Web without X-Frame-Options: SAMEORIGIN
+  const headersSrc = fs.readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8');
+  assert.ok(headersSrc.includes('https://web.eitaa.com'));
+  assert.equal(headersSrc.includes('X-Frame-Options: SAMEORIGIN'), false);
+
+  // Verify quota scope error fix & Demo phantom retry cap
+  const storeSrc = fs.readFileSync(new URL('../store/useVoidCatStore.ts', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes("getLastDemoQuotaScope() === 'global'"));
+  const aiSrc = fs.readFileSync(new URL('../services/aiAdapter.ts', import.meta.url), 'utf8');
+  assert.ok(aiSrc.includes('isDemo ? 1 : 2'));
+  assert.ok(aiSrc.includes('isDemo ? 0 : 2'));
+
+  // Verify privacy compliance notice & zero main-app index.html pollution
+  const indexHtml = fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  assert.equal(indexHtml.includes('eitaa-web-app.js'), false, 'main index.html must stay clean');
+  const privacyModal = fs.readFileSync(new URL('../components/PrivacyModal.tsx', import.meta.url), 'utf8');
+  assert.ok(privacyModal.includes('eitaa-compliance-notice'));
 });
 
 
