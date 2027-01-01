@@ -17,6 +17,7 @@ import {
   isTauriDesktop,
   requestNotificationPermissionSafe,
 } from '../services/platformBridge';
+import { isEitaaMode } from '../services/eitaaBridge';
 import { voiceStt } from '../services/stt';
 import { useModalLayer } from '../hooks/useModalLayer';
 import type { SuggestedVoidAction, TaskPriority } from '../types/voidcat';
@@ -438,6 +439,11 @@ export const CatPopup: React.FC = () => {
                       <span>{msg.text}</span>
                     )}
                   </div>
+                  {msg.role === 'void' && isEitaaMode() && (
+                    <span className="mt-1 px-1 text-xs text-[var(--vc-text-faint)] select-none">
+                      پاسخ هوش مصنوعی
+                    </span>
+                  )}
 
                   {/* Dynamic AI-offered action buttons strictly for Void replies (max 2 non-empty concise chips) */}
                   {msg.role === 'void' && msg.suggestedActions && msg.suggestedActions.length > 0 && (
