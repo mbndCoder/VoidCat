@@ -652,5 +652,6 @@
   "settings.calendarHijri": "イスラム暦",
   "settings.clockFormat": "時刻",
   "catPopup.offlineReminderTool": "リマインダー設定",
-  "catPopup.offlineReminderDesc": "予定時刻になるとカードが作成されます。"
+  "catPopup.offlineReminderDesc": "予定時刻になるとカードが作成されます。",
+  "tunnel.shredDepthNudge": "{{depth}}階層まで細分化済み — これ以上分けずに、この小さな一歩を始めてみますか？"
 }

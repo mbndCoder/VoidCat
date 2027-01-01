@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Hégirien",
   "settings.clockFormat": "Heure",
   "catPopup.offlineReminderTool": "Planifier un rappel",
-  "catPopup.offlineReminderDesc": "Planifiez un rappel ; sa carte apparaît à l’heure prévue."
+  "catPopup.offlineReminderDesc": "Planifiez un rappel ; sa carte apparaît à l’heure prévue.",
+  "tunnel.shredDepthNudge": "{{depth}} niveaux de profondeur — commencer ce tout petit pas plutôt que découper encore ?"
 }

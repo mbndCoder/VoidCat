@@ -652,5 +652,6 @@
   "settings.calendarHijri": "हिजरी",
   "settings.clockFormat": "समय",
   "catPopup.offlineReminderTool": "रिमाइंडर सेट करें",
-  "catPopup.offlineReminderDesc": "रिमाइंडर सेट करें; समय होने पर कार्ड बन जाएगा।"
+  "catPopup.offlineReminderDesc": "रिमाइंडर सेट करें; समय होने पर कार्ड बन जाएगा।",
+  "tunnel.shredDepthNudge": "{{depth}} स्तर नीचे — और तोड़ने के बजाय इस छोटे कदम को शुरू करें?"
 }

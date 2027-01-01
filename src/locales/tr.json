@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Hicri",
   "settings.clockFormat": "Saat",
   "catPopup.offlineReminderTool": "Hatırlatıcı kur",
-  "catPopup.offlineReminderDesc": "Hatırlatıcı planla; zamanı gelince kartı oluşur."
+  "catPopup.offlineReminderDesc": "Hatırlatıcı planla; zamanı gelince kartı oluşur.",
+  "tunnel.shredDepthNudge": "{{depth}} katman derin — daha fazla bölmek yerine bu küçük adımı başlatmak ister misin?"
 }

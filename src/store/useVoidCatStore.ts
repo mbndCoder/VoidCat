@@ -44,6 +44,7 @@ import {
   getAncestorTitles,
   getLocalDateKey,
   getLogicalDateKey,
+  hasExplicitUrgencyOrCriticalCue,
   isAbortedEmptyWake,
   isCriticalDescendant,
   isDuplicateOrExcludedTaskTitle,
@@ -7569,7 +7570,9 @@ export const useVoidCatStore = create<VoidCatStore>()(
                 chunkOrder: null,
                 title: cleanTitle,
                 normalizedKey: normKey,
-                priority: 'NORMAL',
+                priority: hasExplicitUrgencyOrCriticalCue(cleanTitle, cleanTitle)
+                  ? 'CRITICAL'
+                  : 'NORMAL',
                 category: 'urgent_survival',
                 status: becomeActive ? 'active' : 'hidden_queue',
                 estimatedMinutes: 15,

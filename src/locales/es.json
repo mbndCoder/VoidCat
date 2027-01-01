@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Hiyri",
   "settings.clockFormat": "Hora",
   "catPopup.offlineReminderTool": "Programar recordatorio",
-  "catPopup.offlineReminderDesc": "Programa un recordatorio; su tarjeta aparece a su hora."
+  "catPopup.offlineReminderDesc": "Programa un recordatorio; su tarjeta aparece a su hora.",
+  "tunnel.shredDepthNudge": "{{depth}} niveles de profundidad — ¿empezamos este paso pequeño en vez de dividir más?"
 }

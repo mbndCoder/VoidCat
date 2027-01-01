@@ -2,6 +2,16 @@
 
 All notable changes to VoidCat are recorded here.
 
+## `v1.1.4` (2027-01-01)
+
+### Fixed
+- **Urgent reminder `CRITICAL` protection (`fireDueReminders`)**: reminders carrying real-world urgent stakes (medicine, bills, rent, exams, doctor, deadlines) now automatically inherit `CRITICAL` priority when firing into task cards via `hasExplicitUrgencyOrCriticalCue()`, preventing accidental drops into the Black Hole. Normal reminders stay `NORMAL`.
+- **Accurate Privacy & Docs parity**: updated `PRIVACY.md`, `PRIVACY.fa.md`, `README.md`, and `README.fa.md` to accurately explain the automatic built-in Free Daily Demo (`8/day`, SQLite Durable Object `DEMO_QUOTA_DO`, signed `HttpOnly` cookie `vc_did`), why Reminders exist as an antidote to ADHD Time Blindness, honest `tinyasr` expectations, `worker/` vs `server.ts` separation, exact main JS bundle size (`~588 kB` / `~160 kB` gzip), and the local-first/AI egress boundary.
+
+### Improved
+- **Quiet upcoming reminder whisper (`ZenTunnelView`)**: when a scheduled reminder is within the next 2 hours, displays a single neutral muted line (`HH:MM · title`) beneath the timer (zero red badges, zero pulsing, respects 12h/24h & RTL isolation) to eliminate Time Blindness inside Single-Card Blinder mode.
+- **Gentle Shredder depth nudge (`ZenTunnelView`, all 13 locales)**: when shredded 3+ layers deep, displays a calm muted line (`tunnel.shredDepthNudge`) inviting the user to start the tiny step instead of endlessly shredding — without ever disabling recursive shredding.
+
 ## `v1.1.3` (2027-01-01)
 
 ### Fixed

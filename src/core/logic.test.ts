@@ -8030,7 +8030,7 @@ test('v1.1.3: atomic SQLite Durable Object demo quota (blocks >8/day refill bypa
   const headersSrc = fs.readFileSync(new URL('../../public/_headers', import.meta.url), 'utf8');
   assert.ok(headersSrc.includes('/index.html'));
 
-  // Verify seamless auto-reload recovery remains wired in main.tsx and App.tsx
+  // Verify app auto-reload recovery remains wired in main.tsx and App.tsx
   const mainSrc = fs.readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
   assert.ok(mainSrc.includes('vite:preloadError'));
   assert.ok(mainSrc.includes('unhandledrejection'));
@@ -8042,6 +8042,27 @@ test('v1.1.3: atomic SQLite Durable Object demo quota (blocks >8/day refill bypa
   assert.ok(appSrc.includes('ERROR_AUTO_RELOAD_COUNT_KEY'));
   assert.ok(appSrc.includes('autoReloading: true'));
   assert.ok(appSrc.includes('window.location.reload()'));
+
+  // Verify fired reminders preserve CRITICAL protection for urgent stakes (medicine, bills, exams)
+  const storeSrc = fs.readFileSync(new URL('../store/useVoidCatStore.ts', import.meta.url), 'utf8');
+  assert.ok(storeSrc.includes('hasExplicitUrgencyOrCriticalCue(cleanTitle, cleanTitle)'));
+  assert.equal(hasExplicitUrgencyOrCriticalCue('خوردن دارو', 'خوردن دارو'), true);
+  assert.equal(hasExplicitUrgencyOrCriticalCue('Take medicine', 'Take medicine'), true);
+  assert.equal(hasExplicitUrgencyOrCriticalCue('پرداخت قبض برق', 'پرداخت قبض برق'), true);
+  assert.equal(hasExplicitUrgencyOrCriticalCue('چای بخورم', 'چای بخورم'), false);
+
+  // Verify PRIVACY docs accurately reflect automatic Free Demo + signed cookie + DEMO_QUOTA_DO
+  const privacyEn = fs.readFileSync(new URL('../../PRIVACY.md', import.meta.url), 'utf8');
+  const privacyFa = fs.readFileSync(new URL('../../PRIVACY.fa.md', import.meta.url), 'utf8');
+  assert.ok(privacyEn.includes('DEMO_QUOTA_DO') && privacyEn.includes('vc_did'));
+  assert.ok(privacyFa.includes('DEMO_QUOTA_DO') && privacyFa.includes('vc_did'));
+
+  // Verify v1.1.4 ZenTunnelView calm upcoming-reminder whisper & shredder depth nudge
+  const zenSrc = fs.readFileSync(new URL('../components/ZenTunnelView.tsx', import.meta.url), 'utf8');
+  assert.ok(zenSrc.includes('tunnel-upcoming-reminder'));
+  assert.ok(zenSrc.includes('card-shred-depth-nudge'));
+  assert.ok(zenSrc.includes('shredDepth >= 3'));
+  assert.ok(zenSrc.includes('2 * 60 * 60_000'));
 });
 
 

@@ -652,5 +652,6 @@
   "settings.calendarHijri": "هجري",
   "settings.clockFormat": "الساعة",
   "catPopup.offlineReminderTool": "ضبط تذكير",
-  "catPopup.offlineReminderDesc": "جدولة تذكير دون إنترنت؛ تظهر بطاقته عند موعده."
+  "catPopup.offlineReminderDesc": "جدولة تذكير دون إنترنت؛ تظهر بطاقته عند موعده.",
+  "tunnel.shredDepthNudge": "{{depth}} طبقات عمق — هل تبدأ بهذه الخطوة الصغيرة بدلاً من التقسيم أكثر؟"
 }

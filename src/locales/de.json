@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Hidschri",
   "settings.clockFormat": "Uhrzeit",
   "catPopup.offlineReminderTool": "Erinnerung setzen",
-  "catPopup.offlineReminderDesc": "Erinnerung planen; Karte erscheint zur Fälligkeit."
+  "catPopup.offlineReminderDesc": "Erinnerung planen; Karte erscheint zur Fälligkeit.",
+  "tunnel.shredDepthNudge": "{{depth}} Ebenen tief — lieber diesen kleinen Schritt starten statt weiter zu zerlegen?"
 }

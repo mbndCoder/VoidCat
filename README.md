@@ -11,7 +11,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GNU%20AGPL--3.0--or--later-d97706?style=flat-square" alt="License: GNU AGPL-3.0-or-later" /></a>
   <img src="https://img.shields.io/badge/storage-local--first%20IndexedDB-18181b?style=flat-square" alt="Local-First IndexedDB" />
-  <img src="https://img.shields.io/badge/AI-BYOK%20provider--agnostic-18181b?style=flat-square" alt="BYOK Provider-Agnostic" />
+  <img src="https://img.shields.io/badge/AI-Free%20Demo%20%2B%20BYOK-18181b?style=flat-square" alt="Free Demo and BYOK Provider-Agnostic" />
   <img src="https://img.shields.io/badge/languages-13%20(RTL%20%2B%20LTR)-18181b?style=flat-square" alt="13 Languages" />
   <img src="https://img.shields.io/badge/ads%20%26%20telemetry-zero-18181b?style=flat-square" alt="Zero Ads and Telemetry" />
   <a href="https://github.com/mbndCoder/VoidCat/actions/workflows/ci.yml"><img src="https://github.com/mbndCoder/VoidCat/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
@@ -45,7 +45,7 @@ One card on screen. Zero streaks. Zero charts. Zero fake hype. Local-first, open
 
 <br />
 
-> **What makes VoidCat unusual:** Most productivity apps keep you inside the app with dashboards, XP, streaks, and glowing badges. Most AI assistants agree with whatever makes you feel comfortable in the moment. VoidCat does the opposite. It shows one concrete card at a time, hides the rest, refuses to flatter avoidance, and tries to get you off the screen into real-world action.
+> **What makes VoidCat unusual:** Most productivity apps keep you inside the app with dashboards, XP, streaks, and glowing badges. Most AI assistants agree with whatever makes you feel comfortable in the moment. VoidCat does the opposite. It shows one concrete card at a time, hides the rest, refuses to flatter avoidance, and tries to get you off the screen into real-world action. Open it and start immediately via the **built-in Free Daily Demo** (`8` AI turns/day, zero signup, zero API key) or **Offline (Manual Mode)** — add your own free API key (`BYOK`) anytime for unlimited use.
 
 ---
 
@@ -382,9 +382,15 @@ Loud chimes, confetti, and haptics hijacked by productivity apps mimic casino fe
 </details>
 
 <details>
-<summary><strong>Why do I need my own API key (BYOK) instead of a built-in free AI?</strong></summary>
+<summary><strong>Why does VoidCat have Reminders if it intentionally hides the queue?</strong></summary>
 
-Bundling a shared server key means either running ads, selling user data, charging subscriptions, or hitting constant quota crashes. BYOK keeps VoidCat free, private, ad-free, and vendor-agnostic: use Google Gemini, OpenAI-compatible gateways (OpenRouter, Groq, DeepSeek), Anthropic Claude, or completely local offline models (`Ollama` / `LM Studio`).
+Because hiding your queue solves **decision paralysis**, but hiding hard external clocks creates **time blindness** — especially for ADHD (forgetting medicine, bills, exams, or appointments while hyper-focused on one card). VoidCat's dedicated **Reminders** tab (`Settings > Reminders`, plus natural-language detection in Brain Dump and Void Chat) stays strictly faithful to the zero-guilt philosophy: future reminders **never** sit in today's queue or pile up as red "Overdue" debt. The moment a reminder's time arrives (including when closed on Android/Desktop), it auto-deletes from Reminders and becomes one real persistent task card — and reminders with urgent stakes (medicine, bills, exams, doctor, deadlines) automatically inherit `CRITICAL` protection so they aren't accidentally dropped.
+</details>
+
+<details>
+<summary><strong>Do I need my own API key (BYOK) to try VoidCat?</strong></summary>
+
+No. VoidCat automatically starts with a **built-in Free Daily Demo** (`8` AI turns/day per user, `150/day` global, zero signup, zero API key, powered by Cloudflare Workers AI + an atomic SQLite Durable Object limiter). You can also use **Offline (Manual Mode)** forever with zero network calls. Adding your own API key (`BYOK`) is optional and unlocks unlimited daily turns, stronger/faster models, and direct provider choice: Google Gemini, OpenAI-compatible gateways (OpenRouter, Groq, DeepSeek), Anthropic Claude, or local offline models (`Ollama` / `LM Studio`) — keeping VoidCat free, ad-free, and vendor-agnostic without subscriptions or selling data.
 </details>
 
 <details>
@@ -396,7 +402,7 @@ Yes. Tap **Offline (Manual Mode)** on Screen Zero to jump straight into a manual
 <details>
 <summary><strong>Why is the offline voice model (<code>tinyasr</code>) an optional download instead of bundled?</strong></summary>
 
-Each quantized `dkaraush/tinyasr` model weighs roughly `30–38 MiB`. Bundling all 13 languages inside the web app would bloat the PWA download to hundreds of megabytes and violate a clean separation with upstream `GPL-3.0-or-later` model artifacts. Downloading once inside Settings keeps the core app fast (`~514 kB` main JS bundle / `~138 kB` gzip) and lets desktop Firefox, open-source Chromium, Linux Tauri, and offline users dictate reliably on device.
+Each quantized `dkaraush/tinyasr` model weighs roughly `30–38 MiB`. Bundling all 13 languages inside the web app would bloat the PWA download to hundreds of megabytes and violate a clean separation with upstream `GPL-3.0-or-later` model artifacts. Downloading once inside Settings keeps the core app fast (`~588 kB` main JS bundle / `~160 kB` gzip) and lets desktop Firefox, open-source Chromium, Linux Tauri, and offline users dictate on device. *(Honest expectation: a tiny 30–38 MiB model works well for short phrases and English, but can make mistakes on fast colloquial Persian or mixed-language brain dumps — typing or your OS/keyboard dictation is often faster for long messy dumps.)*
 </details>
 
 <details>
@@ -449,7 +455,9 @@ Yes. Automated tests verify deterministic layout, browser-safe DOM height cappin
 - **SSRF-hardened proxy (`server.ts`):** blocks private LAN IPs, cloud metadata endpoints, embedded URL credentials, and DNS-alias wildcards while permitting DNS-resolved TUN fake-IP VPN routes. Sets `X-Frame-Options: DENY` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on `/api`, forces non-HTML/SVG responses on `/api/ai/proxy`, and redacts leaked secrets from errors.
 - **Zero-trust AI mutations:** AI can never mark a task Done; destructive and deferring ops emitted without explicit user intent convert to confirmation cards; `MUTATION_PHASE` sorts deletes strictly before creates so delete-and-replace never turns into a blank queue.
 - **Voice input honesty:** In-app voice uses **offline-only `tinyasr` WASM** across Web, Linux, Windows, macOS, Android, and iOS (tapping the mic before downloading jumps straight to Settings > Voice Pack). Online voice is cleanly left to your device or mobile keyboard.
-- **Bundle efficiency:** Main app JS bundle is `~514 kB` (`~138 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
+- **Local-first & privacy boundary (honest clarity):** Your tasks, projects, reminders, stars, and memory live strictly in local `IndexedDB` with zero telemetry or ads. When you use AI, the prompt context naturally leaves your device to your chosen BYOK provider or the hosted Cloudflare Demo Worker (stay in **Offline / Manual Mode** or use local `Ollama` / `LM Studio` if you want zero cloud egress).
+- **Why both `worker/` and `server.ts` exist:** `worker/index.ts` serves the production Cloudflare Workers Static Assets deployment and built-in daily-quota Free Demo AI (`/api/demo/status`, `/api/demo/dispatch`). `server.ts` is the optional local/self-hosted Express dev server and SSRF-hardened CORS proxy for BYOK custom gateways — zero runtime overlap.
+- **Bundle efficiency:** Main app JS bundle is `~588 kB` (`~160 kB` gzip) with lazy-loaded Settings, Privacy, Tutorial, and Survival Sky chunks plus self-hosted variable fonts (`Plus Jakarta Sans`, `Vazirmatn`, `JetBrains Mono`) so zero external font CDNs are required.
 - **Quality gate:** `npm run lint` (`tsc --noEmit`), `npm test` (`src/core/logic.test.ts`), and `npm run build` (Vite + PWA). Live status is shown in the CI badge above. *(Root docs stay in English and Persian to stay concise, while the app UI and live in-app spotlight tutorial cover all 13 languages.)*
 
 ---

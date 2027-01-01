@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Хиджра",
   "settings.clockFormat": "Время",
   "catPopup.offlineReminderTool": "Поставить напоминание",
-  "catPopup.offlineReminderDesc": "Запланируйте напоминание; карточка появится вовремя."
+  "catPopup.offlineReminderDesc": "Запланируйте напоминание; карточка появится вовремя.",
+  "tunnel.shredDepthNudge": "Глубина {{depth}} уровней — может, начать этот крошечный шаг вместо дальнейшего дробления?"
 }

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { translate } from '../locales';
+import { formatTimeByClockFormat } from '../core/calendar';
 import {
   buildDynamicNotificationBody,
   calcElapsedMs,
@@ -30,6 +31,7 @@ import {
   calcTaskOverrunThresholdMinutes,
   classifyCardSwipeGesture,
   formatTimerMMSS,
+  getAncestorTitles,
   isCriticalDescendant,
   resolveSafePomodoroBaselineMs,
 } from '../core/logic';
@@ -48,6 +50,7 @@ export const ZenTunnelView: React.FC = () => {
   const settings = useVoidCatStore((s) => s.settings);
   const currentStation = useVoidCatStore((s) => s.currentStation);
   const tasks = useVoidCatStore((s) => s.tasks);
+  const reminders = useVoidCatStore((s) => s.reminders);
   const activeSessionId = useVoidCatStore((s) => s.activeSessionId);
   const activeTimerId = useVoidCatStore((s) => s.activeTimerId);
   const activeRestTimerId = useVoidCatStore((s) => s.activeRestTimerId);
@@ -334,12 +337,17 @@ export const ZenTunnelView: React.FC = () => {
     return () => window.removeEventListener('keydown', onEsc);
   }, [pendingTimerCheck, dismissTimerCheck]);
 
-  // Timestamp-backed live tick (sleep-safe, runs ONLY when actively ticking to save CPU & battery)
+  // Timestamp-backed live tick (sleep-safe, runs 1s when ticking, 30s only when reminders exist, 0 when idle)
   useEffect(() => {
     const syncNow = () => setNowMs(Date.now());
     syncNow();
     const isRunning = Boolean(activeTimer && !isTimerPaused);
-    const id = isRunning ? setInterval(syncNow, 1000) : null;
+    const hasReminders = reminders.length > 0;
+    const id = isRunning
+      ? setInterval(syncNow, 1000)
+      : hasReminders
+        ? setInterval(syncNow, 30_000)
+        : null;
     window.addEventListener('focus', syncNow);
     document.addEventListener('visibilitychange', syncNow);
     return () => {
@@ -347,7 +355,20 @@ export const ZenTunnelView: React.FC = () => {
       window.removeEventListener('focus', syncNow);
       document.removeEventListener('visibilitychange', syncNow);
     };
-  }, [activeTimer?.id, isTimerPaused]);
+  }, [activeTimer?.id, isTimerPaused, reminders.length]);
+
+  const nextSoonReminder = (() => {
+    let soonest: (typeof reminders)[number] | null = null;
+    for (const r of reminders) {
+      const diff = r.triggerAtMs - nowMs;
+      if (diff > 0 && diff <= 2 * 60 * 60_000) {
+        if (!soonest || r.triggerAtMs < soonest.triggerAtMs) soonest = r;
+      }
+    }
+    return soonest;
+  })();
+
+  const shredDepth = activeTask ? getAncestorTitles(activeTask, tasks).length : 0;
 
   const totalTaskElapsedMs = calcTaskAccumulatedWorkMs({
     taskId: activeTask?.id ?? null,
@@ -871,6 +892,24 @@ export const ZenTunnelView: React.FC = () => {
             {translate(lang, 'tunnel.offlineBadge')}
           </p>
         )}
+
+        {nextSoonReminder && !stealth && (
+          <p
+            data-testid="tunnel-upcoming-reminder"
+            className="mt-2 inline-flex items-center gap-1.5 max-w-xs overflow-hidden text-xs text-[var(--vc-text-faint)]"
+          >
+            <span dir="ltr" className="font-timer shrink-0">
+              {formatTimeByClockFormat(
+                new Date(nextSoonReminder.triggerAtMs).getHours(),
+                new Date(nextSoonReminder.triggerAtMs).getMinutes(),
+                settings.clockFormat ?? '24h',
+                lang
+              )}
+            </span>
+            <span aria-hidden="true" className="shrink-0">·</span>
+            <span dir="auto" className="min-w-0 truncate">{nextSoonReminder.text}</span>
+          </p>
+        )}
       </div>
 
       {/* Center Zone: Strictly ONE Task Card (+ Optional Non-Destructive RestPrompt Banner) */}
@@ -1309,6 +1348,16 @@ export const ZenTunnelView: React.FC = () => {
                       <span>{translate(lang, copied ? 'hud.copied' : 'hud.copy')}</span>
                     </button>
                   </div>
+                )}
+
+                {/* Gentle calm nudge when shredded 3+ layers deep (never blocks recursive shredding) */}
+                {!stealth && !editingCard && shredDepth >= 3 && (
+                  <p
+                    data-testid="card-shred-depth-nudge"
+                    className="mt-4 text-xs text-[var(--vc-text-muted)] leading-5"
+                  >
+                    {translate(lang, 'tunnel.shredDepthNudge', { depth: shredDepth })}
+                  </p>
                 )}
 
                 {/* Physical-direction matte action triggers (Left = Black Hole, Center = Shred, Right = Done across both LTR & RTL) */}

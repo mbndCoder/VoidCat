@@ -652,5 +652,6 @@
   "settings.calendarHijri": "قمری",
   "settings.clockFormat": "ساعت",
   "catPopup.offlineReminderTool": "تنظیم یادآوری",
-  "catPopup.offlineReminderDesc": "زمان‌بندی یادآور آفلاین؛ سر موقع کارتش ساخته می‌شود."
+  "catPopup.offlineReminderDesc": "زمان‌بندی یادآور آفلاین؛ سر موقع کارتش ساخته می‌شود.",
+  "tunnel.shredDepthNudge": "{{depth}} لایه ریز شده — به جای خرد کردن بیشتر، همین گام کوچک رو شروع کنی؟"
 }

@@ -652,5 +652,6 @@
   "settings.calendarHijri": "이슬람력",
   "settings.clockFormat": "시간",
   "catPopup.offlineReminderTool": "알림 설정",
-  "catPopup.offlineReminderDesc": "알림을 예약하면 정시에 카드가 나타납니다."
+  "catPopup.offlineReminderDesc": "알림을 예약하면 정시에 카드가 나타납니다.",
+  "tunnel.shredDepthNudge": "{{depth}}단계 깊이 — 더 쪼개기보다 이 작은 한 걸음을 시작해 볼까요?"
 }

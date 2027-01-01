@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Hijri",
   "settings.clockFormat": "Clock",
   "catPopup.offlineReminderTool": "Set reminder",
-  "catPopup.offlineReminderDesc": "Schedule a reminder; its card appears when due."
+  "catPopup.offlineReminderDesc": "Schedule a reminder; its card appears when due.",
+  "tunnel.shredDepthNudge": "{{depth}} layers deep — want to start this tiny step instead of shredding further?"
 }

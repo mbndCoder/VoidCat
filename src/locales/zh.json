@@ -652,5 +652,6 @@
   "settings.calendarHijri": "伊斯兰历",
   "settings.clockFormat": "时间",
   "catPopup.offlineReminderTool": "设置提醒",
-  "catPopup.offlineReminderDesc": "预约提醒；到期时自动生成任务卡。"
+  "catPopup.offlineReminderDesc": "预约提醒；到期时自动生成任务卡。",
+  "tunnel.shredDepthNudge": "已拆解 {{depth}} 层 — 要不要不再继续拆分，先开始这一小步？"
 }

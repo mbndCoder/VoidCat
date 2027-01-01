@@ -652,5 +652,6 @@
   "settings.calendarHijri": "Islâmico",
   "settings.clockFormat": "Hora",
   "catPopup.offlineReminderTool": "Definir lembrete",
-  "catPopup.offlineReminderDesc": "Agende um lembrete; o cartão surge na hora marcada."
+  "catPopup.offlineReminderDesc": "Agende um lembrete; o cartão surge na hora marcada.",
+  "tunnel.shredDepthNudge": "{{depth}} níveis de profundidade — que tal começar este passo pequeno em vez de dividir mais?"
 }
