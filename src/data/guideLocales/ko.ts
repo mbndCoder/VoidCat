@@ -38,6 +38,7 @@ const KO_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: '휴식 종료 알림', body: '휴식이나 포모도로가 끝나면 알려줍니다.' },
   g_set_sound: { title: '잔잔한 효과음', body: '기본 꺼짐입니다. 짧고 조용한 알림음이 필요하면 켜세요.' },
   g_set_voice_pack: { title: '오프라인 음성 (tinyasr)', body: '선택 사항입니다. 한 번 받으면 인터넷 없이 기기에서 변환합니다.' },
+  g_set_reminders: { title: '예약 알림', body: '날짜·시간 알림을 만들거나 편집합니다(양력/잘랄리/히즈라력). 시간이 되기 전엔 오늘 대기열을 복잡하게 하지 않습니다.' },
   g_set_memory: { title: 'Void 장기 기억', body: '목표와 제약 등 오래 기억할 내용입니다. 언제든 편집·삭제할 수 있습니다.' },
   g_set_lang: { title: '언어', body: '언어와 텍스트 방향을 언제든 바꿉니다.' },
   g_set_theme: { title: '테마', body: '자동 또는 다크/라이트를 고릅니다.' },
@@ -53,10 +54,11 @@ const KO_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: '카드 편집', body: '제목, 분, 우선순위, 메모를 바로 수정합니다.' },
   off_card_done: { title: '완료', body: '다음 카드로 넘어가며 실수 시 바로 되돌릴 수 있습니다.' },
   off_card_void: { title: '블랙홀', body: '일반 카드는 지우고 중요 카드는 확인으로 돌립니다.' },
-  off_void_btn: { title: '수동 도구 4개', body: '오프라인에서는 채팅 대신 4개 도구를 바로 엽니다.' },
+  off_void_btn: { title: '수동 도구 5개', body: '오프라인에서는 채팅 대신 카드와 알림 도구 5개를 바로 엽니다.' },
   off_tool_shred: { title: '수동 쪼개기', body: '카드를 1~3개의 작은 단계로 직접 나눕니다.' },
   off_tool_add: { title: '새 생각 추가', body: '대기열에 넣거나 현재 카드로 바로 바꿉니다.' },
   off_tool_defer: { title: '미루기', body: '삭제하지 않고 나중이나 다음 날로 옮깁니다.' },
+  off_tool_reminder: { title: '오프라인 알림 추가', body: '인터넷 없이 날짜·시간 알림을 예약해 제시간에 띄웁니다.' },
   off_tool_urge: { title: '충동 파도 타이머', body: '1~30분의 차분한 카운트다운을 시작합니다.' },
 };
 

@@ -38,6 +38,7 @@ const JA_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: '休憩終了通知', body: '休憩やポモドーロ終了時にお知らせします。' },
   g_set_sound: { title: '控えめな効果音', body: '初期はオフ。開始や完了時に静かな音を出したい場合にオンにします。' },
   g_set_voice_pack: { title: 'オフライン音声 (tinyasr)', body: '任意。一度ダウンロードすればネットなしで端末内文字起こしができます。' },
+  g_set_reminders: { title: '予定リマインダー', body: '日時指定のリマインダーを作成・編集できます（西暦・ジャラーリー・ヒジュラ対応）。期限が来るまで今日の列を散らかしません。' },
   g_set_memory: { title: 'Voidの記憶', body: '目標や制約など長く覚えておく内容です。いつでも編集・削除できます。' },
   g_set_lang: { title: '言語', body: '表示言語と文字方向をいつでも変更できます。' },
   g_set_theme: { title: 'テーマ', body: '端末に合わせるか、ダーク／ライトを手動選択します。' },
@@ -53,10 +54,11 @@ const JA_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: 'カード編集', body: 'タイトル、分数、優先度、メモを直接編集します。' },
   off_card_done: { title: '完了', body: '次へ進み、誤操作時はすぐ元に戻せます。' },
   off_card_void: { title: 'ブラックホール', body: '通常タスクは削除、重要タスクは確認へ戻します。' },
-  off_void_btn: { title: '4つの手動ツール', body: 'オフラインではチャットの代わりに直接ツールを開きます。' },
+  off_void_btn: { title: '5つの手動ツール', body: 'オフラインではチャットの代わりにカードとリマインダー用の5ツールを開きます。' },
   off_tool_shred: { title: '手動分解', body: 'カードを1〜3個の小さな手順に分けます。' },
   off_tool_add: { title: '新しい案を追加', body: 'キューへの追加や、今のカードへの置き換えができます。' },
   off_tool_defer: { title: '先送り', body: '削除せずに後ほどや翌日に移します。' },
+  off_tool_reminder: { title: 'オフラインリマインダー', body: 'ネットなしで端末内リマインダーを登録し、時刻になると表示します。' },
   off_tool_urge: { title: '衝動の波タイマー', body: '1〜30分の静かなカウントダウンを始めます。' },
 };
 

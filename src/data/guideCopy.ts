@@ -91,7 +91,7 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   },
   g_urge_timer: {
     title: 'وقفه عبور از تکانه',
-    body: 'اگه وسط کار وسوسه اسکرول یا حواس‌پرتی گرفتی، این وقفه کوتاه اجازه میده موجش بالا بیاد و فروکش کنه بدون اینکه تسلیمش بشی.',
+    body: 'اگه وسط کار وسوسه اسکرول یا حواس‌پرتی گرفتی، این تایمر معکوس (پیش‌فرض ۱۰ دقیقه) کمک می‌کنه موجش بیاد و فروکش کنه بدون اینکه تسلیمش بشی. می‌تونی از طریق گفت‌وگو با وُید یا بخش ابزارهای دستی آفلاین فعالش کنی.',
   },
   g_shut_nap: {
     title: 'چرت و توقف موقت',
@@ -152,6 +152,10 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   g_set_voice_pack: {
     title: 'افزونه صوتی آفلاین (tinyasr)',
     body: 'اختیاریه؛ اگه دوست داری صدا بدون اینترنت و سرور تبدیل به متن بشه، بسته زبانت رو یک‌بار دانلود کن تا همیشه روی همین دستگاه بمونه.',
+  },
+  g_set_reminders: {
+    title: 'یادآورهای زمان‌بندی‌شده',
+    body: 'اینجا یادآورهای دقیق تاریخ‌دار و ساعت‌دار رو می‌سازی یا ویرایش می‌کنی؛ تقویم شمسی/میلادی/قمری هم قابل انتخابه. تا زمانش برسه صف امروزت رو شلوغ نمی‌کنه و وقتی موعدش رسید فوری میاد روی صفحه.',
   },
   g_set_memory: {
     title: 'حافظه ماندگار وُید',
@@ -216,8 +220,8 @@ const FA_COPY: Record<string, GuideCopyItem> = {
     body: 'کار عادی رو حذف می‌کنه. کار حیاتی رو پس می‌زنه تا مجبور بشی آگاهانه تصمیم بگیری.',
   },
   off_void_btn: {
-    title: 'دکمه ۴ ابزار دستی',
-    body: 'توی حالت آفلاین این دکمه پایین دیگه چت نیست؛ مستقیم ۴ ابزار دستی کارت رو باز می‌کنه.',
+    title: 'دکمه ۵ ابزار دستی',
+    body: 'توی حالت آفلاین این دکمه پایین دیگه چت نیست؛ مستقیم ۵ ابزار دستی کارت و یادآور رو باز می‌کنه.',
   },
   off_tool_shred: {
     title: 'خردکن دستی',
@@ -230,6 +234,10 @@ const FA_COPY: Record<string, GuideCopyItem> = {
   off_tool_defer: {
     title: 'تأخیر و زمان‌بندی کار',
     body: 'کارت رو بدون حذف به چند ساعت بعد یا بیداری بعدی منتقل می‌کنه.',
+  },
+  off_tool_reminder: {
+    title: 'ثبت یادآور آفلاین',
+    body: 'بدون اینترنت یادآور تاریخ‌دار و ساعت‌دار ثبت می‌کنه؛ تا موعدش صف امروز شلوغ نمی‌شه و سر وقت مستقیم نمایش داده میشه.',
   },
   off_tool_urge: {
     title: 'وقفه عبور از تکانه',
@@ -324,7 +332,7 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   },
   g_urge_timer: {
     title: 'Urge Wave Timer',
-    body: 'A short waiting buffer so a distraction impulse can peak and fade without acting on it.',
+    body: 'A calm countdown (10 min default) so a distraction impulse can peak and fade without acting on it. Launch it by talking to Void or from the Offline Tools menu.',
   },
   g_shut_nap: {
     title: 'Temporary Nap',
@@ -385,6 +393,10 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   g_set_voice_pack: {
     title: 'Offline Voice Plugin (tinyasr)',
     body: 'Optional. Download a language pack once to transcribe voice completely offline on this device.',
+  },
+  g_set_reminders: {
+    title: 'Scheduled Reminders',
+    body: 'Create or edit exact date/time reminders with Gregorian, Jalali, or Hijri calendars. Today stays uncluttered until a reminder is due, when it surfaces immediately.',
   },
   g_set_memory: {
     title: 'Living Void Memory',
@@ -447,8 +459,8 @@ const EN_COPY: Record<string, GuideCopyItem> = {
     body: 'Removes normal tasks immediately; bounces Critical tasks back for conscious confirmation.',
   },
   off_void_btn: {
-    title: '4 Direct Manual Tools',
-    body: 'Offline, this button skips chat and opens four direct tools for the current card.',
+    title: '5 Direct Manual Tools',
+    body: 'Offline, this button skips chat and opens five direct tools for cards and reminders.',
   },
   off_tool_shred: {
     title: 'Manual Shred',
@@ -461,6 +473,10 @@ const EN_COPY: Record<string, GuideCopyItem> = {
   off_tool_defer: {
     title: 'Defer Task',
     body: 'Push the card to later today or next wake-up without deleting it.',
+  },
+  off_tool_reminder: {
+    title: 'Add Offline Reminder',
+    body: 'Schedule a date/time reminder locally with zero internet; it stays out of today’s queue until due.',
   },
   off_tool_urge: {
     title: 'Urge Wave Pause',

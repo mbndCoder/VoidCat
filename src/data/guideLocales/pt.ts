@@ -38,6 +38,7 @@ const PT_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: 'Aviso de fim de pausa', body: 'Avisa quando a pausa ou Pomodoro termina.' },
   g_set_sound: { title: 'Sons discretos', body: 'Desativado por padrão. Ative para sinais sonoros calmos.' },
   g_set_voice_pack: { title: 'Voz offline (tinyasr)', body: 'Opcional. Baixe seu idioma uma vez para transcrever sem internet.' },
+  g_set_reminders: { title: 'Lembretes agendados', body: 'Crie ou edite lembretes com data e hora (gregoriano, jalali ou islâmico). Só aparecem quando vencem.' },
   g_set_memory: { title: 'Memória viva de Void', body: 'Metas e limites duráveis; edite ou apague quando quiser.' },
   g_set_lang: { title: 'Idioma', body: 'Altere o idioma e a direção da interface quando quiser.' },
   g_set_theme: { title: 'Tema', body: 'Automático ou Escuro / Claro manual.' },
@@ -53,10 +54,11 @@ const PT_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: 'Editar cartão', body: 'Altere título, minutos, prioridade ou nota direto no cartão.' },
   off_card_done: { title: 'Feito', body: 'Conclui e mostra Desfazer imediato.' },
   off_card_void: { title: 'Buraco negro', body: 'Remove normais e protege críticas.' },
-  off_void_btn: { title: '4 ferramentas manuais', body: 'Offline, abre quatro ferramentas diretas no lugar do chat.' },
+  off_void_btn: { title: '5 ferramentas manuais', body: 'Offline, abre cinco ferramentas diretas para cartões e lembretes no lugar do chat.' },
   off_tool_shred: { title: 'Dividir manual', body: 'Quebre o cartão em 1 a 3 passos pequenos.' },
   off_tool_add: { title: 'Nova ideia', body: 'Adicione à fila ou coloque direto como cartão ativo.' },
   off_tool_defer: { title: 'Adiar', body: 'Empurra para mais tarde ou próximo dia sem apagar.' },
+  off_tool_reminder: { title: 'Lembrete offline', body: 'Agende um lembrete local sem internet; ele surge somente na hora marcada.' },
   off_tool_urge: { title: 'Onda de impulso', body: 'Inicia contagem calma de 1 a 30 minutos.' },
 };
 

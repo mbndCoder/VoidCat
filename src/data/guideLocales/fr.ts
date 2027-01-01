@@ -38,6 +38,7 @@ const FR_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: 'Alerte fin de pause', body: 'Vous prévient quand une pause ou un Pomodoro se termine.' },
   g_set_sound: { title: 'Sons discrets', body: 'Désactivé par défaut. Activez pour des sons courts et calmes.' },
   g_set_voice_pack: { title: 'Voix hors ligne (tinyasr)', body: 'Optionnel. Téléchargez votre langue une fois pour dicter hors ligne sur l’appareil.' },
+  g_set_reminders: { title: 'Rappels programmés', body: 'Créez ou modifiez des rappels datés (grégorien, jalali ou hégirien). Ils restent discrets jusqu’à l’échéance.' },
   g_set_memory: { title: 'Mémoire vivante de Void', body: 'Tout ce que Void retient de durable ; modifiable ou effaçable à tout moment.' },
   g_set_lang: { title: 'Langue', body: 'Changez la langue et la direction de l’interface quand vous voulez.' },
   g_set_theme: { title: 'Thème', body: 'Suivez le système ou choisissez Sombre / Clair.' },
@@ -53,10 +54,11 @@ const FR_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: 'Édition directe', body: 'Modifiez titre, minutes, priorité ou note sur la carte.' },
   off_card_done: { title: 'Fait', body: 'Termine la carte et passe à la suivante avec Annuler immédiat.' },
   off_card_void: { title: 'Trou noir', body: 'Supprime les tâches normales et protège les critiques.' },
-  off_void_btn: { title: '4 outils manuels', body: 'Hors ligne, ouvre quatre outils directs au lieu du chat.' },
+  off_void_btn: { title: '5 outils manuels', body: 'Hors ligne, ouvre cinq outils directs pour les cartes et rappels au lieu du chat.' },
   off_tool_shred: { title: 'Découpe manuelle', body: 'Divisez la carte en 1 à 3 petites étapes.' },
   off_tool_add: { title: 'Ajouter une idée', body: 'Ajoute une tâche à la file ou directement sur la carte active.' },
   off_tool_defer: { title: 'Reporter', body: 'Déplace la carte à plus tard ou au prochain réveil sans la supprimer.' },
+  off_tool_reminder: { title: 'Rappel hors ligne', body: 'Planifiez un rappel local sans internet ; il apparaît uniquement à l’échéance.' },
   off_tool_urge: { title: 'Pause anti-impulsion', body: 'Lance un compte à rebours de 1 à 30 minutes.' },
 };
 

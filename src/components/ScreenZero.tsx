@@ -14,6 +14,7 @@ import { AVAILABLE_LANGUAGES, translate } from '../locales';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { TypewriterText } from './TypewriterText';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { isEitaaMode } from '../services/eitaaBridge';
 import type { ThemeMode } from '../types/voidcat';
 
 export const ScreenZero: React.FC = () => {
@@ -203,7 +204,7 @@ export const ScreenZero: React.FC = () => {
         </div>
 
         <div className="mt-5 pt-4 border-t border-[var(--vc-border)] w-full flex flex-col sm:flex-row items-center justify-center gap-3 text-xs text-[var(--vc-text-muted)]">
-          {!isInstalled && (isInstallable || isIOS) && (
+          {!isInstalled && (isInstallable || isIOS) && !isEitaaMode() && (
             <button
               type="button"
               onClick={() => {
@@ -227,7 +228,7 @@ export const ScreenZero: React.FC = () => {
           </button>
         </div>
 
-        {showIosHint && (
+        {showIosHint && !isEitaaMode() && (
           <p className="mt-3 text-xs text-[var(--vc-text-muted)] border border-[var(--vc-border)] rounded-xl px-4 py-2.5">
             {translate(lang, 'screenZero.iosInstallHint')}
           </p>

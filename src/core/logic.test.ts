@@ -8212,6 +8212,25 @@ test('v1.1.6: Eitaa initData HMAC-SHA256 verification, iframe CSP, isolated buil
   // Verify Workbox precache matches /cat/*.png?v=9 and /?eitaa=1 URLs (prevents broken images & stale misses)
   const viteSrc = fs.readFileSync(new URL('../../vite.config.ts', import.meta.url), 'utf8');
   assert.ok(viteSrc.includes('ignoreURLParametersMatching'));
+
+  // Verify instant matte boot splash in index.html without pulling external Eitaa script
+  assert.ok(indexHtml.includes('vc-boot-splash'));
+
+  // Verify tutorial filters Coffee/GitHub in Eitaa mode, includes Reminders, and clears stale urge fields
+  const tutorialSrc = fs.readFileSync(new URL('../components/InteractiveTutorial.tsx', import.meta.url), 'utf8');
+  assert.ok(tutorialSrc.includes("id: 'g_set_reminders'"));
+  assert.ok(tutorialSrc.includes("id: 'off_tool_reminder'"));
+  assert.ok(tutorialSrc.includes("eitaaMode && item.id === 'g_set_coffee'"));
+  assert.ok(tutorialSrc.includes('!eitaaMode'));
+  assert.ok(tutorialSrc.includes("eitaaMode && step?.id === 'g_set_privacy'"));
+  assert.ok(tutorialSrc.includes("eitaaMode && step?.id === 'g_set_lock'"));
+  const screenZeroSrc = fs.readFileSync(new URL('../components/ScreenZero.tsx', import.meta.url), 'utf8');
+  assert.ok(screenZeroSrc.includes('!isEitaaMode()'));
+  const appSrc = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  assert.ok(appSrc.includes('finishTutorial()'));
+  assert.ok(appSrc.includes('goBackToBrainDump()'));
+  assert.ok(storeSrc.includes('urgeDurationMs: s.urgeDurationMs'));
+  assert.ok(storeSrc.includes('urgeTitle: null'));
 });
 
 

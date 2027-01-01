@@ -38,6 +38,7 @@ const ZH_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: '休息结束提醒', body: '休息或番茄钟结束时提醒你回来。' },
   g_set_sound: { title: '轻柔提示音', body: '默认关闭，开启后在计时、完成、拆碎时播放轻柔短音。' },
   g_set_voice_pack: { title: '离线语音包 (tinyasr)', body: '可选。下载一次语言包即可完全本地离线转写。' },
+  g_set_reminders: { title: '定时提醒', body: '创建或编辑带日期和时间的提醒（公历/波斯历/伊历），到期前不会挤占今日队列。' },
   g_set_memory: { title: 'Void 长期记忆', body: '保存关于你目标和边界的持久信息，随时编辑或清空。' },
   g_set_lang: { title: '语言', body: '随时更改界面语言和文本方向。' },
   g_set_theme: { title: '主题', body: '跟随系统或手动切换深色/浅色。' },
@@ -53,10 +54,11 @@ const ZH_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: '卡片内编辑', body: '直接在卡片修改标题、时长、优先级或备注。' },
   off_card_done: { title: '完成', body: '完成并切到下一张，误触可立即撤销。' },
   off_card_void: { title: '黑洞', body: '立即移除普通任务，关键任务弹回确认。' },
-  off_void_btn: { title: '4 个手动工具', body: '离线时直接打开四个卡片工具替代聊天。' },
+  off_void_btn: { title: '5 个手动工具', body: '离线时直接打开五个卡片与提醒工具替代聊天。' },
   off_tool_shred: { title: '手动拆碎', body: '自己把当前卡片拆成 1–3 个小步。' },
   off_tool_add: { title: '记录新想法', body: '加入今日队列或直接设为当前卡片。' },
   off_tool_defer: { title: '延后任务', body: '移至稍后或下次醒来而不删除。' },
+  off_tool_reminder: { title: '离线提醒', body: '无网也能预约本地提醒，到期时才会出现在屏幕上。' },
   off_tool_urge: { title: '冲动暂停', body: '开启 1–30 分钟平静倒计时。' },
 };
 

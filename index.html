@@ -71,7 +71,36 @@
     </script>
   </head>
   <body class="bg-[var(--vc-bg)] text-[var(--vc-text)] antialiased selection:bg-[#D97706]/30">
-    <div id="root"></div>
+    <div id="root">
+      <div class="vc-boot-splash" aria-live="polite" aria-label="VoidCat">
+        <style>
+          .vc-boot-splash{min-height:100dvh;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#DFD5C0;color:#4B4237;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:24px;text-align:center}
+          html.dark .vc-boot-splash{background:#0D0C0B;color:#A69D90}
+          .vc-boot-mark{width:56px;height:56px;border-radius:16px;background:#1C1917;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 28px rgba(0,0,0,.18);animation:vcBootPulse 2.2s ease-in-out infinite}
+          html:not(.dark) .vc-boot-mark{background:#23201D}
+          .vc-boot-label{font-size:13px;letter-spacing:.01em;opacity:.85}
+          .vc-boot-label::after{content:"Loading VoidCat…"}
+          html[lang="fa"] .vc-boot-label::after{content:"در حال باز کردن وُیدکت…"}
+          html[lang="ar"] .vc-boot-label::after{content:"جارٍ فتح VoidCat…"}
+          @keyframes vcBootPulse{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(.96);opacity:.68}}
+          @media (prefers-reduced-motion:reduce){.vc-boot-mark{animation:none}}
+        </style>
+        <div class="vc-boot-mark" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
+            <path d="M12 28L16 11L27 21H37L48 11L52 28V40C52 48.8 43 55 32 55C21 55 12 48.8 12 40V28Z" fill="#2B2E33"/>
+            <ellipse cx="23.5" cy="36" rx="5.5" ry="4.2" fill="#E59A46"/>
+            <ellipse cx="40.5" cy="36" rx="5.5" ry="4.2" fill="#E59A46"/>
+            <path d="M17.5 34.6C19.5 33.4 27.5 33.4 29.5 34.6V31.2H17.5V34.6Z" fill="#2B2E33"/>
+            <path d="M34.5 34.6C36.5 33.4 44.5 33.4 46.5 34.6V31.2H34.5V34.6Z" fill="#2B2E33"/>
+            <circle cx="24" cy="36.2" r="2" fill="#111111"/>
+            <circle cx="40" cy="36.2" r="2" fill="#111111"/>
+            <path d="M29 42.5H35L32 45.2L29 42.5Z" fill="#151515"/>
+            <path d="M27.5 48.5H36.5" stroke="#151515" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="vc-boot-label"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

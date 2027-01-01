@@ -131,6 +131,13 @@ export default function App() {
   const setPrivacyModalOpen = useVoidCatStore((s) => s.setPrivacyModalOpen);
   const setCatPopupOpen = useVoidCatStore((s) => s.setCatPopupOpen);
   const setSkyOverlayOpen = useVoidCatStore((s) => s.setSkyOverlayOpen);
+  const finishTutorial = useVoidCatStore((s) => s.finishTutorial);
+  const goBackToBrainDump = useVoidCatStore((s) => s.goBackToBrainDump);
+  const goBackFromDumbMode = useVoidCatStore((s) => s.goBackFromDumbMode);
+  const cancelShutdown = useVoidCatStore((s) => s.cancelShutdown);
+  const enterHibernationFromSky = useVoidCatStore((s) => s.enterHibernationFromSky);
+  const wakeUp = useVoidCatStore((s) => s.wakeUp);
+  const catchUpToFreshBoot = useVoidCatStore((s) => s.catchUpToFreshBoot);
   const hydrate = useVoidCatStore((s) => s.hydrate);
   const checkDueScheduledTasks = useVoidCatStore((s) => s.checkDueScheduledTasks);
 
@@ -239,13 +246,25 @@ export default function App() {
     };
   }, []);
 
-  // Sync Eitaa native BackButton (hidden on root/home screen; closes top modal/overlay on sub-views)
+  // Sync Eitaa native BackButton (hidden on root/home screen; steps back cleanly on modals, tour, and sub-stations)
   useEffect(() => {
     if (!isEitaaMode()) return;
-    const hasOverlay =
-      privacyModalOpen || settingsOpen || catPopupOpen || skyOverlayOpen;
-    syncEitaaBackButton(hasOverlay, () => {
-      if (privacyModalOpen) {
+    const isSubStation =
+      currentStation === 'survival_sky' ||
+      currentStation === 'boot_battery' ||
+      currentStation === 'dumb_mode' ||
+      currentStation === 'shutdown_validation';
+    const canGoBack =
+      tourActive ||
+      privacyModalOpen ||
+      settingsOpen ||
+      catPopupOpen ||
+      skyOverlayOpen ||
+      isSubStation;
+    syncEitaaBackButton(canGoBack, () => {
+      if (tourActive) {
+        void finishTutorial();
+      } else if (privacyModalOpen) {
         setPrivacyModalOpen(false);
       } else if (settingsOpen) {
         setSettingsOpen(false);
@@ -253,17 +272,35 @@ export default function App() {
         setCatPopupOpen(false);
       } else if (skyOverlayOpen) {
         setSkyOverlayOpen(false);
+      } else if (currentStation === 'survival_sky') {
+        if (catchUpToFreshBoot) void wakeUp();
+        else void enterHibernationFromSky();
+      } else if (currentStation === 'boot_battery') {
+        goBackToBrainDump();
+      } else if (currentStation === 'dumb_mode') {
+        goBackFromDumbMode();
+      } else if (currentStation === 'shutdown_validation') {
+        cancelShutdown();
       }
     });
   }, [
+    currentStation,
+    tourActive,
     privacyModalOpen,
     settingsOpen,
     catPopupOpen,
     skyOverlayOpen,
+    catchUpToFreshBoot,
+    finishTutorial,
     setPrivacyModalOpen,
     setSettingsOpen,
     setCatPopupOpen,
     setSkyOverlayOpen,
+    enterHibernationFromSky,
+    wakeUp,
+    goBackToBrainDump,
+    goBackFromDumbMode,
+    cancelShutdown,
   ]);
 
   // Tab-Title Nudge after 15 minutes of awake idle + due scheduled/deferred task wake check

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useVoidCatStore } from '../store/useVoidCatStore';
 import { getDirectionForLanguage, translate } from '../locales';
 import { getGuideCopy, loadGuideLocale } from '../data/guideCopy';
+import { isEitaaMode } from '../services/eitaaBridge';
 import { VoidCatAvatar } from './VoidCatAvatar';
 import { TypewriterText } from './TypewriterText';
 import type { AppStation, SettingsTab, TaskPriority } from '../types/voidcat';
@@ -63,6 +64,7 @@ const AI_TOUR_STEPS: LiveTourStep[] = [
   { id: 'g_set_break_nudge', selector: '[data-testid="settings-break-nudge-toggle"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'timer', catPopupOpen: false } },
   { id: 'g_set_sound', selector: '[data-testid="settings-sound-toggle"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'timer', catPopupOpen: false } },
   { id: 'g_set_voice_pack', selector: '[data-testid="settings-tinyasr-section"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'timer', catPopupOpen: false } },
+  { id: 'g_set_reminders', selector: '[data-testid="settings-reminders-form"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'reminders', catPopupOpen: false } },
   { id: 'g_set_memory', selector: '[data-testid="living-memory-edit-btn"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'memory', catPopupOpen: false } },
   { id: 'g_set_lang', selector: '[data-testid="settings-language-trigger"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
   { id: 'g_set_theme', selector: '[data-testid="settings-theme-auto"]', view: { currentStation: 'zen_tunnel', settingsOpen: true, settingsInitialTab: 'appearance', catPopupOpen: false } },
@@ -85,6 +87,7 @@ const OFF_TOUR_STEPS: LiveTourStep[] = [
   { id: 'off_tool_shred', selector: '[data-testid="cat-tool-manual-shred"]', view: { currentStation: 'zen_tunnel', settingsOpen: false, catPopupOpen: true, isOfflineDumbMode: true } },
   { id: 'off_tool_add', selector: '[data-testid="cat-tool-capture"]', view: { currentStation: 'zen_tunnel', settingsOpen: false, catPopupOpen: true, isOfflineDumbMode: true } },
   { id: 'off_tool_defer', selector: '[data-testid="cat-tool-critical-defer"]', view: { currentStation: 'zen_tunnel', settingsOpen: false, catPopupOpen: true, isOfflineDumbMode: true } },
+  { id: 'off_tool_reminder', selector: '[data-testid="cat-tool-reminder"]', view: { currentStation: 'zen_tunnel', settingsOpen: false, catPopupOpen: true, isOfflineDumbMode: true } },
   { id: 'off_tool_urge', selector: '[data-testid="cat-tool-urge"]', view: { currentStation: 'zen_tunnel', settingsOpen: false, catPopupOpen: true, isOfflineDumbMode: true } },
 ];
 
@@ -136,11 +139,26 @@ export const InteractiveTutorial: React.FC = () => {
     };
   }, [lang]);
 
-  const steps = activeMode === 'ai' ? AI_TOUR_STEPS : OFF_TOUR_STEPS;
+  const eitaaMode = isEitaaMode();
+  const steps = (activeMode === 'ai' ? AI_TOUR_STEPS : OFF_TOUR_STEPS).filter(
+    (item) => !(eitaaMode && item.id === 'g_set_coffee')
+  );
   const total = steps.length;
   const clampedIdx = Math.max(0, Math.min(total - 1, stepIdx));
   const step = steps[clampedIdx];
-  const copy = step ? getGuideCopy(lang, step.id) : { title: '', body: '' };
+  const rawCopy = step ? getGuideCopy(lang, step.id) : { title: '', body: '' };
+  const copy =
+    eitaaMode && step?.id === 'g_set_privacy'
+      ? {
+          title: 'حریم خصوصی و قوانین',
+          body: 'اینجا جزئیات ذخیره محلی روی دستگاه، حدود هوش مصنوعی و شماره‌های رسمی کمک‌رسانی را می‌بینی.',
+        }
+      : eitaaMode && step?.id === 'g_set_lock'
+        ? {
+            title: 'قفل حریم خصوصی',
+            body: 'برای قفل کردن برنامه رمز را دو بار وارد کن تا اشتباهی ذخیره نشه. به‌دلیل محدودیت محیط برنامک، قفل اثر انگشت/چهره اینجا غیرفعال است. چون رمز محلی و بدون سروره، دکمه فراموشی نداره؛ همیشه بکاپ JSON نگه دار.',
+          }
+        : rawCopy;
 
   useEffect(() => {
     const justOpened = tourActive && !wasActiveRef.current;
@@ -403,7 +421,7 @@ export const InteractiveTutorial: React.FC = () => {
           </div>
         </div>
 
-        {isLast && activeMode === 'offline' && (
+        {isLast && activeMode === 'offline' && !eitaaMode && (
           <p
             data-testid="guide-coffee-note"
             className="text-xs leading-5 text-[var(--vc-text-faint)] pt-2 border-t border-[var(--vc-border)]/60"

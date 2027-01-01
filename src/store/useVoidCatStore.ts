@@ -742,6 +742,10 @@ interface PreTourSnapshot {
   activeRestTimerId: string | null;
   urgeStartedAt: number | null;
   urgeTimerRunning: boolean;
+  urgeDurationMs: number;
+  urgeTitle: string | null;
+  urgeReplacement: string | null;
+  urgeDialogue: string | null;
 }
 
 let preTourSnapshot: PreTourSnapshot | null = null;
@@ -2131,6 +2135,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeRestTimerId: s.activeRestTimerId,
           urgeStartedAt: s.urgeStartedAt,
           urgeTimerRunning: s.urgeTimerRunning,
+          urgeDurationMs: s.urgeDurationMs,
+          urgeTitle: s.urgeTitle,
+          urgeReplacement: s.urgeReplacement,
+          urgeDialogue: s.urgeDialogue,
         };
         const offline = s.isOfflineDumbMode;
         set({
@@ -2217,7 +2225,14 @@ export const useVoidCatStore = create<VoidCatStore>()(
             ? { timerSessionId: TOUR_REST_ID, elapsedMinutes: 20, isZombie: false }
             : null,
           ...(patch.showUrgeActive
-            ? { urgeStartedAt: now, urgeTimerRunning: true, urgeDurationMs: URGE_WAVE_MS }
+            ? {
+                urgeStartedAt: now,
+                urgeTimerRunning: true,
+                urgeDurationMs: URGE_WAVE_MS,
+                urgeTitle: null,
+                urgeReplacement: null,
+                urgeDialogue: null,
+              }
             : { urgeStartedAt: null, urgeTimerRunning: false }),
         });
       },
@@ -2278,6 +2293,10 @@ export const useVoidCatStore = create<VoidCatStore>()(
           activeRestTimerId: null,
           urgeStartedAt: null,
           urgeTimerRunning: false,
+          urgeDurationMs: URGE_WAVE_MS,
+          urgeTitle: null,
+          urgeReplacement: null,
+          urgeDialogue: null,
           tasks: get().tasks.filter((t) => t.id !== TOUR_TASK_ID),
           timerSessions: get().timerSessions.filter((t) => t.id !== TOUR_REST_ID),
           currentSession: session,

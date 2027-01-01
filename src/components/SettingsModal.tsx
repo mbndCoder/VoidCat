@@ -1698,6 +1698,7 @@ export const SettingsModal: React.FC = () => {
 
               {/* Clean Add Reminder Card (zero default preset chips) */}
               <form
+                data-testid="settings-reminders-form"
                 onSubmit={(e) => void handleAddManualReminder(e)}
                 className="rounded-2xl border border-[var(--vc-border)] bg-[var(--vc-bg)] p-3.5 space-y-3"
               >

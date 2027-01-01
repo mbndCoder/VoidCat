@@ -38,6 +38,7 @@ const TR_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: 'Mola Bitiş Bildirimi', body: 'Mola veya Pomodoro bittiğinde haber verir.' },
   g_set_sound: { title: 'Hafif Sesler', body: 'Varsayılan kapalı. Kısa, sakin ses ipuçları için aç.' },
   g_set_voice_pack: { title: 'Çevrimdışı Ses (tinyasr)', body: 'İsteğe bağlı. Bir kez indirip internetsiz yerel yazıya çevir.' },
+  g_set_reminders: { title: 'Zamanlanmış Hatırlatıcılar', body: 'Tarih ve saatli hatırlatıcılar ekle veya düzenle (Miladi, Celali, Hicri). Zamanı gelene kadar bugünü kalabalıklaştırmaz.' },
   g_set_memory: { title: 'Void’in Canlı Hafızası', body: 'Hedeflerin ve sınırların hakkında kalıcı notlar; istediğin an düzenle veya sil.' },
   g_set_lang: { title: 'Dil', body: 'Arayüz dilini ve yönünü istediğin zaman değiştir.' },
   g_set_theme: { title: 'Tema', body: 'Cihazı takip et veya Koyu/Açık seç.' },
@@ -53,10 +54,11 @@ const TR_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: 'Kartı Düzenle', body: 'Başlık, dakika, öncelik veya notu doğrudan değiştir.' },
   off_card_done: { title: 'Bitti', body: 'Kartı bitirir ve yanlış dokunuşa karşı hemen Geri Al gösterir.' },
   off_card_void: { title: 'Kara Delik', body: 'Normal görevleri siler, kritikleri onay için geri döndürür.' },
-  off_void_btn: { title: '4 Manuel Araç', body: 'Çevrimdışı sohbet yerine dört doğrudan araç açar.' },
+  off_void_btn: { title: '5 Manuel Araç', body: 'Çevrimdışı sohbet yerine kart ve hatırlatıcılar için beş doğrudan araç açar.' },
   off_tool_shred: { title: 'Manuel Parçala', body: 'Kartı kendin 1–3 küçük adıma böl.' },
   off_tool_add: { title: 'Yeni Fikir Ekle', body: 'Sıraya yeni görev ekle veya doğrudan aktif kart yap.' },
   off_tool_defer: { title: 'Görevi Ertele', body: 'Kartı silmeden bugünün sonrasına veya yarına kaydır.' },
+  off_tool_reminder: { title: 'Çevrimdışı Hatırlatıcı', body: 'İnternetsiz yerel hatırlatıcı kur; yalnızca vakti geldiğinde görünür.' },
   off_tool_urge: { title: 'Dürtü Dalgası', body: '1–30 dakikalık sakin geri sayım başlat.' },
 };
 

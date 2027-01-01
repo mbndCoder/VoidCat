@@ -38,6 +38,7 @@ const ES_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: 'Aviso de fin de descanso', body: 'Avisa cuando termina una pausa o bloque Pomodoro.' },
   g_set_sound: { title: 'Sonidos sutiles', body: 'Desactivado por defecto. Actívalo para tonos suaves en el temporizador, Hecho y Trocear.' },
   g_set_voice_pack: { title: 'Voz sin conexión (tinyasr)', body: 'Opcional. Descarga tu idioma una vez para transcribir localmente sin internet.' },
+  g_set_reminders: { title: 'Recordatorios programados', body: 'Crea o edita recordatorios con fecha y hora (gregoriano, jalali o hiyri). No llenan tu hoy hasta que toca su momento.' },
   g_set_memory: { title: 'Memoria viva de Void', body: 'Todo lo duradero que Void sabe de tus metas y límites; editable o borrable siempre.' },
   g_set_lang: { title: 'Idioma', body: 'Cambia el idioma y la dirección del texto cuando quieras.' },
   g_set_theme: { title: 'Tema', body: 'Sigue tu sistema o elige Oscuro / Claro.' },
@@ -53,10 +54,11 @@ const ES_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: 'Edición directa', body: 'Cambia título, minutos, prioridad o nota directamente en la tarjeta.' },
   off_card_done: { title: 'Hecho', body: 'Completa la tarjeta y pasa a la siguiente con Deshacer inmediato.' },
   off_card_void: { title: 'Agujero negro', body: 'Elimina tareas normales y protege las críticas para confirmación.' },
-  off_void_btn: { title: '4 herramientas manuales', body: 'Sin conexión, este botón abre cuatro herramientas directas en lugar del chat.' },
+  off_void_btn: { title: '5 herramientas manuales', body: 'Sin conexión, este botón abre cinco herramientas directas para tarjetas y recordatorios.' },
   off_tool_shred: { title: 'Troceado manual', body: 'Divide la tarjeta en 1 a 3 pasos más pequeños.' },
   off_tool_add: { title: 'Nueva idea', body: 'Añade una tarea a la cola o ponla como tarjeta activa.' },
   off_tool_defer: { title: 'Posponer tarea', body: 'Mueve la tarjeta a más tarde o al próximo día sin borrarla.' },
+  off_tool_reminder: { title: 'Recordatorio offline', body: 'Programa un recordatorio local sin internet; aparece solo cuando vence.' },
   off_tool_urge: { title: 'Ola de impulso', body: 'Inicia una cuenta atrás tranquila de 1 a 30 minutos.' },
 };
 

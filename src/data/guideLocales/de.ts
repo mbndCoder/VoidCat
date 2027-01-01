@@ -38,6 +38,7 @@ const DE_COPY: Record<string, GuideCopyItem> = {
   g_set_break_nudge: { title: 'Pausenende-Hinweis', body: 'Meldet sich, wenn Pause oder Pomodoro vorbei sind.' },
   g_set_sound: { title: 'Dezente Töne', body: 'Standardmäßig aus. Optional für ruhige kurze Hinweise.' },
   g_set_voice_pack: { title: 'Offline-Sprache (tinyasr)', body: 'Optional. Einmal laden und komplett lokal ohne Internet diktieren.' },
+  g_set_reminders: { title: 'Geplante Erinnerungen', body: 'Erstelle oder bearbeite Erinnerungen mit Datum und Uhrzeit (Gregorianisch, Jalali, Hijri). Sie erscheinen erst, wenn sie fällig sind.' },
   g_set_memory: { title: 'Lebender Void-Speicher', body: 'Dauerhafte Hinweise über Ziele und Grenzen; jederzeit änder- oder löschbar.' },
   g_set_lang: { title: 'Sprache', body: 'Ändere Sprache und Textrichtung jederzeit.' },
   g_set_theme: { title: 'Design', body: 'Systemeinstellung oder manuell Dunkel / Hell.' },
@@ -53,10 +54,11 @@ const DE_COPY: Record<string, GuideCopyItem> = {
   off_card_edit: { title: 'Direkt bearbeiten', body: 'Titel, Minuten, Priorität oder Notiz direkt ändern.' },
   off_card_done: { title: 'Erledigt', body: 'Schließt die Karte ab und zeigt sofort Rückgängig.' },
   off_card_void: { title: 'Schwarzes Loch', body: 'Löscht normale Aufgaben und schützt kritische.' },
-  off_void_btn: { title: '4 manuelle Werkzeuge', body: 'Öffnet offline vier direkte Werkzeuge statt Chat.' },
+  off_void_btn: { title: '5 manuelle Werkzeuge', body: 'Öffnet offline fünf direkte Werkzeuge für Karten und Erinnerungen statt Chat.' },
   off_tool_shred: { title: 'Manuell zerkleinern', body: 'Teile die Karte selbst in 1–3 kleine Schritte.' },
   off_tool_add: { title: 'Neue Idee', body: 'Aufgabe anhängen oder direkt aktiv setzen.' },
   off_tool_defer: { title: 'Verschieben', body: 'Auf später oder den nächsten Tag verschieben, ohne zu löschen.' },
+  off_tool_reminder: { title: 'Offline-Erinnerung', body: 'Plane eine lokale Erinnerung ohne Internet; sie erscheint erst zur Fälligkeit.' },
   off_tool_urge: { title: 'Impuls-Pause', body: 'Ruhiger Countdown von 1 bis 30 Minuten.' },
 };
 
